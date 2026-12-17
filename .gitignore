@@ -1,0 +1,142 @@
+# ==============================================================================
+# HECTIC — .gitignore
+# Stack: SvelteKit Full Stack · Supabase · Hermes Agent v1.0.3 (Docker) ·
+#        Instabox · Python Action Plugin · GPT-6 luna (ChatGPT) · Resend
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 1. Environment Variables, Secrets & API Keys
+#    (Supabase service key, Resend API key, Hermes API_SERVER_KEY,
+#     ChatGPT / GPT-6 luna OAuth/session tokens, Instabox SSH/API tokens)
+# ------------------------------------------------------------------------------
+.env
+.env.*
+*.env
+!.env.example
+!.env.template
+
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.jks
+*.cer
+*.der
+id_rsa*
+id_ed25519*
+
+*.secret
+*.secrets
+secrets/
+.secrets/
+*credentials*.json
+*service-account*.json
+auth.json
+token*.json
+*oauth*.json
+*.session
+secrets*.json
+port.json
+*token*.txt
+*cookie*.txt
+api[_-]key*
+
+# Data CSV lokal (mutasi kas/penjualan nyata); tetap izinkan file contoh
+*.csv
+!*contoh*.csv
+!*sample*.csv
+
+# Pengaturan lokal asisten coding (bisa memuat izin dan jalur pribadi)
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+
+# ------------------------------------------------------------------------------
+# 2. Svelte / SvelteKit / Node.js / Vite / Vercel
+# ------------------------------------------------------------------------------
+node_modules/
+.svelte-kit/
+build/
+dist/
+.output/
+.vercel/
+.netlify/
+.vite/
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+.playwright/
+
+# ------------------------------------------------------------------------------
+# 3. Supabase (keep migrations, config.toml & seed.sql; ignore local temp state)
+# ------------------------------------------------------------------------------
+supabase/.temp/
+supabase/.branches/
+*.db
+*.sqlite
+*.sqlite3
+
+# ------------------------------------------------------------------------------
+# 4. Python Action Plugin (10 tools)
+# ------------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+*.egg-info/
+.eggs/
+*.egg
+pip-wheel-metadata/
+
+.venv/
+venv/
+env/
+ENV/
+
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+
+# ------------------------------------------------------------------------------
+# 5. Hermes Agent v1.0.3 (Docker), Runtime State & Instabox
+# ------------------------------------------------------------------------------
+docker-compose.override.yml
+.docker/
+.hermes/
+hermes-data/
+hermes/data/
+hermes/sessions/
+hermes/memory/
+hermes/logs/
+.instabox/
+
+# ------------------------------------------------------------------------------
+# 6. Logs, OS & Editor / Agent Tooling
+# ------------------------------------------------------------------------------
+*.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+
+# Skenario evaluasi hasil generator (bisa dibuat ulang dari seed)
+web/scripts/eval/out/
