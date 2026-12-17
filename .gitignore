@@ -140,3 +140,6 @@ Thumbs.db
 
 # Skenario evaluasi hasil generator (bisa dibuat ulang dari seed)
 web/scripts/eval/out/
+
+# Instruksi agen lokal, tidak di-push
+CLAUDE.md
