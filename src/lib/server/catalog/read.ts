@@ -2,6 +2,7 @@ import { and, asc, desc, eq, ilike, isNotNull, isNull, or, sql } from 'drizzle-o
 import type { Database } from '../db/context.js';
 import {
 	contacts,
+	leads,
 	organizations,
 	posters,
 	products,
@@ -101,6 +102,24 @@ export async function listContacts(db: Database, search = '') {
 			)
 		)
 		.orderBy(asc(contacts.name));
+}
+
+export async function listLeads(db: Database) {
+	return db
+		.select({
+			id: leads.id,
+			name: leads.name,
+			businessName: leads.businessName,
+			phoneE164: leads.phoneE164,
+			email: leads.email,
+			source: leads.source,
+			notes: leads.notes,
+			status: leads.status,
+			version: leads.version
+		})
+		.from(leads)
+		.where(isNull(leads.convertedContactId))
+		.orderBy(desc(leads.createdAt));
 }
 
 export async function listLocations(db: Database) {

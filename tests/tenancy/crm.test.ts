@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { listContacts, listOrganizations } from '../../src/lib/server/catalog/read.ts';
+import { listContacts, listLeads, listOrganizations } from '../../src/lib/server/catalog/read.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
 import { actions as crmActions } from '../../src/routes/(app)/crm/+page.server.ts';
+import { actions as leadActions } from '../../src/routes/(app)/crm/lead/+page.server.ts';
 import { actions as organizationActions } from '../../src/routes/(app)/crm/organisasi/+page.server.ts';
 import { useDatabase } from '../support/database.ts';
 
@@ -217,5 +218,95 @@ describe('organisasi: arsipkan dan jumlah kontak', () => {
 		});
 		expect(again.status).toBe(422);
 		expect(await t.run(verifyAuditChain)).toMatchObject({ valid: true });
+	});
+});
+
+async function withLead(label: string) {
+	const t = await tenant(label);
+	await t.submit(leadActions.createLead, {
+		name: 'Dewi',
+		businessName: 'Katering Dewi',
+		phone: '0877 1234 5678',
+		source: 'Instagram'
+	});
+	const [lead] = await t.run(listLeads);
+	return { t, lead };
+}
+
+describe('lead', () => {
+	it('dibuat berstatus baru dengan nomor E.164 dan terisolasi per tenant', async () => {
+		const { t, lead } = await withLead('lead-buat');
+		const other = await tenant('lead-lain');
+		expect(lead).toMatchObject({ status: 'baru', phoneE164: '+6287712345678', version: 1 });
+		expect(await other.run(listLeads)).toHaveLength(0);
+		const invalid = await t.submit(leadActions.createLead, { name: 'Salah', email: 'bukan-email' });
+		expect(invalid.status).toBe(400);
+		expect(invalid.data?.fields).toContain('email');
+	});
+
+	it('mengubah status dengan cek version dan menolak status tak dikenal', async () => {
+		const { t, lead } = await withLead('lead-status');
+		const changed = await t.submit(leadActions.setStatus, {
+			leadId: lead.id,
+			version: String(lead.version),
+			status: 'tertarik'
+		});
+		expect(changed.done).toContain('Dewi');
+		expect((await t.run(listLeads))[0]).toMatchObject({ status: 'tertarik', version: 2 });
+		const stale = await t.submit(leadActions.setStatus, {
+			leadId: lead.id,
+			version: '1',
+			status: 'dihubungi'
+		});
+		expect(stale.status).toBe(422);
+		const unknown = await t.submit(leadActions.setStatus, {
+			leadId: lead.id,
+			version: '2',
+			status: 'menang'
+		});
+		expect(unknown.status).toBe(400);
+		expect(await t.run(verifyAuditChain)).toMatchObject({ valid: true });
+	});
+
+	it('dikonversi menjadi kontak sekali saja dan keluar dari daftar lead', async () => {
+		const { t, lead } = await withLead('lead-konversi');
+		const converted = await t.submit(leadActions.convertLead, {
+			leadId: lead.id,
+			version: String(lead.version)
+		});
+		expect(converted.done).toContain('Dewi');
+		expect(await t.run(listLeads)).toHaveLength(0);
+		const [contact] = await t.run(listContacts);
+		expect(contact).toMatchObject({
+			name: 'Dewi',
+			businessName: 'Katering Dewi',
+			phoneE164: '+6287712345678',
+			source: 'Instagram'
+		});
+		const again = await t.submit(leadActions.convertLead, {
+			leadId: lead.id,
+			version: String(lead.version + 1)
+		});
+		expect(again.status).toBe(422);
+		const status = await t.submit(leadActions.setStatus, {
+			leadId: lead.id,
+			version: String(lead.version + 1),
+			status: 'baru'
+		});
+		expect(status.status).toBe(422);
+		expect(await t.run(listContacts)).toHaveLength(1);
+		expect(await t.run(verifyAuditChain)).toMatchObject({ valid: true });
+	});
+
+	it('tidak bisa diubah atau dikonversi oleh tenant lain', async () => {
+		const { t, lead } = await withLead('lead-milik-a');
+		const other = await tenant('lead-milik-b');
+		const fields = { leadId: lead.id, version: String(lead.version) };
+		expect((await other.submit(leadActions.convertLead, fields)).status).toBe(422);
+		expect((await other.submit(leadActions.setStatus, { ...fields, status: 'baru' })).status).toBe(
+			422
+		);
+		expect(await other.run(listContacts)).toHaveLength(0);
+		expect(await t.run(listLeads)).toHaveLength(1);
 	});
 });

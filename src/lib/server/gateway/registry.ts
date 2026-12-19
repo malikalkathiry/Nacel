@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	contacts,
+	leads,
 	organizations,
 	posterFiles,
 	posters,
@@ -14,6 +15,7 @@ import {
 	suppliers
 } from '../db/schema.js';
 import type { Database } from '../db/context.js';
+import { leadStatuses } from '../../crm/leads.js';
 import { findTemplate, invalidSlotKeys, type SlotValues } from '../../studio/templates.js';
 import { ActionError, type ActionContext, type ActionDefinition } from './types.js';
 
@@ -332,6 +334,133 @@ const contactArchive = define({
 			entityId: params.contactId,
 			before: { version: before.version, archived: false },
 			after: { version: before.version + 1, archived: true }
+		};
+	}
+});
+
+const leadCreate = define({
+	type: 'lead.create',
+	risk: 'R1',
+	schema: z
+		.object({
+			name: text(120),
+			businessName: optionalText(120),
+			phoneE164: z
+				.string()
+				.regex(/^\+[1-9]\d{6,14}$/)
+				.optional(),
+			email: z.email().max(254).optional(),
+			source: optionalText(80),
+			notes: optionalText(1000)
+		})
+		.strict(),
+	describe: (params) => ({
+		summary: `Tambah lead "${params.name}"`,
+		impacts: ['Membuat satu lead baru berstatus Baru. Belum menjadi kontak.']
+	}),
+	execute: async (db, params, context) => {
+		const [row] = await db
+			.insert(leads)
+			.values({ workspaceId: context.workspaceId, ...params, ...provenance(context) })
+			.returning({ id: leads.id, name: leads.name, version: leads.version });
+		return { entityType: 'lead', entityId: row.id, before: null, after: row };
+	}
+});
+
+async function lockOpenLead(db: Database, workspaceId: string, leadId: string, version: number) {
+	const [lead] = await db
+		.select()
+		.from(leads)
+		.where(and(eq(leads.workspaceId, workspaceId), eq(leads.id, leadId)))
+		.for('update');
+	if (!lead) throw new ActionError('Lead tidak ditemukan');
+	if (lead.convertedContactId) throw new ActionError('Lead sudah dikonversi menjadi kontak');
+	if (lead.version !== version)
+		throw new ActionError('Lead sudah berubah. Muat ulang lalu coba lagi.');
+	return lead;
+}
+
+const leadSetStatus = define({
+	type: 'lead.set_status',
+	risk: 'R1',
+	schema: z
+		.object({
+			leadId: z.uuid(),
+			version: z.number().int().min(1),
+			status: z.enum(leadStatuses)
+		})
+		.strict(),
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ name: leads.name })
+			.from(leads)
+			.where(eq(leads.id, params.leadId));
+		return {
+			summary: `Ubah status lead "${row?.name ?? ''}" menjadi ${params.status}`,
+			impacts: ['Hanya mengubah status lead. Bisa diubah lagi.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const lead = await lockOpenLead(db, context.workspaceId, params.leadId, params.version);
+		await db
+			.update(leads)
+			.set({
+				status: params.status,
+				version: sql`${leads.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(and(eq(leads.workspaceId, context.workspaceId), eq(leads.id, params.leadId)));
+		return {
+			entityType: 'lead',
+			entityId: params.leadId,
+			before: { status: lead.status, version: lead.version },
+			after: { status: params.status, version: lead.version + 1 }
+		};
+	}
+});
+
+const leadConvert = define({
+	type: 'lead.convert',
+	risk: 'R1',
+	schema: z.object({ leadId: z.uuid(), version: z.number().int().min(1) }).strict(),
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ name: leads.name })
+			.from(leads)
+			.where(eq(leads.id, params.leadId));
+		return {
+			summary: `Jadikan lead "${row?.name ?? ''}" sebagai kontak`,
+			impacts: ['Membuat satu kontak dari data lead. Lead keluar dari daftar lead.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const lead = await lockOpenLead(db, context.workspaceId, params.leadId, params.version);
+		const [contact] = await db
+			.insert(contacts)
+			.values({
+				workspaceId: context.workspaceId,
+				name: lead.name,
+				businessName: lead.businessName,
+				phoneE164: lead.phoneE164,
+				email: lead.email,
+				source: lead.source,
+				notes: lead.notes,
+				...provenance(context)
+			})
+			.returning({ id: contacts.id });
+		await db
+			.update(leads)
+			.set({
+				convertedContactId: contact.id,
+				version: sql`${leads.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(and(eq(leads.workspaceId, context.workspaceId), eq(leads.id, params.leadId)));
+		return {
+			entityType: 'lead',
+			entityId: params.leadId,
+			before: { version: lead.version, convertedContactId: null },
+			after: { version: lead.version + 1, convertedContactId: contact.id }
 		};
 	}
 });
@@ -1105,6 +1234,9 @@ const registry = new Map<string, ActionDefinition>(
 		contactArchive,
 		organizationUpdate,
 		organizationArchive,
+		leadCreate,
+		leadSetStatus,
+		leadConvert,
 		productCreate,
 		productSetPrice,
 		posterCreateDraft,

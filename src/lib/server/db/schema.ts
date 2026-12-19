@@ -91,6 +91,30 @@ export const contacts = pgTable(
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
 );
 
+export const leads = pgTable(
+	'leads',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		name: text('name').notNull(),
+		businessName: text('business_name'),
+		phoneE164: text('phone_e164'),
+		email: text('email'),
+		source: text('source'),
+		notes: text('notes'),
+		status: text('status').notNull().default('baru'),
+		convertedContactId: uuid('converted_contact_id'),
+		convertedDealId: uuid('converted_deal_id'),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
 export const products = pgTable(
 	'products',
 	{
