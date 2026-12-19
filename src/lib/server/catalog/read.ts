@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
 import {
 	contacts,
@@ -49,7 +49,11 @@ export async function listOrganizations(db: Database) {
 		.orderBy(asc(organizations.name));
 }
 
-export async function listContacts(db: Database) {
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
+
+export async function listContacts(db: Database, search = '') {
+	const term = search.trim();
+	const pattern = `%${escapeLike(term)}%`;
 	return db
 		.select({
 			id: contacts.id,
@@ -57,7 +61,11 @@ export async function listContacts(db: Database) {
 			businessName: contacts.businessName,
 			phoneE164: contacts.phoneE164,
 			email: contacts.email,
-			organizationName: organizations.name
+			source: contacts.source,
+			notes: contacts.notes,
+			organizationId: contacts.organizationId,
+			organizationName: organizations.name,
+			version: contacts.version
 		})
 		.from(contacts)
 		.leftJoin(
@@ -67,7 +75,19 @@ export async function listContacts(db: Database) {
 				eq(organizations.id, contacts.organizationId)
 			)
 		)
-		.where(isNull(contacts.archivedAt))
+		.where(
+			and(
+				isNull(contacts.archivedAt),
+				term
+					? or(
+							ilike(contacts.name, pattern),
+							ilike(contacts.businessName, pattern),
+							ilike(contacts.phoneE164, pattern),
+							ilike(contacts.email, pattern)
+						)
+					: undefined
+			)
+		)
 		.orderBy(asc(contacts.name));
 }
 

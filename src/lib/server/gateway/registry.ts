@@ -120,6 +120,111 @@ const contactCreate = define({
 	}
 });
 
+const nullableText = (max: number) => text(max).nullable().optional();
+
+const contactUpdate = define({
+	type: 'contact.update',
+	risk: 'R1',
+	schema: z
+		.object({
+			contactId: z.uuid(),
+			version: z.number().int().min(1),
+			name: text(120).optional(),
+			businessName: nullableText(120),
+			phoneE164: z
+				.string()
+				.regex(/^\+[1-9]\d{6,14}$/)
+				.nullable()
+				.optional(),
+			email: z.email().max(254).nullable().optional(),
+			source: nullableText(80),
+			notes: nullableText(1000),
+			organizationId: z.uuid().nullable().optional()
+		})
+		.strict(),
+	baseTargets: (params) => [
+		{ table: 'contacts', id: params.contactId },
+		...(params.organizationId
+			? [{ table: 'organizations' as const, id: params.organizationId }]
+			: [])
+	],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ name: contacts.name })
+			.from(contacts)
+			.where(eq(contacts.id, params.contactId));
+		return {
+			summary: `Ubah kontak "${params.name ?? row?.name ?? ''}"`,
+			impacts: ['Mengubah data satu kontak. Nilai sebelumnya tercatat di Audit.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const { contactId, version, ...changes } = params;
+		const [before] = await db
+			.select({ version: contacts.version, archivedAt: contacts.archivedAt })
+			.from(contacts)
+			.where(and(eq(contacts.workspaceId, context.workspaceId), eq(contacts.id, contactId)))
+			.for('update');
+		if (!before || before.archivedAt) throw new ActionError('Kontak tidak ditemukan');
+		if (before.version !== version)
+			throw new ActionError('Kontak sudah berubah. Muat ulang lalu coba lagi.');
+		const patch = Object.fromEntries(
+			Object.entries(changes).filter(([, value]) => value !== undefined)
+		);
+		await db
+			.update(contacts)
+			.set({ ...patch, version: sql`${contacts.version} + 1`, updatedAt: sql`now()` })
+			.where(and(eq(contacts.workspaceId, context.workspaceId), eq(contacts.id, contactId)));
+		return {
+			entityType: 'contact',
+			entityId: contactId,
+			before: { version },
+			after: { version: version + 1, changed: Object.keys(patch) }
+		};
+	}
+});
+
+const contactArchive = define({
+	type: 'contact.archive',
+	risk: 'R1',
+	schema: z.object({ contactId: z.uuid(), version: z.number().int().min(1) }).strict(),
+	baseTargets: (params) => [{ table: 'contacts', id: params.contactId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ name: contacts.name })
+			.from(contacts)
+			.where(eq(contacts.id, params.contactId));
+		return {
+			summary: `Arsipkan kontak "${row?.name ?? ''}"`,
+			impacts: ['Kontak disembunyikan dari daftar. Datanya tetap tersimpan.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [before] = await db
+			.select({ version: contacts.version, archivedAt: contacts.archivedAt })
+			.from(contacts)
+			.where(and(eq(contacts.workspaceId, context.workspaceId), eq(contacts.id, params.contactId)))
+			.for('update');
+		if (!before || before.archivedAt) throw new ActionError('Kontak tidak ditemukan');
+		if (before.version !== params.version)
+			throw new ActionError('Kontak sudah berubah. Muat ulang lalu coba lagi.');
+		await db
+			.update(contacts)
+			.set({
+				archivedAt: sql`now()`,
+				version: sql`${contacts.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(and(eq(contacts.workspaceId, context.workspaceId), eq(contacts.id, params.contactId)));
+		return {
+			entityType: 'contact',
+			entityId: params.contactId,
+			before: { version: before.version, archived: false },
+			after: { version: before.version + 1, archived: true }
+		};
+	}
+});
+
 const productCreate = define({
 	type: 'product.create',
 	risk: 'R1',
@@ -885,6 +990,8 @@ const registry = new Map<string, ActionDefinition>(
 	[
 		organizationCreate,
 		contactCreate,
+		contactUpdate,
+		contactArchive,
 		productCreate,
 		productSetPrice,
 		posterCreateDraft,
