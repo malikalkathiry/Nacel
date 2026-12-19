@@ -76,6 +76,9 @@ _TOOLS = [
     ("list_products", "Daftar produk aktif dengan stok saat ini. Hanya baca.", _SEARCH),
     ("get_stock", "Stok satu produk beserta lima pergerakan terakhir. Hanya baca.",
      {"type": "object", "properties": {"productId": {"type": "string"}}, "required": ["productId"], "additionalProperties": False}),
+    ("list_suppliers", "Daftar pemasok aktif. Hanya baca.", _SEARCH),
+    ("list_purchase_orders", "Daftar PO terbaru dengan status dan total. Hanya baca.",
+     {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("list_contacts", "Daftar kontak aktif. Hanya baca.", _SEARCH),
     ("get_contact", "Detail satu kontak. Hanya baca.",
      {"type": "object", "properties": {"contactId": {"type": "string"}}, "required": ["contactId"], "additionalProperties": False}),
@@ -84,8 +87,14 @@ _TOOLS = [
      "contact.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?, organizationId?}; "
      "organization.create {name, industry?, website?, notes?}; "
      "product.create {name, sku?, unit?, minStock?, reorderQty?}; "
-     "stock.adjust {productId, qtyDelta (angka desimal sebagai string, boleh negatif, bukan nol), reason: penyesuaian|rusak, note?}. "
-     "Aksi kecil dijalankan kebijakan; perubahan stok menunggu persetujuan operator. Jangan pernah menyatakan "
+     "stock.adjust {productId, qtyDelta (angka desimal sebagai string, boleh negatif, bukan nol), reason: penyesuaian|rusak, note?, locationId?, batch?, expiresOn? (YYYY-MM-DD)}; "
+     "stock_location.create {name, parentId?}; "
+     "supplier.create {name, phoneE164? (+62...), email?, address?, leadTimeDays? (angka), notes?}; "
+     "supplier_price.set {supplierId, productId, unitPriceIdr (angka rupiah), minQty? (string)}; "
+     "po.create_draft {supplierId, lines: [{productId, qty (string), unitPriceIdr (angka rupiah)}], expectedOn?, note?}; "
+     "po.place {poId} (Draf menjadi Dipesan, tidak mengirim apa pun ke pemasok); "
+     "po.receive {poId, lines: [{lineId, qty (string), locationId?, batch?, expiresOn?}]}. "
+     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, dan menerima barang menunggu persetujuan operator. Jangan pernah menyatakan "
      "perubahan sudah terjadi sebelum status usulan berhasil.",
      {"type": "object",
       "properties": {"actionType": {"type": "string"}, "params": {"type": "object"}},

@@ -3,6 +3,9 @@ import type { Database } from '#lib/server/db/context.js';
 
 declare global {
 	namespace App {
+		interface PageState {
+			dibuat?: boolean;
+		}
 		interface Locals {
 			session: Session | null;
 			secureCookies: boolean;

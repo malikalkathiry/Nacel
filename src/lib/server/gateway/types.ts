@@ -25,7 +25,10 @@ export type ActionResult = {
 	after: unknown;
 };
 
-export type BaseTarget = { table: 'products' | 'contacts' | 'organizations'; id: string };
+export type BaseTarget = {
+	table: 'products' | 'contacts' | 'organizations' | 'purchase_orders';
+	id: string;
+};
 
 export type ActionDefinition<Params = unknown> = {
 	type: string;

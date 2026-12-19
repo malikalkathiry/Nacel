@@ -1,7 +1,14 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Database } from '../db/context.js';
-import { contacts, organizations, products, proposals, workspaces } from '../db/schema.js';
+import {
+	contacts,
+	organizations,
+	products,
+	proposals,
+	purchaseOrders,
+	workspaces
+} from '../db/schema.js';
 import { cancelWorkspaceRuns } from '../agent/enqueue.js';
 import { appendAudit } from './audit.js';
 import { lockWorkspace } from './lock.js';
@@ -35,7 +42,12 @@ export type WithWorkspace = <T>(work: (db: Database) => Promise<T>) => Promise<T
 
 type ProposalRow = typeof proposals.$inferSelect;
 
-const versionTables = { products, contacts, organizations };
+const versionTables = {
+	products,
+	contacts,
+	organizations,
+	purchase_orders: purchaseOrders
+};
 
 function reject(code: RejectionCode, message: string, fields?: string[]): GatewayOutcome {
 	return { kind: 'rejected', code, message, ...(fields ? { fields } : {}) };

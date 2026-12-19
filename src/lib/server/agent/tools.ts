@@ -2,7 +2,15 @@ import { createHash } from 'node:crypto';
 import { and, desc, eq, ilike, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/context.js';
-import { contacts, products, proposals, stockLevels, stockMovements } from '../db/schema.js';
+import {
+	contacts,
+	products,
+	proposals,
+	purchaseOrders,
+	stockLevels,
+	stockMovements,
+	suppliers
+} from '../db/schema.js';
 import { canonicalJson } from '../gateway/canonical.js';
 import { findAction } from '../gateway/registry.js';
 import { submitProposal } from '../gateway/service.js';
@@ -24,6 +32,8 @@ const schemas = {
 	get_agent_context: z.object({}).strict(),
 	list_products: z.object({ search, limit }).strict(),
 	get_stock: z.object({ productId: z.uuid() }).strict(),
+	list_suppliers: z.object({ search, limit }).strict(),
+	list_purchase_orders: z.object({ limit }).strict(),
 	list_contacts: z.object({ search, limit }).strict(),
 	get_contact: z.object({ contactId: z.uuid() }).strict(),
 	submit_proposal: z
@@ -54,6 +64,44 @@ async function getAgentContext(db: Database) {
 		activeContacts: Number(row.contacts),
 		proposalsWaitingForApproval: Number(row.waiting)
 	};
+}
+
+async function listSuppliers(db: Database, input: z.infer<typeof schemas.list_suppliers>) {
+	return db
+		.select({ id: suppliers.id, name: suppliers.name, leadTimeDays: suppliers.leadTimeDays })
+		.from(suppliers)
+		.where(
+			and(
+				isNull(suppliers.archivedAt),
+				input.search ? ilike(suppliers.name, `%${escapeLike(input.search)}%`) : undefined
+			)
+		)
+		.orderBy(suppliers.name)
+		.limit(input.limit);
+}
+
+async function listPurchaseOrders(
+	db: Database,
+	input: z.infer<typeof schemas.list_purchase_orders>
+) {
+	return db
+		.select({
+			id: purchaseOrders.id,
+			number: purchaseOrders.number,
+			status: purchaseOrders.status,
+			totalIdr: purchaseOrders.totalIdr,
+			supplierName: suppliers.name
+		})
+		.from(purchaseOrders)
+		.innerJoin(
+			suppliers,
+			and(
+				eq(suppliers.workspaceId, purchaseOrders.workspaceId),
+				eq(suppliers.id, purchaseOrders.supplierId)
+			)
+		)
+		.orderBy(desc(purchaseOrders.seq))
+		.limit(input.limit);
 }
 
 async function listProducts(db: Database, input: z.infer<typeof schemas.list_products>) {
@@ -213,6 +261,10 @@ export async function runTool(
 			const data = await getStock(db, input);
 			return data ? { ok: true, data } : { ok: false, error: 'Produk tidak ditemukan.' };
 		}
+		case 'list_suppliers':
+			return { ok: true, data: await listSuppliers(db, input) };
+		case 'list_purchase_orders':
+			return { ok: true, data: await listPurchaseOrders(db, input) };
 		case 'list_contacts':
 			return { ok: true, data: await listContacts(db, input) };
 		case 'get_contact': {

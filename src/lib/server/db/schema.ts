@@ -113,6 +113,82 @@ export const products = pgTable(
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
 );
 
+export const suppliers = pgTable(
+	'suppliers',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		name: text('name').notNull(),
+		phoneE164: text('phone_e164'),
+		email: text('email'),
+		address: text('address'),
+		leadTimeDays: integer('lead_time_days'),
+		notes: text('notes'),
+		archivedAt: timestamp('archived_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const supplierPrices = pgTable(
+	'supplier_prices',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		supplierId: uuid('supplier_id').notNull(),
+		productId: uuid('product_id').notNull(),
+		unitPriceIdr: bigint('unit_price_idr', { mode: 'number' }).notNull(),
+		minQty: numeric('min_qty', { precision: 14, scale: 3 }).notNull().default('1'),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const purchaseOrders = pgTable(
+	'purchase_orders',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		seq: integer('seq').notNull(),
+		number: text('number').notNull(),
+		supplierId: uuid('supplier_id').notNull(),
+		status: text('status').notNull().default('draf'),
+		totalIdr: bigint('total_idr', { mode: 'number' }).notNull(),
+		expectedOn: date('expected_on'),
+		note: text('note'),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const purchaseOrderLines = pgTable(
+	'purchase_order_lines',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		poId: uuid('po_id').notNull(),
+		productId: uuid('product_id').notNull(),
+		qty: numeric('qty', { precision: 14, scale: 3 }).notNull(),
+		unitPriceIdr: bigint('unit_price_idr', { mode: 'number' }).notNull(),
+		receivedQty: numeric('received_qty', { precision: 14, scale: 3 }).notNull().default('0')
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
 export const stockLocations = pgTable(
 	'stock_locations',
 	{
@@ -140,6 +216,7 @@ export const stockMovements = pgTable(
 		note: text('note'),
 		locationId: uuid('location_id'),
 		batch: text('batch'),
+		poLineId: uuid('po_line_id'),
 		expiresOn: date('expires_on'),
 		occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
 		createdByType: text('created_by_type'),

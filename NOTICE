@@ -5,3 +5,4 @@ Dipakai pada src/lib/components/ui (button, sheet, separator), dihasilkan oleh C
 
 Lisensi lengkap tiap paket npm ada di node_modules/<paket>/LICENSE.
 InvenTree (MIT), https://github.com/inventree/InvenTree: pola tabel stok (lokasi, batch, kedaluwarsa, saringan status) dari StockItemTable dan StockStatus dipakai sebagai acuan UI di src/routes/(app)/stok. Tidak ada kode yang disalin.
+InvenTree (MIT): pola PurchaseOrderTable, PurchaseOrderStatus dan dialog terima barang (useReceiveLineItems) dipakai sebagai acuan alur Pemasok dan PO di src/routes/(app)/stok/po. Tidak ada kode yang disalin.

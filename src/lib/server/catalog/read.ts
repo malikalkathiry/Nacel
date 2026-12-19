@@ -1,12 +1,17 @@
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
 import {
 	contacts,
 	organizations,
 	products,
+	purchaseOrderLines,
+	purchaseOrders,
 	stockBatches,
 	stockLevels,
-	stockLocations
+	stockLocations,
+	stockMovements,
+	supplierPrices,
+	suppliers
 } from '../db/schema.js';
 
 export async function listProducts(db: Database) {
@@ -83,4 +88,153 @@ export async function listStockBuckets(db: Database) {
 		})
 		.from(stockBatches)
 		.orderBy(asc(stockBatches.expiresOn));
+}
+
+export async function listSuppliers(db: Database) {
+	return db
+		.select({
+			id: suppliers.id,
+			name: suppliers.name,
+			phoneE164: suppliers.phoneE164,
+			email: suppliers.email,
+			leadTimeDays: suppliers.leadTimeDays
+		})
+		.from(suppliers)
+		.where(isNull(suppliers.archivedAt))
+		.orderBy(asc(suppliers.name));
+}
+
+export async function listPurchaseOrders(db: Database) {
+	return db
+		.select({
+			id: purchaseOrders.id,
+			number: purchaseOrders.number,
+			status: purchaseOrders.status,
+			totalIdr: purchaseOrders.totalIdr,
+			expectedOn: purchaseOrders.expectedOn,
+			supplierName: suppliers.name,
+			createdAt: purchaseOrders.createdAt,
+			lineCount: sql<number>`(SELECT count(*)::int FROM purchase_order_lines l WHERE l.workspace_id = ${purchaseOrders.workspaceId} AND l.po_id = ${purchaseOrders.id})`,
+			receivedLines: sql<number>`(SELECT count(*)::int FROM purchase_order_lines l WHERE l.workspace_id = ${purchaseOrders.workspaceId} AND l.po_id = ${purchaseOrders.id} AND l.received_qty >= l.qty)`
+		})
+		.from(purchaseOrders)
+		.innerJoin(
+			suppliers,
+			and(
+				eq(suppliers.workspaceId, purchaseOrders.workspaceId),
+				eq(suppliers.id, purchaseOrders.supplierId)
+			)
+		)
+		.orderBy(desc(purchaseOrders.seq));
+}
+
+export async function getPurchaseOrder(db: Database, poId: string) {
+	const [order] = await db
+		.select({
+			id: purchaseOrders.id,
+			number: purchaseOrders.number,
+			status: purchaseOrders.status,
+			totalIdr: purchaseOrders.totalIdr,
+			expectedOn: purchaseOrders.expectedOn,
+			note: purchaseOrders.note,
+			supplierName: suppliers.name,
+			supplierPhone: suppliers.phoneE164
+		})
+		.from(purchaseOrders)
+		.innerJoin(
+			suppliers,
+			and(
+				eq(suppliers.workspaceId, purchaseOrders.workspaceId),
+				eq(suppliers.id, purchaseOrders.supplierId)
+			)
+		)
+		.where(eq(purchaseOrders.id, poId));
+	if (!order) return null;
+	const lines = await db
+		.select({
+			id: purchaseOrderLines.id,
+			productName: products.name,
+			unit: products.unit,
+			qty: sql<string>`${purchaseOrderLines.qty}::text`,
+			receivedQty: sql<string>`${purchaseOrderLines.receivedQty}::text`,
+			unitPriceIdr: purchaseOrderLines.unitPriceIdr
+		})
+		.from(purchaseOrderLines)
+		.innerJoin(
+			products,
+			and(
+				eq(products.workspaceId, purchaseOrderLines.workspaceId),
+				eq(products.id, purchaseOrderLines.productId)
+			)
+		)
+		.where(eq(purchaseOrderLines.poId, poId))
+		.orderBy(asc(products.name));
+	return { ...order, lines };
+}
+
+export async function listSupplierPrices(db: Database) {
+	return db
+		.select({
+			supplierId: supplierPrices.supplierId,
+			productId: supplierPrices.productId,
+			productName: products.name,
+			unit: products.unit,
+			unitPriceIdr: supplierPrices.unitPriceIdr,
+			minQty: sql<string>`${supplierPrices.minQty}::text`
+		})
+		.from(supplierPrices)
+		.innerJoin(
+			products,
+			and(
+				eq(products.workspaceId, supplierPrices.workspaceId),
+				eq(products.id, supplierPrices.productId)
+			)
+		)
+		.orderBy(asc(products.name));
+}
+
+export async function listReceivedItems(db: Database) {
+	return db
+		.select({
+			id: stockMovements.id,
+			occurredAt: stockMovements.occurredAt,
+			productName: products.name,
+			unit: products.unit,
+			qty: sql<string>`${stockMovements.qtyDelta}::text`,
+			batch: stockMovements.batch,
+			expiresOn: stockMovements.expiresOn,
+			locationId: stockMovements.locationId,
+			poNumber: purchaseOrders.number,
+			supplierName: suppliers.name
+		})
+		.from(stockMovements)
+		.innerJoin(
+			purchaseOrderLines,
+			and(
+				eq(purchaseOrderLines.workspaceId, stockMovements.workspaceId),
+				eq(purchaseOrderLines.id, stockMovements.poLineId)
+			)
+		)
+		.innerJoin(
+			purchaseOrders,
+			and(
+				eq(purchaseOrders.workspaceId, purchaseOrderLines.workspaceId),
+				eq(purchaseOrders.id, purchaseOrderLines.poId)
+			)
+		)
+		.innerJoin(
+			suppliers,
+			and(
+				eq(suppliers.workspaceId, purchaseOrders.workspaceId),
+				eq(suppliers.id, purchaseOrders.supplierId)
+			)
+		)
+		.innerJoin(
+			products,
+			and(
+				eq(products.workspaceId, stockMovements.workspaceId),
+				eq(products.id, stockMovements.productId)
+			)
+		)
+		.orderBy(desc(stockMovements.occurredAt));
 }

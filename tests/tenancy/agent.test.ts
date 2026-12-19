@@ -453,6 +453,45 @@ describe('Tool API', () => {
 		expect(events.filter((e) => e.type === 'tool').length).toBeGreaterThanOrEqual(6);
 	});
 
+	it('agen membuat pemasok dan draf PO otomatis, tetapi memesan PO menunggu persetujuan', async () => {
+		const t = await tenant('agen-po');
+		const { token } = await t.start();
+		type Row = { id: string; name: string; number: string; status: string; totalIdr: number };
+		const call = async <T = Row[]>(tool: string, input: Record<string, unknown>) =>
+			(await t.tool(token, tool, input)).body as { ok: boolean; data: T };
+		const supplier = await call<{ status: string }>('submit_proposal', {
+			actionType: 'supplier.create',
+			params: { name: 'CV Benang' }
+		});
+		const product = await call<{ status: string }>('submit_proposal', {
+			actionType: 'product.create',
+			params: { name: 'Benang Wol' }
+		});
+		expect(supplier.data.status).toBe('berhasil');
+		const [listedSupplier] = (await call('list_suppliers', {})).data;
+		const [listedProduct] = (await call('list_products', {})).data;
+		expect(listedSupplier.name).toBe('CV Benang');
+		expect(product.ok).toBe(true);
+
+		const draft = await call<{ status: string }>('submit_proposal', {
+			actionType: 'po.create_draft',
+			params: {
+				supplierId: listedSupplier.id,
+				lines: [{ productId: listedProduct.id, qty: '10', unitPriceIdr: 1500 }]
+			}
+		});
+		expect(draft.data.status).toBe('berhasil');
+		const [order] = (await call('list_purchase_orders', {})).data;
+		expect(order).toMatchObject({ number: 'PO-0001', status: 'draf', totalIdr: 15000 });
+
+		const place = await call<{ status: string }>('submit_proposal', {
+			actionType: 'po.place',
+			params: { poId: order.id }
+		});
+		expect(place.data.status).toBe('menunggu');
+		expect((await call('list_purchase_orders', {})).data[0].status).toBe('draf');
+	});
+
 	it('aksi otomatis R1 dibatasi per run', async () => {
 		const t = await tenant('batas-r1');
 		const { token } = await t.start();

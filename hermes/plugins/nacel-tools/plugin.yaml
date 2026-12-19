@@ -8,6 +8,8 @@ provides_tools:
   - get_agent_context
   - list_products
   - get_stock
+  - list_suppliers
+  - list_purchase_orders
   - list_contacts
   - get_contact
   - submit_proposal

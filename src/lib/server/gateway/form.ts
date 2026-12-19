@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Session } from '../auth/service.js';
 import { submitProposal, type WithWorkspace } from './service.js';
 
-const decimalFields = new Set(['minStock', 'reorderQty', 'qty']);
+const decimalFields = new Set(['minStock', 'reorderQty', 'qty', 'minQty']);
 
 export function formParams(data: FormData) {
 	const params: Record<string, string> = {};
@@ -60,7 +60,8 @@ export async function handleUserForm(
 		};
 	},
 	actionType: string,
-	shape: (params: Record<string, string>) => Record<string, unknown> = (params) => params,
+	shape: (params: Record<string, string>, data: FormData) => Record<string, unknown> = (params) =>
+		params,
 	aliases: Record<string, string> = {}
 ) {
 	const data = await event.request.formData();
@@ -73,7 +74,7 @@ export async function handleUserForm(
 		event.locals.session,
 		actionType,
 		key.data,
-		shape(formParams(data)),
+		shape(formParams(data), data),
 		aliases
 	);
 }

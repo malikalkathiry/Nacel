@@ -8,6 +8,7 @@
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { locationPaths as locationPathsOf } from '#lib/locations.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -33,15 +34,7 @@
 		(filter === 'menipis' && isLow(product)) ||
 		(filter === 'habis' && Number(product.quantityOnHand) <= 0) ||
 		(filter === 'kedaluwarsa' && bucketsOf(product.id).some((b) => b.expired));
-	const locationPaths = $derived.by(() => {
-		const byId = new Map(data.locations.map((location) => [location.id, location]));
-		const path = (id: string): string => {
-			const location = byId.get(id);
-			if (!location) return '';
-			return location.parentId ? `${path(location.parentId)} › ${location.name}` : location.name;
-		};
-		return new Map(data.locations.map((location) => [location.id, path(location.id)]));
-	});
+	const locationPaths = $derived(locationPathsOf(data.locations));
 	const visible = $derived(data.products.filter(matches));
 	const formatDate = (value: string) =>
 		new Date(`${value}T00:00:00`).toLocaleDateString('id-ID', { dateStyle: 'medium' });
