@@ -7,5 +7,23 @@ export const load: PageServerLoad = async ({ locals }) => ({
 });
 
 export const actions: Actions = {
-	createOrganization: (event) => handleUserForm(event, 'organization.create')
+	createOrganization: (event) => handleUserForm(event, 'organization.create'),
+	updateOrganization: (event) =>
+		handleUserForm(
+			event,
+			'organization.update',
+			({ organizationId, version, name, industry, website, notes }) => ({
+				organizationId,
+				version: Number(version),
+				name,
+				industry: industry ?? null,
+				website: website ?? null,
+				notes: notes ?? null
+			})
+		),
+	archiveOrganization: (event) =>
+		handleUserForm(event, 'organization.archive', ({ organizationId, version }) => ({
+			organizationId,
+			version: Number(version)
+		}))
 };

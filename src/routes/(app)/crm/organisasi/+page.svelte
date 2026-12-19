@@ -1,5 +1,7 @@
 <script lang="ts">
 	import Building2 from '@lucide/svelte/icons/building-2';
+	import Archive from '@lucide/svelte/icons/archive';
+	import Pencil from '@lucide/svelte/icons/pencil';
 	import Plus from '@lucide/svelte/icons/plus';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
@@ -31,12 +33,19 @@
 
 	<ul class="flex flex-col divide-y rounded-xl border bg-card">
 		{#each data.organizations as organization (organization.id)}
-			<li class="flex flex-col gap-0.5 px-4 py-3">
-				<span class="font-medium">{organization.name}</span>
-				<span class="text-xs text-muted-foreground">
-					{[organization.industry, organization.website].filter(Boolean).join(' · ') ||
-						'Tanpa detail'}
-				</span>
+			<li class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+				<div class="flex min-w-0 flex-col gap-0.5">
+					<span class="font-medium">{organization.name}</span>
+					<span class="text-xs text-muted-foreground">
+						{[organization.industry, organization.website, `${organization.contactCount} kontak`]
+							.filter(Boolean)
+							.join(' · ')}
+					</span>
+				</div>
+				<div class="flex gap-1">
+					{@render editOrganization(organization)}
+					{@render archiveOrganization(organization)}
+				</div>
 			</li>
 		{/each}
 	</ul>
@@ -64,6 +73,76 @@
 			<Field label="Catatan (opsional)" id="catatan-organisasi">
 				<Textarea id="catatan-organisasi" name="notes" maxlength={1000} rows={3} />
 			</Field>
+		{/snippet}
+	</ActionSheet>
+{/snippet}
+
+{#snippet editOrganization(organization: (typeof data.organizations)[number])}
+	<ActionSheet
+		label="Ubah"
+		icon={Pencil}
+		variant="ghost"
+		size="sm"
+		title="Ubah organisasi"
+		description="Kosongkan isian opsional untuk menghapus nilainya."
+		action="?/updateOrganization"
+		submitLabel="Simpan perubahan"
+	>
+		{#snippet fields()}
+			<input type="hidden" name="organizationId" value={organization.id} />
+			<input type="hidden" name="version" value={organization.version} />
+			<Field label="Nama organisasi" id={`nama-${organization.id}`}>
+				<Input
+					id={`nama-${organization.id}`}
+					name="name"
+					required
+					maxlength={120}
+					value={organization.name}
+				/>
+			</Field>
+			<Field label="Bidang usaha (opsional)" id={`bidang-${organization.id}`}>
+				<Input
+					id={`bidang-${organization.id}`}
+					name="industry"
+					maxlength={80}
+					value={organization.industry ?? ''}
+				/>
+			</Field>
+			<Field label="Situs web (opsional)" id={`web-${organization.id}`}>
+				<Input
+					id={`web-${organization.id}`}
+					name="website"
+					maxlength={200}
+					value={organization.website ?? ''}
+				/>
+			</Field>
+			<Field label="Catatan (opsional)" id={`catatan-${organization.id}`}>
+				<Textarea
+					id={`catatan-${organization.id}`}
+					name="notes"
+					maxlength={1000}
+					rows={3}
+					value={organization.notes ?? ''}
+				/>
+			</Field>
+		{/snippet}
+	</ActionSheet>
+{/snippet}
+
+{#snippet archiveOrganization(organization: (typeof data.organizations)[number])}
+	<ActionSheet
+		label="Arsipkan"
+		icon={Archive}
+		variant="ghost"
+		size="sm"
+		title={`Arsipkan ${organization.name}?`}
+		description="Organisasi disembunyikan dari daftar. Kontaknya tetap ada, dan semuanya tercatat di Audit."
+		action="?/archiveOrganization"
+		submitLabel="Arsipkan organisasi"
+	>
+		{#snippet fields()}
+			<input type="hidden" name="organizationId" value={organization.id} />
+			<input type="hidden" name="version" value={organization.version} />
 		{/snippet}
 	</ActionSheet>
 {/snippet}

@@ -122,6 +122,117 @@ const contactCreate = define({
 
 const nullableText = (max: number) => text(max).nullable().optional();
 
+const organizationUpdate = define({
+	type: 'organization.update',
+	risk: 'R1',
+	schema: z
+		.object({
+			organizationId: z.uuid(),
+			version: z.number().int().min(1),
+			name: text(120).optional(),
+			industry: nullableText(80),
+			website: nullableText(200),
+			notes: nullableText(1000)
+		})
+		.strict(),
+	baseTargets: (params) => [{ table: 'organizations', id: params.organizationId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ name: organizations.name })
+			.from(organizations)
+			.where(eq(organizations.id, params.organizationId));
+		return {
+			summary: `Ubah organisasi "${params.name ?? row?.name ?? ''}"`,
+			impacts: ['Mengubah data satu organisasi. Nilai sebelumnya tercatat di Audit.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const { organizationId, version, ...changes } = params;
+		const [before] = await db
+			.select({ version: organizations.version, archivedAt: organizations.archivedAt })
+			.from(organizations)
+			.where(
+				and(
+					eq(organizations.workspaceId, context.workspaceId),
+					eq(organizations.id, organizationId)
+				)
+			)
+			.for('update');
+		if (!before || before.archivedAt) throw new ActionError('Organisasi tidak ditemukan');
+		if (before.version !== version)
+			throw new ActionError('Organisasi sudah berubah. Muat ulang lalu coba lagi.');
+		const patch = Object.fromEntries(
+			Object.entries(changes).filter(([, value]) => value !== undefined)
+		);
+		await db
+			.update(organizations)
+			.set({ ...patch, version: sql`${organizations.version} + 1`, updatedAt: sql`now()` })
+			.where(
+				and(
+					eq(organizations.workspaceId, context.workspaceId),
+					eq(organizations.id, organizationId)
+				)
+			);
+		return {
+			entityType: 'organization',
+			entityId: organizationId,
+			before: { version },
+			after: { version: version + 1, changed: Object.keys(patch) }
+		};
+	}
+});
+
+const organizationArchive = define({
+	type: 'organization.archive',
+	risk: 'R1',
+	schema: z.object({ organizationId: z.uuid(), version: z.number().int().min(1) }).strict(),
+	baseTargets: (params) => [{ table: 'organizations', id: params.organizationId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ name: organizations.name })
+			.from(organizations)
+			.where(eq(organizations.id, params.organizationId));
+		return {
+			summary: `Arsipkan organisasi "${row?.name ?? ''}"`,
+			impacts: ['Organisasi disembunyikan dari daftar. Kontaknya tetap ada.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [before] = await db
+			.select({ version: organizations.version, archivedAt: organizations.archivedAt })
+			.from(organizations)
+			.where(
+				and(
+					eq(organizations.workspaceId, context.workspaceId),
+					eq(organizations.id, params.organizationId)
+				)
+			)
+			.for('update');
+		if (!before || before.archivedAt) throw new ActionError('Organisasi tidak ditemukan');
+		if (before.version !== params.version)
+			throw new ActionError('Organisasi sudah berubah. Muat ulang lalu coba lagi.');
+		await db
+			.update(organizations)
+			.set({
+				archivedAt: sql`now()`,
+				version: sql`${organizations.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(
+					eq(organizations.workspaceId, context.workspaceId),
+					eq(organizations.id, params.organizationId)
+				)
+			);
+		return {
+			entityType: 'organization',
+			entityId: params.organizationId,
+			before: { version: before.version, archived: false },
+			after: { version: before.version + 1, archived: true }
+		};
+	}
+});
+
 const contactUpdate = define({
 	type: 'contact.update',
 	risk: 'R1',
@@ -992,6 +1103,8 @@ const registry = new Map<string, ActionDefinition>(
 		contactCreate,
 		contactUpdate,
 		contactArchive,
+		organizationUpdate,
+		organizationArchive,
 		productCreate,
 		productSetPrice,
 		posterCreateDraft,

@@ -42,10 +42,22 @@ export async function listOrganizations(db: Database) {
 			id: organizations.id,
 			name: organizations.name,
 			industry: organizations.industry,
-			website: organizations.website
+			website: organizations.website,
+			notes: organizations.notes,
+			version: organizations.version,
+			contactCount: sql<number>`count(${contacts.id})::int`
 		})
 		.from(organizations)
+		.leftJoin(
+			contacts,
+			and(
+				eq(contacts.workspaceId, organizations.workspaceId),
+				eq(contacts.organizationId, organizations.id),
+				isNull(contacts.archivedAt)
+			)
+		)
 		.where(isNull(organizations.archivedAt))
+		.groupBy(organizations.workspaceId, organizations.id)
 		.orderBy(asc(organizations.name));
 }
 

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { listContacts } from '../../src/lib/server/catalog/read.ts';
+import { listContacts, listOrganizations } from '../../src/lib/server/catalog/read.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
 import { actions as crmActions } from '../../src/routes/(app)/crm/+page.server.ts';
+import { actions as organizationActions } from '../../src/routes/(app)/crm/organisasi/+page.server.ts';
 import { useDatabase } from '../support/database.ts';
 
 const database = useDatabase();
@@ -138,5 +139,83 @@ describe('kontak: pencarian', () => {
 		expect(await names('100%')).toEqual(['Budi']);
 		expect(await names('%')).toEqual(['Budi']);
 		expect(await names('tidak ada')).toEqual([]);
+	});
+});
+
+async function withOrganization(label: string) {
+	const t = await tenant(label);
+	await t.submit(organizationActions.createOrganization, {
+		name: 'Toko Maju',
+		industry: 'Retail',
+		website: 'maju.example'
+	});
+	const [organization] = await t.run(listOrganizations);
+	return { t, organization };
+}
+
+describe('organisasi: ubah', () => {
+	it('mengubah isian, menghapus isian yang dikosongkan, dan menaikkan version', async () => {
+		const { t, organization } = await withOrganization('org-ubah');
+		const result = await t.submit(organizationActions.updateOrganization, {
+			organizationId: organization.id,
+			version: String(organization.version),
+			name: 'Toko Makmur',
+			industry: 'Grosir'
+		});
+		expect(result.done).toContain('Toko Makmur');
+		const [after] = await t.run(listOrganizations);
+		expect(after).toMatchObject({
+			name: 'Toko Makmur',
+			industry: 'Grosir',
+			website: null,
+			version: organization.version + 1
+		});
+		expect(await t.run(verifyAuditChain)).toMatchObject({ valid: true });
+	});
+
+	it('menolak version usang dan organisasi milik tenant lain', async () => {
+		const { t, organization } = await withOrganization('org-usang-a');
+		const other = await tenant('org-usang-b');
+		const fields = {
+			organizationId: organization.id,
+			name: 'Baru',
+			version: String(organization.version)
+		};
+		expect((await other.submit(organizationActions.updateOrganization, fields)).status).toBe(409);
+		await t.submit(organizationActions.updateOrganization, fields);
+		const stale = await t.submit(organizationActions.updateOrganization, {
+			...fields,
+			name: 'Bentrok'
+		});
+		expect(stale.status).toBe(422);
+		expect((await t.run(listOrganizations))[0].name).toBe('Baru');
+	});
+});
+
+describe('organisasi: arsipkan dan jumlah kontak', () => {
+	it('menghitung kontak aktif saja, lalu menyembunyikan organisasi tanpa menghapus kontak', async () => {
+		const { t, organization } = await withOrganization('org-arsip');
+		for (const name of ['Sari', 'Budi']) {
+			await t.submit(crmActions.createContact, { name, organizationId: organization.id });
+		}
+		const [sari] = await t.run((db) => listContacts(db, 'Sari'));
+		await t.submit(crmActions.archiveContact, {
+			contactId: sari.id,
+			version: String(sari.version)
+		});
+		expect((await t.run(listOrganizations))[0].contactCount).toBe(1);
+		const archived = await t.submit(organizationActions.archiveOrganization, {
+			organizationId: organization.id,
+			version: String(organization.version)
+		});
+		expect(archived.done).toContain('Toko Maju');
+		expect(await t.run(listOrganizations)).toHaveLength(0);
+		expect(await t.run(listContacts)).toHaveLength(1);
+		const again = await t.submit(organizationActions.archiveOrganization, {
+			organizationId: organization.id,
+			version: String(organization.version + 1)
+		});
+		expect(again.status).toBe(422);
+		expect(await t.run(verifyAuditChain)).toMatchObject({ valid: true });
 	});
 });
