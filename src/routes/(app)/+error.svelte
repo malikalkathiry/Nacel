@@ -4,6 +4,13 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 
 	const notFound = $derived(page.status === 404);
+	const message = $derived(
+		page.status >= 500
+			? 'Ada gangguan di server. Coba lagi sebentar lagi.'
+			: page.error?.message === 'Not Found'
+				? 'Alamat ini tidak ada di Nacel.'
+				: (page.error?.message ?? 'Coba lagi sebentar lagi.')
+	);
 </script>
 
 <svelte:head>
@@ -16,7 +23,7 @@
 		{notFound ? 'Halaman tidak ditemukan' : 'Terjadi masalah'}
 	</h1>
 	<p class="text-sm text-muted-foreground">
-		{page.error?.message ?? 'Coba lagi sebentar lagi.'}
+		{message}
 	</p>
 	<Button href={resolve('/(app)')} class="h-11">Kembali ke dashboard</Button>
 </div>

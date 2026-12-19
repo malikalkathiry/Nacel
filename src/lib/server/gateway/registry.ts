@@ -251,14 +251,6 @@ async function requireSlotReferences(db: Database, workspaceId: string, values: 
 	}
 }
 
-async function releaseUploads(db: Database, previous: SlotValues) {
-	for (const value of Object.values(previous)) {
-		if (typeof value === 'object' && 'fileId' in value) {
-			await db.execute(sql`SELECT release_poster_upload(${value.fileId}::uuid)`);
-		}
-	}
-}
-
 const posterCreateDraft = define({
 	type: 'poster.create_draft',
 	risk: 'R1',
@@ -301,8 +293,7 @@ const posterUpdateSlots = define({
 			.select({
 				status: posters.status,
 				version: posters.version,
-				templateKey: posters.templateKey,
-				slotValues: posters.slotValues
+				templateKey: posters.templateKey
 			})
 			.from(posters)
 			.where(and(eq(posters.workspaceId, context.workspaceId), eq(posters.id, params.posterId)))
@@ -325,7 +316,6 @@ const posterUpdateSlots = define({
 				updatedAt: sql`now()`
 			})
 			.where(and(eq(posters.workspaceId, context.workspaceId), eq(posters.id, params.posterId)));
-		await releaseUploads(db, before.slotValues as SlotValues);
 		return {
 			entityType: 'poster',
 			entityId: params.posterId,

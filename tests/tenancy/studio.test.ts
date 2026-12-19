@@ -218,26 +218,38 @@ describe('aksi poster', () => {
 		expect(tooBig.status).toBe(400);
 	});
 
-	it('hapus foto, ganti foto, dan unggahan yatim tidak menumpuk', async () => {
+	it('hapus foto, ganti foto, dan unggahan yatim dibersihkan tanpa menyentuh yang dipakai', async () => {
 		const { t, kopi } = await setup('yatim');
 		const png = (n: number) =>
 			new File([Buffer.concat([onePixelPng, Buffer.from([n])])], `f${n}.png`, {
 				type: 'image/png'
 			});
-		const uploadIds = async () =>
+		const uploads = async () =>
 			(
-				await database.admin.query<{ id: string }>(
-					"SELECT id FROM poster_files WHERE workspace_id = $1 AND kind = 'upload'",
+				await database.admin.query<{ id: string; fresh: boolean }>(
+					"SELECT id, created_at > now() - interval '1 minute' AS fresh FROM poster_files WHERE workspace_id = $1 AND kind = 'upload' ORDER BY created_at",
 					[t.workspaceId]
 				)
-			).rows.map((row) => row.id);
-		const edit = async (extra: Entry[]) => {
-			const [poster] = await t.run(listPosters);
+			).rows;
+		const age = () =>
+			database.admin.query(
+				"UPDATE poster_files SET created_at = now() - interval '5 minutes' WHERE workspace_id = $1 AND kind = 'upload'",
+				[t.workspaceId]
+			);
+		const photoOf = async (title: string) =>
+			(
+				await database.admin.query<{ slot_values: { foto?: { fileId: string } } }>(
+					'SELECT slot_values FROM posters WHERE workspace_id = $1 AND title = $2',
+					[t.workspaceId, title]
+				)
+			).rows[0].slot_values.foto?.fileId;
+		const edit = async (title: string, extra: Entry[]) => {
+			const poster = (await t.run(listPosters)).find((p) => p.title === title)!;
 			return t.submit(
 				posterActions.ubah,
 				[
 					['templateKey', 'promo-feed'],
-					['title', 'Promo Kopi'],
+					['title', title],
 					['judul', 'Kopi Susu Gula Aren'],
 					['harga', kopi.id],
 					['version', String(poster.version)],
@@ -246,40 +258,57 @@ describe('aksi poster', () => {
 				{ id: poster.id }
 			);
 		};
+		const create = (title: string, extra: Entry[]) =>
+			t.submit(newPosterActions.buat, [
+				...posterFields(kopi.id, extra).filter(([name]) => name !== 'title'),
+				['title', title]
+			]);
 
-		await t.submit(newPosterActions.buat, posterFields(kopi.id, [['foto', png(1)]]));
-		const [first] = await uploadIds();
-		expect(first).toBeDefined();
+		await create('A', [['foto', png(1)]]);
+		const first = await photoOf('A');
+		await edit('A', [['foto', png(2)]]);
+		const second = await photoOf('A');
+		expect(second).not.toBe(first);
+		expect(await uploads()).toHaveLength(2);
 
-		await edit([['foto', png(2)]]);
-		const afterReplace = await uploadIds();
-		expect(afterReplace).toHaveLength(1);
-		expect(afterReplace[0]).not.toBe(first);
-
-		await edit([
-			['fotoLama', afterReplace[0]],
+		await edit('A', [
+			['foto', png(3)],
+			['fotoLama', second!],
 			['hapusFoto', 'on']
 		]);
-		expect(await uploadIds()).toEqual([]);
-		const stored = await database.admin.query<{ slot_values: object }>(
-			'SELECT slot_values FROM posters WHERE workspace_id = $1',
-			[t.workspaceId]
-		);
-		expect(stored.rows[0].slot_values).not.toHaveProperty('foto');
+		expect(await photoOf('A')).not.toBe(second);
+		await edit('A', [
+			['fotoLama', (await photoOf('A'))!],
+			['hapusFoto', 'on']
+		]);
+		expect(await photoOf('A')).toBeUndefined();
 
+		await age();
 		const invalid = await t.submit(newPosterActions.buat, [
 			['templateKey', 'promo-feed'],
 			['title', ''],
-			['foto', png(3)]
+			['foto', png(4)]
 		]);
 		expect(invalid.status).toBe(400);
-		expect(await uploadIds()).toHaveLength(1);
-		await database.admin.query(
-			"UPDATE poster_files SET created_at = now() - interval '5 minutes' WHERE workspace_id = $1 AND kind = 'upload'",
-			[t.workspaceId]
-		);
-		await t.submit(newPosterActions.buat, posterFields(kopi.id, [['foto', png(4)]]));
-		expect(await uploadIds()).toHaveLength(1);
+		expect(await uploads()).toHaveLength(1);
+
+		await age();
+		await create('B', [['foto', png(5)]]);
+		await create('C', [['foto', png(5)]]);
+		const shared = await photoOf('B');
+		expect(await photoOf('C')).toBe(shared);
+		await edit('B', [
+			['fotoLama', shared!],
+			['hapusFoto', 'on']
+		]);
+		await age();
+		await create('D', [['foto', png(6)]]);
+		const remaining = (await uploads()).map((row) => row.id);
+		expect(remaining).toContain(shared);
+		expect(remaining).toHaveLength(2);
+
+		await create('E', [['foto', png(5)]]);
+		expect((await uploads()).find((row) => row.id === shared)!.fresh).toBe(true);
 	});
 
 	it('setujui hanya dari status siap, memeriksa harga dan versi, dan ubah membatalkan persetujuan', async () => {

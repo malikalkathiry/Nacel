@@ -115,7 +115,7 @@
 				submitLabel="Simpan dan render ulang"
 				oncancel={() => goto(resolve('/(app)/studio'))}
 				onsuccess={() => invalidate('studio:detail')}
-				class="flex flex-col gap-4 [&_input]:h-11 [&_select]:h-11"
+				class="flex flex-col gap-4 [&_input:not([type=checkbox])]:h-11 [&_select]:h-11"
 			>
 				{#snippet fields()}
 					<input type="hidden" name="templateKey" value={data.template.key} />
