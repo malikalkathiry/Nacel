@@ -11,6 +11,7 @@ import {
 import { stockMovements } from '../../src/lib/server/db/schema.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { actions as crmActions } from '../../src/routes/(app)/crm/+page.server.ts';
+import { actions as organizationActions } from '../../src/routes/(app)/crm/organisasi/+page.server.ts';
 import { actions as stokActions } from '../../src/routes/(app)/stok/+page.server.ts';
 import { useDatabase } from '../support/database.ts';
 
@@ -195,7 +196,10 @@ describe('form CRM', () => {
 	it('kontak memakai nomor lokal, terhubung ke organisasi, dan terpisah antar workspace', async () => {
 		const a = await tenant('form-crm-a');
 		const b = await tenant('form-crm-b');
-		await a.submit(crmActions.createOrganization, { name: 'Toko Maju', industry: 'Retail' });
+		await a.submit(organizationActions.createOrganization, {
+			name: 'Toko Maju',
+			industry: 'Retail'
+		});
 		const [organization] = await a.run(listOrganizations);
 		await a.submit(crmActions.createContact, {
 			name: 'Sari',

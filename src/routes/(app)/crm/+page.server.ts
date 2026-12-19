@@ -17,6 +17,5 @@ export const actions: Actions = {
 				...(phone ? { phoneE164: normalizePhone(phone) } : {})
 			}),
 			{ phoneE164: 'phone' }
-		),
-	createOrganization: (event) => handleUserForm(event, 'organization.create')
+		)
 };

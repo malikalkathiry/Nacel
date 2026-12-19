@@ -14,16 +14,15 @@
 </script>
 
 <ModulePage
-	title="Pelanggan (CRM)"
-	description="Kontak dan organisasi pelanggan."
+	title="Kontak"
+	description="Orang dan usaha yang membeli atau akan membeli darimu."
 	emptyTitle="Belum ada kontak"
 	emptyDescription="Tambahkan kontak pertamamu, atau minta agen mencatatnya."
 	agentRequest={{ label: 'Minta agen mencatat kontak', prompt: 'Catat kontak baru: ' }}
 	icon={Users}
-	hasData={data.contacts.length + data.organizations.length > 0}
+	hasData={data.contacts.length > 0}
 >
 	{#snippet actions()}
-		{@render addOrganization()}
 		{@render addContact()}
 	{/snippet}
 	{#snippet emptyAction()}
@@ -53,57 +52,7 @@
 			</ul>
 		{/if}
 	</section>
-
-	<section class="flex flex-col gap-2">
-		<h2 class="text-sm font-medium text-muted-foreground">
-			Organisasi ({data.organizations.length})
-		</h2>
-		{#if data.organizations.length === 0}
-			<p class="rounded-xl border border-dashed bg-card px-4 py-6 text-sm text-muted-foreground">
-				Belum ada organisasi.
-			</p>
-		{:else}
-			<ul class="flex flex-col divide-y rounded-xl border bg-card">
-				{#each data.organizations as organization (organization.id)}
-					<li class="flex flex-col gap-0.5 px-4 py-3">
-						<span class="font-medium">{organization.name}</span>
-						<span class="text-xs text-muted-foreground">
-							{[organization.industry, organization.website].filter(Boolean).join(' · ') ||
-								'Tanpa detail'}
-						</span>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</section>
 </ModulePage>
-
-{#snippet addOrganization()}
-	<ActionSheet
-		label="Tambah organisasi"
-		icon={Plus}
-		variant="outline"
-		title="Tambah organisasi"
-		description="Organisasi mengelompokkan kontak, misalnya toko atau perusahaan pelanggan."
-		action="?/createOrganization"
-		submitLabel="Simpan organisasi"
-	>
-		{#snippet fields()}
-			<Field label="Nama organisasi" id="nama-organisasi">
-				<Input id="nama-organisasi" name="name" required maxlength={120} />
-			</Field>
-			<Field label="Bidang usaha (opsional)" id="bidang-organisasi">
-				<Input id="bidang-organisasi" name="industry" maxlength={80} />
-			</Field>
-			<Field label="Situs web (opsional)" id="web-organisasi">
-				<Input id="web-organisasi" name="website" maxlength={200} />
-			</Field>
-			<Field label="Catatan (opsional)" id="catatan-organisasi">
-				<Textarea id="catatan-organisasi" name="notes" maxlength={1000} rows={3} />
-			</Field>
-		{/snippet}
-	</ActionSheet>
-{/snippet}
 
 {#snippet addContact()}
 	<ActionSheet
