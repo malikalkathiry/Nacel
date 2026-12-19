@@ -6,3 +6,6 @@ Dipakai pada src/lib/components/ui (button, sheet, separator), dihasilkan oleh C
 Lisensi lengkap tiap paket npm ada di node_modules/<paket>/LICENSE.
 InvenTree (MIT), https://github.com/inventree/InvenTree: pola tabel stok (lokasi, batch, kedaluwarsa, saringan status) dari StockItemTable dan StockStatus dipakai sebagai acuan UI di src/routes/(app)/stok. Tidak ada kode yang disalin.
 InvenTree (MIT): pola PurchaseOrderTable, PurchaseOrderStatus dan dialog terima barang (useReceiveLineItems) dipakai sebagai acuan alur Pemasok dan PO di src/routes/(app)/stok/po. Tidak ada kode yang disalin.
+storytold/figcraft (Apache-2.0 atau MIT), https://github.com/storytold/figcraft: biner figcraft-cli dipakai worker Studio (worker/render.ts) untuk merender poster lewat resep JSON. Dijalankan sebagai program terpisah dan tidak disalin ke repositori. Font bawaan rilisnya (Inter, Figtree) berlisensi SIL Open Font License 1.1.
+pdfme (MIT), https://github.com/pdfme/pdfme: pola editor tiga kolom Designer (LeftSidebar, Canvas, RightSidebar) menjadi acuan Studio poster tahap berikutnya. Tidak ada kode yang disalin dan pdfme bukan dependensi.
+InvenTree (MIT): pola harga jual produk (salable dan PartSellPriceBreak) dipakai sebagai acuan kolom sell_price_idr pada produk. Tidak ada kode yang disalin.

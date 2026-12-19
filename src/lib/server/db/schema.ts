@@ -101,6 +101,7 @@ export const products = pgTable(
 		unit: text('unit').notNull().default('pcs'),
 		minStock: numeric('min_stock', { precision: 14, scale: 3 }).notNull().default('0'),
 		reorderQty: numeric('reorder_qty', { precision: 14, scale: 3 }).notNull().default('0'),
+		sellPriceIdr: bigint('sell_price_idr', { mode: 'number' }),
 		status: text('status').notNull().default('aktif'),
 		archivedAt: timestamp('archived_at', { withTimezone: true }),
 		version: integer('version').notNull().default(1),
@@ -350,4 +351,45 @@ export const agentEvents = pgTable(
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.runId, table.seq] })]
+);
+
+export const posterFiles = pgTable(
+	'poster_files',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		kind: text('kind').notNull(),
+		mime: text('mime').notNull(),
+		name: text('name'),
+		sizeBytes: integer('size_bytes').notNull(),
+		sha256: text('sha256').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const posters = pgTable(
+	'posters',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		title: text('title').notNull(),
+		templateKey: text('template_key').notNull(),
+		slotValues: jsonb('slot_values').$type<Record<string, unknown>>().notNull(),
+		status: text('status').notNull().default('antre'),
+		renderFileId: uuid('render_file_id'),
+		renderedPrices: jsonb('rendered_prices').$type<Record<string, number>>(),
+		errorCode: text('error_code'),
+		workerId: text('worker_id'),
+		startedAt: timestamp('started_at', { withTimezone: true }),
+		approvedBy: uuid('approved_by'),
+		approvedAt: timestamp('approved_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
 );

@@ -2,13 +2,16 @@ import { hostname } from 'node:os';
 import { PgBoss } from 'pg-boss';
 import pg from 'pg';
 import { createHermesClient, type HermesClient } from './hermes.ts';
+import { executeRender } from './render.ts';
 import { defaultTiming, executeRun, type RunTiming } from './run.ts';
 
 const queue = 'agent-run';
+const posterQueue = 'poster-render';
 
 export type WorkerOptions = {
 	databaseUrl: string;
 	hermes: HermesClient;
+	figcraftBin?: string;
 	enabled: () => boolean;
 	concurrency?: number;
 	workerId?: string;
@@ -40,6 +43,33 @@ export async function startWorker(options: WorkerOptions) {
 		}
 	);
 
+	await boss.createQueue(posterQueue, { policy: 'short' });
+	await boss.work<{ posterId: string }>(
+		posterQueue,
+		{ localConcurrency: 1, pollingIntervalSeconds: 1 },
+		async ([job]) => {
+			await executeRender({
+				pool,
+				posterId: job.data.posterId,
+				workerId,
+				figcraftBin: options.figcraftBin ?? 'figcraft-cli'
+			});
+		}
+	);
+
+	const dispatchPosters = async () => {
+		const queued = await pool.query<{ poster_id: string; version: number }>(
+			'SELECT poster_id, version FROM list_queued_poster_renders(10)'
+		);
+		for (const row of queued.rows) {
+			await boss.send(
+				posterQueue,
+				{ posterId: row.poster_id },
+				{ singletonKey: `${row.poster_id}:${row.version}`, retryLimit: 0, expireInSeconds: 60 }
+			);
+		}
+	};
+
 	const dispatch = async () => {
 		if (!options.enabled()) return;
 		const queued = await pool.query<{ run_id: string }>(
@@ -57,10 +87,17 @@ export async function startWorker(options: WorkerOptions) {
 			);
 		}
 	};
-	const reap = () => pool.query('SELECT reap_stale_agent_runs()');
+	const reap = async () => {
+		await pool.query('SELECT reap_stale_agent_runs()');
+		await pool.query('SELECT reap_stale_posters()');
+	};
 
 	const dispatcher = setInterval(
 		() => void dispatch().catch((e: Error) => console.error('dispatch', e.message)),
+		options.pollMs ?? 1000
+	);
+	const posterDispatcher = setInterval(
+		() => void dispatchPosters().catch((e: Error) => console.error('dispatch poster', e.message)),
 		options.pollMs ?? 1000
 	);
 	const reaper = setInterval(
@@ -71,6 +108,7 @@ export async function startWorker(options: WorkerOptions) {
 	return {
 		async stop() {
 			clearInterval(dispatcher);
+			clearInterval(posterDispatcher);
 			clearInterval(reaper);
 			await boss.stop({ graceful: true, timeout: 130_000 });
 			await pool.end();
@@ -91,6 +129,7 @@ if (import.meta.main) {
 			apiKey: required('HERMES_API_KEY'),
 			portCookie: process.env.HERMES_PORT_COOKIE
 		}),
+		figcraftBin: process.env.FIGCRAFT_BIN,
 		enabled: () => process.env.AGENT_GLOBAL_ENABLED !== 'false'
 	});
 	const shutdown = () => void worker.stop().then(() => process.exit(0));

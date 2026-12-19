@@ -8,6 +8,7 @@
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { formatRupiah } from '#lib/format.js';
 	import { locationPaths as locationPathsOf } from '#lib/locations.js';
 	import type { PageProps } from './$types';
 
@@ -91,7 +92,9 @@
 					<div class="flex min-w-0 flex-col">
 						<span class="truncate font-medium">{product.name}</span>
 						<span class="text-xs text-muted-foreground">
-							{product.sku ? `SKU ${product.sku}` : 'Tanpa SKU'}
+							{product.sku ? `SKU ${product.sku}` : 'Tanpa SKU'} · {product.sellPriceIdr === null
+								? 'Harga jual belum diisi'
+								: `Harga jual ${formatRupiah(product.sellPriceIdr)}`}
 						</span>
 						{#each bucketsOf(product.id) as bucket, index (index)}
 							<span
@@ -119,6 +122,28 @@
 								<span class="text-xs font-medium text-destructive">Menipis</span>
 							{/if}
 						</div>
+						<ActionSheet
+							label="Harga jual"
+							variant="outline"
+							size="sm"
+							title={`Harga jual ${product.name}`}
+							description="Dipakai Studio poster. Poster yang sudah dirender dengan harga lama harus dirender ulang."
+							action="?/setSellPrice"
+							submitLabel="Simpan harga"
+						>
+							{#snippet fields()}
+								<input type="hidden" name="productId" value={product.id} />
+								<Field label="Harga jual (Rp)" id={`harga-jual-${product.id}`}>
+									<Input
+										id={`harga-jual-${product.id}`}
+										name="sellPriceIdr"
+										inputmode="numeric"
+										required
+										value={product.sellPriceIdr ?? ''}
+									/>
+								</Field>
+							{/snippet}
+						</ActionSheet>
 						<ActionSheet
 							label="Sesuaikan"
 							variant="outline"
@@ -199,6 +224,9 @@
 			</Field>
 			<Field label="Jumlah pesan ulang (opsional)" id="reorder-produk">
 				<Input id="reorder-produk" name="reorderQty" inputmode="decimal" placeholder="0" />
+			</Field>
+			<Field label="Harga jual (opsional, Rp)" id="harga-jual-produk">
+				<Input id="harga-jual-produk" name="sellPriceIdr" inputmode="numeric" />
 			</Field>
 		{/snippet}
 	</ActionSheet>

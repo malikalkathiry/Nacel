@@ -62,7 +62,7 @@ class NacelToolsTest(unittest.TestCase):
 
     def test_registers_only_read_tools_and_submit_proposal(self):
         self.assertEqual(sorted(self.ctx.tools), sorted(
-            ["get_agent_context", "list_products", "get_stock", "list_suppliers", "list_purchase_orders", "list_contacts", "get_contact", "submit_proposal"]))
+            ["get_agent_context", "list_products", "get_stock", "list_suppliers", "list_purchase_orders", "list_posters", "list_contacts", "get_contact", "submit_proposal"]))
         for name, (toolset, schema, _) in self.ctx.tools.items():
             self.assertEqual(toolset, "nacel")
             self.assertNotIn("workspaceId", json.dumps(schema["parameters"]), name)

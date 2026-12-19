@@ -9,7 +9,26 @@ export const load: PageServerLoad = async ({ locals }) => ({
 });
 
 export const actions: Actions = {
-	createProduct: (event) => handleUserForm(event, 'product.create'),
+	createProduct: (event) =>
+		handleUserForm(
+			event,
+			'product.create',
+			({ sellPriceIdr, ...rest }) => ({
+				...rest,
+				...(sellPriceIdr ? { sellPriceIdr: Number(sellPriceIdr.replace(/\D/g, '')) } : {})
+			}),
+			{ sellPriceIdr: 'sellPriceIdr' }
+		),
+	setSellPrice: (event) =>
+		handleUserForm(
+			event,
+			'product.set_price',
+			({ productId, sellPriceIdr }) => ({
+				productId,
+				sellPriceIdr: Number((sellPriceIdr ?? '').replace(/\D/g, ''))
+			}),
+			{ sellPriceIdr: 'sellPriceIdr' }
+		),
 	createLocation: (event) => handleUserForm(event, 'stock_location.create'),
 	adjustStock: (event) =>
 		handleUserForm(

@@ -76,6 +76,7 @@
 
 <form
 	method="POST"
+	enctype="multipart/form-data"
 	{action}
 	use:enhance={submit}
 	bind:this={form}

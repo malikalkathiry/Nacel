@@ -282,7 +282,9 @@ Keputusan pemilik: Hermes berjalan di box instabox (saat ini `box-2432c9`, konta
 
 ## 8. Studio poster (setelah jalur emas)
 
-Template poster berbentuk dokumen `.figcraft` dengan slot bernama (judul, harga, foto). Server merender lewat `figcraft-cli render`, mengisi slot dari form dan dari agen. Foto katalog tidak masuk poster otomatis, hanya yang dipilih atau dilampirkan operator. Poster hasil menjadi draf yang diajukan lewat gerbang aksi sebelum diposting. Belum diuji: `figcraft-cli` headless di lingkungan deploy (uji sebelum fitur ini dikerjakan; Vercel tidak cocok menjalankannya, kandidat tempatnya VPS instabox).
+Template poster berbentuk dokumen `.figcraft` dengan slot bernama (judul, harga, foto). Server merender lewat `figcraft-cli render`, mengisi slot dari form dan dari agen. Foto katalog tidak masuk poster otomatis, hanya yang dipilih atau dilampirkan operator. Poster hasil menjadi draf yang diajukan lewat gerbang aksi sebelum diposting. Diuji 20 Des 2026 di box instabox (x86_64, glibc 2.41): resep ke PNG 1080x1350 dalam 0,3 dtk, foto 23 MB aman, 8 render paralel aman. Hasil piksel tidak identik antar mesin, jadi render hanya terjadi di worker dan tes tidak membandingkan hash. Vercel tidak cocok menjalankannya (biner 122 MiB); worker VPS instabox menjalankannya.
+
+Tahap 1 (dibangun): template di kode (`src/lib/studio/templates.ts`, bukan tabel), tabel `posters` dan `poster_files` (berkas di Postgres `bytea`, batas 2 MB per unggahan dan 10 unggahan per workspace, render lama dihapus saat render baru selesai), aksi `poster.create_draft` dan `poster.update_slots` (R1), `poster.approve` (R2, harga dicek ulang ke `products.sell_price_idr`). Status: antre, merender, siap, disetujui, gagal. Worker mengambil antrean lewat fungsi `SECURITY DEFINER` (migrasi 0010), menulis hasil hanya bila `posters.version` cocok, dan pembersih menggagalkan render macet. Berkas disajikan lewat `/studio/berkas/[id]` setelah pemeriksaan sesi dan RLS (bukan URL bertanda tangan).
 
 ## 9. Struktur repositori
 

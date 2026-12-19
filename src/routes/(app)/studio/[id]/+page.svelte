@@ -1,0 +1,135 @@
+<script lang="ts">
+	import { goto, invalidate } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import ActionForm from '#lib/components/forms/ActionForm.svelte';
+	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
+	import Field from '#lib/components/forms/Field.svelte';
+	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
+	import PosterFields from '#lib/components/studio/PosterFields.svelte';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import { posterErrorLabels, posterStatusClasses, posterStatusLabels } from '#lib/format.js';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+	const poster = $derived(data.poster);
+	const rendering = $derived(poster.status === 'antre' || poster.status === 'merender');
+
+	$effect(() => {
+		if (!rendering) return;
+		const timer = setInterval(() => void invalidate('studio:detail'), 2000);
+		return () => clearInterval(timer);
+	});
+</script>
+
+<svelte:head><title>{poster.title} · Nacel</title></svelte:head>
+
+<div class="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-8">
+	<a
+		href={resolve('/(app)/studio')}
+		class="inline-flex h-11 w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+	>
+		<ArrowLeft class="size-4" /> Semua poster
+	</a>
+	<header class="flex flex-wrap items-start justify-between gap-3">
+		<div class="flex flex-col gap-1">
+			<h1 class="text-2xl font-semibold tracking-tight">{poster.title}</h1>
+			<span
+				class={[
+					'w-fit rounded-full px-2 py-0.5 text-xs font-medium',
+					posterStatusClasses[poster.status]
+				]}
+			>
+				{posterStatusLabels[poster.status] ?? poster.status}
+			</span>
+		</div>
+		{#if poster.status === 'siap'}
+			<ActionSheet
+				label="Setujui poster"
+				title={`Setujui ${poster.title}`}
+				description="Poster ditandai disetujui. Harga di gambar dicek ulang ke harga jual produk. Tidak ada yang diposting ke medsos."
+				action="?/setujui"
+				submitLabel="Setujui"
+			>
+				{#snippet fields()}
+					<input type="hidden" name="version" value={poster.version} />
+					<p class="text-sm">
+						Pastikan gambar sudah benar. Mengubah isi poster membatalkan persetujuan.
+					</p>
+				{/snippet}
+			</ActionSheet>
+		{/if}
+	</header>
+
+	<SavedNotice done={form?.done} />
+
+	<div class="grid gap-4 lg:grid-cols-2 lg:items-start">
+		<div class="flex flex-col gap-3">
+			<div
+				class="flex max-h-[36rem] min-h-64 items-center justify-center rounded-xl border bg-muted"
+				style:aspect-ratio={`${data.template.width} / ${data.template.height}`}
+			>
+				{#if poster.renderFileId}
+					<img
+						src={resolve('/(app)/studio/berkas/[id]', { id: poster.renderFileId })}
+						alt={`Poster ${poster.title}`}
+						class="size-full rounded-xl object-contain"
+					/>
+				{:else if poster.status === 'gagal'}
+					<span class="px-6 text-center text-sm text-destructive" role="alert">
+						{posterErrorLabels[poster.errorCode ?? ''] ?? 'Render gagal.'}
+					</span>
+				{:else}
+					<span class="text-sm text-muted-foreground" role="status">
+						{poster.status === 'antre' ? 'Menunggu worker…' : 'Sedang dirender…'}
+					</span>
+				{/if}
+			</div>
+			{#if poster.status === 'gagal' && poster.renderFileId}
+				<p class="text-sm text-destructive" role="alert">
+					{posterErrorLabels[poster.errorCode ?? ''] ?? 'Render gagal.'} Gambar di atas adalah hasil sebelumnya.
+				</p>
+			{/if}
+			{#if poster.renderFileId && (poster.status === 'siap' || poster.status === 'disetujui')}
+				<a
+					class="inline-flex h-11 w-fit items-center text-sm underline underline-offset-4"
+					href={resolve('/(app)/studio/berkas/[id]', { id: poster.renderFileId })}
+					download={`${poster.title}.png`}
+				>
+					Unduh PNG
+				</a>
+			{/if}
+		</div>
+
+		<section class="flex flex-col gap-3 rounded-xl border bg-card p-4">
+			<h2 class="text-sm font-medium">
+				{poster.status === 'gagal' ? 'Render ulang' : 'Ubah isi poster'}
+			</h2>
+			{#if poster.status === 'disetujui'}
+				<p class="text-xs text-muted-foreground">
+					Mengubah isi membatalkan persetujuan dan merender ulang.
+				</p>
+			{/if}
+			<ActionForm
+				action="?/ubah"
+				submitLabel="Simpan dan render ulang"
+				oncancel={() => goto(resolve('/(app)/studio'))}
+				onsuccess={() => invalidate('studio:detail')}
+				class="flex flex-col gap-4 [&_input]:h-11 [&_select]:h-11"
+			>
+				{#snippet fields()}
+					<input type="hidden" name="templateKey" value={data.template.key} />
+					<input type="hidden" name="version" value={poster.version} />
+					<Field label="Nama poster" id="nama-poster">
+						<Input id="nama-poster" name="title" required maxlength={120} value={poster.title} />
+					</Field>
+					<PosterFields
+						template={data.template}
+						products={data.products}
+						values={poster.slotValues}
+					/>
+				{/snippet}
+			</ActionForm>
+		</section>
+	</div>
+</div>

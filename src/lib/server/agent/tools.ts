@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Database } from '../db/context.js';
 import {
 	contacts,
+	posters,
 	products,
 	proposals,
 	purchaseOrders,
@@ -34,6 +35,7 @@ const schemas = {
 	get_stock: z.object({ productId: z.uuid() }).strict(),
 	list_suppliers: z.object({ search, limit }).strict(),
 	list_purchase_orders: z.object({ limit }).strict(),
+	list_posters: z.object({ limit }).strict(),
 	list_contacts: z.object({ search, limit }).strict(),
 	get_contact: z.object({ contactId: z.uuid() }).strict(),
 	submit_proposal: z
@@ -104,6 +106,20 @@ async function listPurchaseOrders(
 		.limit(input.limit);
 }
 
+async function listPosters(db: Database, input: z.infer<typeof schemas.list_posters>) {
+	return db
+		.select({
+			id: posters.id,
+			title: posters.title,
+			templateKey: posters.templateKey,
+			status: posters.status,
+			version: posters.version
+		})
+		.from(posters)
+		.orderBy(desc(posters.createdAt))
+		.limit(input.limit);
+}
+
 async function listProducts(db: Database, input: z.infer<typeof schemas.list_products>) {
 	const rows = await db
 		.select({
@@ -113,6 +129,7 @@ async function listProducts(db: Database, input: z.infer<typeof schemas.list_pro
 			unit: products.unit,
 			version: products.version,
 			minStock: products.minStock,
+			sellPriceIdr: products.sellPriceIdr,
 			quantityOnHand: stockLevels.quantityOnHand
 		})
 		.from(products)
@@ -265,6 +282,8 @@ export async function runTool(
 			return { ok: true, data: await listSuppliers(db, input) };
 		case 'list_purchase_orders':
 			return { ok: true, data: await listPurchaseOrders(db, input) };
+		case 'list_posters':
+			return { ok: true, data: await listPosters(db, input) };
 		case 'list_contacts':
 			return { ok: true, data: await listContacts(db, input) };
 		case 'get_contact': {

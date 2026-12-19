@@ -64,3 +64,30 @@ export const poStatusClasses: Record<string, string> = {
 	hilang: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200',
 	retur: 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200'
 };
+
+export const posterStatusLabels: Record<string, string> = {
+	antre: 'Antre',
+	merender: 'Merender',
+	siap: 'Siap ditinjau',
+	disetujui: 'Disetujui',
+	gagal: 'Gagal'
+};
+
+export const posterStatusClasses: Record<string, string> = {
+	antre: 'bg-muted text-muted-foreground',
+	merender: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
+	siap: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
+	disetujui: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
+	gagal: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200'
+};
+
+export const posterErrorLabels: Record<string, string> = {
+	harga_kosong: 'Harga jual produk belum diisi.',
+	foto_hilang: 'Foto tidak ditemukan.',
+	template_hilang: 'Template tidak ditemukan.',
+	resep_gagal: 'Susunan poster gagal dibuat.',
+	figcraft_gagal: 'Mesin render gagal atau kehabisan waktu.',
+	worker_mati: 'Mesin render tidak menjawab. Coba render ulang.',
+	antre_kedaluwarsa: 'Render tidak dimulai. Pastikan worker menyala, lalu render ulang.',
+	tak_terduga: 'Terjadi kesalahan tak terduga.'
+};

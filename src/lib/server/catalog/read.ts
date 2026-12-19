@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
 import {
 	contacts,
 	organizations,
+	posters,
 	products,
 	purchaseOrderLines,
 	purchaseOrders,
@@ -23,6 +24,7 @@ export async function listProducts(db: Database) {
 			unit: products.unit,
 			minStock: products.minStock,
 			reorderQty: products.reorderQty,
+			sellPriceIdr: products.sellPriceIdr,
 			quantityOnHand: sql<string>`coalesce(${stockLevels.quantityOnHand}, 0)::text`
 		})
 		.from(products)
@@ -237,4 +239,53 @@ export async function listReceivedItems(db: Database) {
 			)
 		)
 		.orderBy(desc(stockMovements.occurredAt));
+}
+
+export async function listPosters(db: Database) {
+	return db
+		.select({
+			id: posters.id,
+			title: posters.title,
+			templateKey: posters.templateKey,
+			status: posters.status,
+			renderFileId: posters.renderFileId,
+			version: posters.version,
+			updatedAt: posters.updatedAt
+		})
+		.from(posters)
+		.orderBy(desc(posters.createdAt));
+}
+
+export async function getPoster(db: Database, posterId: string) {
+	const [row] = await db
+		.select({
+			id: posters.id,
+			title: posters.title,
+			templateKey: posters.templateKey,
+			slotValues: posters.slotValues,
+			status: posters.status,
+			renderFileId: posters.renderFileId,
+			errorCode: posters.errorCode,
+			version: posters.version,
+			approvedAt: posters.approvedAt,
+			updatedAt: posters.updatedAt
+		})
+		.from(posters)
+		.where(eq(posters.id, posterId));
+	return row ?? null;
+}
+
+export async function listPriceableProducts(db: Database) {
+	return db
+		.select({ id: products.id, name: products.name, sellPriceIdr: products.sellPriceIdr })
+		.from(products)
+		.where(and(isNull(products.archivedAt), isNotNull(products.sellPriceIdr)))
+		.orderBy(asc(products.name));
+}
+
+export async function readPosterFile(db: Database, fileId: string) {
+	const result = await db.execute<{ mime: string; bytes: Buffer }>(
+		sql`SELECT mime, bytes FROM poster_files WHERE id = ${fileId}`
+	);
+	return result.rows[0] ?? null;
 }

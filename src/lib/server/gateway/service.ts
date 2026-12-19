@@ -4,6 +4,7 @@ import type { Database } from '../db/context.js';
 import {
 	contacts,
 	organizations,
+	posters,
 	products,
 	proposals,
 	purchaseOrders,
@@ -46,7 +47,8 @@ const versionTables = {
 	products,
 	contacts,
 	organizations,
-	purchase_orders: purchaseOrders
+	purchase_orders: purchaseOrders,
+	posters
 };
 
 function reject(code: RejectionCode, message: string, fields?: string[]): GatewayOutcome {

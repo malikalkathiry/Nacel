@@ -79,6 +79,8 @@ _TOOLS = [
     ("list_suppliers", "Daftar pemasok aktif. Hanya baca.", _SEARCH),
     ("list_purchase_orders", "Daftar PO terbaru dengan status dan total. Hanya baca.",
      {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("list_posters", "Daftar poster terbaru dengan status dan versi. Hanya baca.",
+     {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("list_contacts", "Daftar kontak aktif. Hanya baca.", _SEARCH),
     ("get_contact", "Detail satu kontak. Hanya baca.",
      {"type": "object", "properties": {"contactId": {"type": "string"}}, "required": ["contactId"], "additionalProperties": False}),
@@ -86,7 +88,11 @@ _TOOLS = [
      "Satu-satunya cara mengubah data. Parameter per aksi: "
      "contact.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?, organizationId?}; "
      "organization.create {name, industry?, website?, notes?}; "
-     "product.create {name, sku?, unit?, minStock?, reorderQty?}; "
+     "product.create {name, sku?, unit?, minStock?, reorderQty?, sellPriceIdr? (angka rupiah)}; "
+     "product.set_price {productId, sellPriceIdr (angka rupiah)}; "
+     "poster.create_draft {title, templateKey: promo-feed|promo-story, slotValues: {judul (teks), subjudul? (teks), harga: {productId}, foto?: {fileId} (hanya foto yang dilampirkan operator), warnaLatar? (#RRGGBB), warnaAksen? (#RRGGBB)}} (harga poster selalu dari harga jual produk, produk harus punya harga jual); "
+     "poster.update_slots {posterId, version, title, templateKey, slotValues (lengkap, seperti poster.create_draft)}; "
+     "poster.approve {posterId, version} (hanya poster berstatus siap; tidak memposting apa pun); "
      "stock.adjust {productId, qtyDelta (angka desimal sebagai string, boleh negatif, bukan nol), reason: penyesuaian|rusak, note?, locationId?, batch?, expiresOn? (YYYY-MM-DD)}; "
      "stock_location.create {name, parentId?}; "
      "supplier.create {name, phoneE164? (+62...), email?, address?, leadTimeDays? (angka), notes?}; "

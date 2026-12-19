@@ -492,6 +492,39 @@ describe('Tool API', () => {
 		expect((await call('list_purchase_orders', {})).data[0].status).toBe('draf');
 	});
 
+	it('agen membuat draf poster otomatis dan persetujuan poster menunggu operator', async () => {
+		const t = await tenant('agen-poster');
+		const { token } = await t.start();
+		type Row = { id: string; status: string; version: number };
+		const call = async <T = Row[]>(tool: string, input: Record<string, unknown>) =>
+			(await t.tool(token, tool, input)).body as { ok: boolean; data: T };
+		await call('submit_proposal', {
+			actionType: 'product.create',
+			params: { name: 'Kopi Susu', sellPriceIdr: 18500 }
+		});
+		const [kopi] = (await call<{ id: string; sellPriceIdr: number }[]>('list_products', {})).data;
+		expect(kopi.sellPriceIdr).toBe(18500);
+
+		const draft = await call<{ status: string }>('submit_proposal', {
+			actionType: 'poster.create_draft',
+			params: {
+				title: 'Promo Kopi',
+				templateKey: 'promo-feed',
+				slotValues: { judul: 'Kopi Susu', harga: { productId: kopi.id } }
+			}
+		});
+		expect(draft.data.status).toBe('berhasil');
+		const [poster] = (await call('list_posters', {})).data;
+		expect(poster).toMatchObject({ status: 'antre', version: 1 });
+
+		const approve = await call<{ status: string }>('submit_proposal', {
+			actionType: 'poster.approve',
+			params: { posterId: poster.id, version: poster.version }
+		});
+		expect(approve.data.status).toBe('menunggu');
+		expect((await call('list_posters', {})).data[0].status).toBe('antre');
+	});
+
 	it('aksi otomatis R1 dibatasi per run', async () => {
 		const t = await tenant('batas-r1');
 		const { token } = await t.start();
