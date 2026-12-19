@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
+import { createHermesClient } from '../../worker/hermes.ts';
+import { startWorker } from '../../worker/index.ts';
 import { executeRender } from '../../worker/render.ts';
 import { listPosters, listProducts, readPosterFile } from '../../src/lib/server/catalog/read.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
@@ -216,6 +218,70 @@ describe('aksi poster', () => {
 		expect(tooBig.status).toBe(400);
 	});
 
+	it('hapus foto, ganti foto, dan unggahan yatim tidak menumpuk', async () => {
+		const { t, kopi } = await setup('yatim');
+		const png = (n: number) =>
+			new File([Buffer.concat([onePixelPng, Buffer.from([n])])], `f${n}.png`, {
+				type: 'image/png'
+			});
+		const uploadIds = async () =>
+			(
+				await database.admin.query<{ id: string }>(
+					"SELECT id FROM poster_files WHERE workspace_id = $1 AND kind = 'upload'",
+					[t.workspaceId]
+				)
+			).rows.map((row) => row.id);
+		const edit = async (extra: Entry[]) => {
+			const [poster] = await t.run(listPosters);
+			return t.submit(
+				posterActions.ubah,
+				[
+					['templateKey', 'promo-feed'],
+					['title', 'Promo Kopi'],
+					['judul', 'Kopi Susu Gula Aren'],
+					['harga', kopi.id],
+					['version', String(poster.version)],
+					...extra
+				],
+				{ id: poster.id }
+			);
+		};
+
+		await t.submit(newPosterActions.buat, posterFields(kopi.id, [['foto', png(1)]]));
+		const [first] = await uploadIds();
+		expect(first).toBeDefined();
+
+		await edit([['foto', png(2)]]);
+		const afterReplace = await uploadIds();
+		expect(afterReplace).toHaveLength(1);
+		expect(afterReplace[0]).not.toBe(first);
+
+		await edit([
+			['fotoLama', afterReplace[0]],
+			['hapusFoto', 'on']
+		]);
+		expect(await uploadIds()).toEqual([]);
+		const stored = await database.admin.query<{ slot_values: object }>(
+			'SELECT slot_values FROM posters WHERE workspace_id = $1',
+			[t.workspaceId]
+		);
+		expect(stored.rows[0].slot_values).not.toHaveProperty('foto');
+
+		const invalid = await t.submit(newPosterActions.buat, [
+			['templateKey', 'promo-feed'],
+			['title', ''],
+			['foto', png(3)]
+		]);
+		expect(invalid.status).toBe(400);
+		expect(await uploadIds()).toHaveLength(1);
+		await database.admin.query(
+			"UPDATE poster_files SET created_at = now() - interval '5 minutes' WHERE workspace_id = $1 AND kind = 'upload'",
+			[t.workspaceId]
+		);
+		await t.submit(newPosterActions.buat, posterFields(kopi.id, [['foto', png(4)]]));
+		expect(await uploadIds()).toHaveLength(1);
+	});
+
 	it('setujui hanya dari status siap, memeriksa harga dan versi, dan ubah membatalkan persetujuan', async () => {
 		const { t, kopi } = await setup('setuju');
 		const { poster } = await createPoster(t, kopi.id);
@@ -363,6 +429,34 @@ describe('render worker', () => {
 				[poster.id]
 			);
 			expect(prices.rows[0].rendered_prices).toEqual({ harga: 18500 });
+		}
+	);
+
+	it.skipIf(!hasFigcraft)(
+		'worker pg-boss sungguhan mengambil poster dari antrean sampai siap',
+		async () => {
+			const { t, kopi } = await setup('boss');
+			await t.submit(newPosterActions.buat, posterFields(kopi.id));
+			const worker = await startWorker({
+				databaseUrl: database.urls.worker,
+				hermes: createHermesClient({ url: 'http://127.0.0.1:9/v1', apiKey: 'tidak-dipakai' }),
+				figcraftBin,
+				enabled: () => false,
+				pollMs: 150,
+				reapMs: 60_000
+			});
+			try {
+				const deadline = Date.now() + 20_000;
+				let [poster] = await t.run(listPosters);
+				while (poster.status !== 'siap' && Date.now() < deadline) {
+					await new Promise((resolve) => setTimeout(resolve, 200));
+					[poster] = await t.run(listPosters);
+				}
+				expect(poster.status).toBe('siap');
+				expect(poster.renderFileId).not.toBeNull();
+			} finally {
+				await worker.stop();
+			}
 		}
 	);
 

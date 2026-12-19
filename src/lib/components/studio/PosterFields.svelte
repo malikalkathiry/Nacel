@@ -67,6 +67,12 @@
 				/>
 			{/if}
 			<Input id="slot-foto" name="foto" type="file" accept="image/png,image/jpeg,image/webp" />
+			{#if idOf(slot.key, 'fileId')}
+				<label class="flex h-11 items-center gap-2 text-sm">
+					<input type="checkbox" name="hapusFoto" class="size-4" />
+					Hapus foto ini dari poster
+				</label>
+			{/if}
 		</Field>
 	{:else}
 		<Field label={`${slot.label} (opsional)`} id={`slot-${slot.key}`}>

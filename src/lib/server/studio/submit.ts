@@ -68,7 +68,7 @@ export async function handlePosterForm(
 	const slotValues: Record<string, unknown> = {};
 	for (const slot of template.slots) {
 		if (slot.kind === 'image') {
-			const fileId = uploadedId || field(data, 'fotoLama');
+			const fileId = uploadedId || (data.has('hapusFoto') ? '' : field(data, 'fotoLama'));
 			if (fileId) slotValues[slot.key] = { fileId };
 			continue;
 		}
