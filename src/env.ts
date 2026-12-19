@@ -1,0 +1,11 @@
+import { defineEnvVars } from '@sveltejs/kit/env';
+
+export const variables = defineEnvVars({
+	DATABASE_URL: { schema: (value) => value },
+	DEMO_LOGIN_ENABLED: { schema: (value) => value === 'true' },
+	RATE_LIMIT_PEPPER: { schema: (value) => value },
+	AGENT_GLOBAL_ENABLED: { schema: (value) => value !== 'false' },
+	AGENT_TOOL_KEY: { schema: (value) => value },
+	AGENT_DAILY_LIMIT_WORKSPACE: { schema: (value) => Number(value) || 40 },
+	AGENT_DAILY_LIMIT_GLOBAL: { schema: (value) => Number(value) || 300 }
+});

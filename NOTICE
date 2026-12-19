@@ -1,0 +1,6 @@
+Nacel memuat pekerjaan pihak ketiga:
+
+shadcn-svelte, https://github.com/huntabyte/shadcn-svelte, lisensi MIT.
+Dipakai pada src/lib/components/ui (button, sheet, separator), dihasilkan oleh CLI shadcn-svelte dan disesuaikan.
+
+Lisensi lengkap tiap paket npm ada di node_modules/<paket>/LICENSE.

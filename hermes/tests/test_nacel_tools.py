@@ -1,0 +1,110 @@
+import importlib.util
+import json
+import os
+import pathlib
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+PLUGIN = pathlib.Path(__file__).resolve().parents[1] / "plugins" / "nacel-tools" / "__init__.py"
+spec = importlib.util.spec_from_file_location("nacel_tools", PLUGIN)
+plugin = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(plugin)
+
+TOKEN = "api-" + "a" * 40
+seen = []
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        seen.append({"path": self.path, "auth": self.headers.get("Authorization"),
+                     "key": self.headers.get("X-Nacel-Tool-Key"), "body": json.loads(self.rfile.read(length))})
+        status, body = (401, {"ok": False, "error": "Token jalankan tidak berlaku."}) if self.headers.get("Authorization") == "Bearer api-" + "b" * 40 \
+            else (200, {"ok": True, "data": {"x": 1}})
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode())
+
+    def log_message(self, *args):
+        pass
+
+
+class Ctx:
+    def __init__(self):
+        self.tools = {}
+
+    def register_tool(self, name, toolset, schema, handler):
+        self.tools[name] = (toolset, schema, handler)
+
+
+class NacelToolsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        os.environ["NACEL_WEB_URL"] = f"http://127.0.0.1:{cls.server.server_port}"
+        os.environ["NACEL_TOOL_KEY"] = "kunci-uji"
+        cls.ctx = Ctx()
+        plugin.register(cls.ctx)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        seen.clear()
+
+    def call(self, name, params, **kwargs):
+        return json.loads(self.ctx.tools[name][2](params, **kwargs))
+
+    def test_registers_only_read_tools_and_submit_proposal(self):
+        self.assertEqual(sorted(self.ctx.tools), sorted(
+            ["get_agent_context", "list_products", "get_stock", "list_contacts", "get_contact", "submit_proposal"]))
+        for name, (toolset, schema, _) in self.ctx.tools.items():
+            self.assertEqual(toolset, "nacel")
+            self.assertNotIn("workspaceId", json.dumps(schema["parameters"]), name)
+            self.assertNotIn("workspace_id", json.dumps(schema["parameters"]), name)
+
+    def test_forwards_with_session_token_and_tool_key(self):
+        result = self.call("list_products", {"search": "kain"}, session_id=TOKEN)
+        self.assertTrue(result["success"])
+        self.assertEqual(seen[0], {"path": "/api/agent/tools/list_products", "auth": f"Bearer {TOKEN}",
+                                   "key": "kunci-uji", "body": {"search": "kain"}})
+
+    def test_refuses_without_valid_session(self):
+        for kwargs in ({}, {"session_id": "api-pendek"}, {"session_id": None}, {"session_id": "x" * 44}):
+            result = self.call("get_agent_context", {}, **kwargs)
+            self.assertFalse(result["success"])
+        self.assertEqual(seen, [])
+
+    def test_task_id_fallback_must_match_token_shape(self):
+        self.assertTrue(self.call("get_agent_context", {}, task_id=TOKEN)["success"])
+        self.assertFalse(self.call("get_agent_context", {}, task_id="bukan-token")["success"])
+
+    def test_surfaces_server_rejection_without_leaking_credentials(self):
+        result = self.call("get_agent_context", {}, session_id="api-" + "b" * 40)
+        self.assertFalse(result["success"])
+        self.assertNotIn("kunci-uji", json.dumps(result))
+
+    def test_unreachable_server_fails_closed(self):
+        os.environ["NACEL_WEB_URL"] = "http://127.0.0.1:1"
+        try:
+            result = self.call("get_agent_context", {}, session_id=TOKEN)
+        finally:
+            os.environ["NACEL_WEB_URL"] = f"http://127.0.0.1:{self.server.server_port}"
+        self.assertFalse(result["success"])
+        self.assertNotIn("kunci-uji", json.dumps(result))
+
+    def test_missing_env_fails_closed(self):
+        saved = os.environ.pop("NACEL_TOOL_KEY")
+        try:
+            self.assertFalse(self.call("get_agent_context", {}, session_id=TOKEN)["success"])
+        finally:
+            os.environ["NACEL_TOOL_KEY"] = saved
+
+
+if __name__ == "__main__":
+    unittest.main()

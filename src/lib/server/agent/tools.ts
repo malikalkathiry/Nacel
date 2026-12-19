@@ -1,0 +1,225 @@
+import { createHash } from 'node:crypto';
+import { and, desc, eq, ilike, isNull, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Database } from '../db/context.js';
+import { contacts, products, proposals, stockLevels, stockMovements } from '../db/schema.js';
+import { canonicalJson } from '../gateway/canonical.js';
+import { findAction } from '../gateway/registry.js';
+import { submitProposal } from '../gateway/service.js';
+import { maxR1WritesPerRun } from './limits.js';
+
+export type ToolContext = { workspaceId: string; runId: string };
+export type ToolOutput =
+	{ ok: true; data: unknown; proposalId?: string } | { ok: false; error: string };
+
+const limit = z.number().int().min(1).max(25).default(10);
+const search = z.string().trim().min(1).max(80).optional();
+const notesLimit = 300;
+
+const clip = (value: string | null) =>
+	value && value.length > notesLimit ? `${value.slice(0, notesLimit)}…` : value;
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
+
+const schemas = {
+	get_agent_context: z.object({}).strict(),
+	list_products: z.object({ search, limit }).strict(),
+	get_stock: z.object({ productId: z.uuid() }).strict(),
+	list_contacts: z.object({ search, limit }).strict(),
+	get_contact: z.object({ contactId: z.uuid() }).strict(),
+	submit_proposal: z
+		.object({
+			actionType: z.string().trim().min(1).max(60),
+			params: z.record(z.string(), z.unknown())
+		})
+		.strict()
+} as const;
+
+export type ToolName = keyof typeof schemas;
+export const toolNames = Object.keys(schemas) as ToolName[];
+
+export function isToolName(value: string): value is ToolName {
+	return value in schemas;
+}
+
+async function getAgentContext(db: Database) {
+	const result = await db.execute<{ products: string; contacts: string; waiting: string }>(sql`
+		SELECT
+			(SELECT count(*) FROM products WHERE archived_at IS NULL) AS products,
+			(SELECT count(*) FROM contacts WHERE archived_at IS NULL) AS contacts,
+			(SELECT count(*) FROM proposals WHERE status = 'menunggu' AND expires_at > now()) AS waiting
+	`);
+	const row = result.rows[0];
+	return {
+		activeProducts: Number(row.products),
+		activeContacts: Number(row.contacts),
+		proposalsWaitingForApproval: Number(row.waiting)
+	};
+}
+
+async function listProducts(db: Database, input: z.infer<typeof schemas.list_products>) {
+	const rows = await db
+		.select({
+			id: products.id,
+			sku: products.sku,
+			name: products.name,
+			unit: products.unit,
+			version: products.version,
+			minStock: products.minStock,
+			quantityOnHand: stockLevels.quantityOnHand
+		})
+		.from(products)
+		.leftJoin(
+			stockLevels,
+			and(eq(stockLevels.workspaceId, products.workspaceId), eq(stockLevels.productId, products.id))
+		)
+		.where(
+			and(
+				isNull(products.archivedAt),
+				input.search ? ilike(products.name, `%${escapeLike(input.search)}%`) : undefined
+			)
+		)
+		.orderBy(products.name)
+		.limit(input.limit);
+	return rows.map((row) => ({ ...row, quantityOnHand: row.quantityOnHand ?? '0' }));
+}
+
+async function getStock(db: Database, input: z.infer<typeof schemas.get_stock>) {
+	const [product] = await db
+		.select({
+			id: products.id,
+			name: products.name,
+			unit: products.unit,
+			version: products.version
+		})
+		.from(products)
+		.where(and(eq(products.id, input.productId), isNull(products.archivedAt)));
+	if (!product) return null;
+	const [level] = await db
+		.select({ quantityOnHand: stockLevels.quantityOnHand })
+		.from(stockLevels)
+		.where(eq(stockLevels.productId, input.productId));
+	const recent = await db
+		.select({
+			qtyDelta: stockMovements.qtyDelta,
+			reason: stockMovements.reason,
+			createdAt: stockMovements.createdAt
+		})
+		.from(stockMovements)
+		.where(eq(stockMovements.productId, input.productId))
+		.orderBy(desc(stockMovements.createdAt))
+		.limit(5);
+	return { ...product, quantityOnHand: level?.quantityOnHand ?? '0', recentMovements: recent };
+}
+
+async function listContacts(db: Database, input: z.infer<typeof schemas.list_contacts>) {
+	return db
+		.select({
+			id: contacts.id,
+			name: contacts.name,
+			businessName: contacts.businessName,
+			source: contacts.source,
+			version: contacts.version
+		})
+		.from(contacts)
+		.where(
+			and(
+				isNull(contacts.archivedAt),
+				input.search ? ilike(contacts.name, `%${escapeLike(input.search)}%`) : undefined
+			)
+		)
+		.orderBy(contacts.name)
+		.limit(input.limit);
+}
+
+async function getContact(db: Database, input: z.infer<typeof schemas.get_contact>) {
+	const [row] = await db
+		.select({
+			id: contacts.id,
+			name: contacts.name,
+			businessName: contacts.businessName,
+			phoneE164: contacts.phoneE164,
+			email: contacts.email,
+			source: contacts.source,
+			notes: contacts.notes,
+			version: contacts.version
+		})
+		.from(contacts)
+		.where(and(eq(contacts.id, input.contactId), isNull(contacts.archivedAt)));
+	return row ? { ...row, notes: clip(row.notes) } : null;
+}
+
+async function submit(
+	db: Database,
+	context: ToolContext,
+	input: z.infer<typeof schemas.submit_proposal>
+) {
+	const definition = findAction(input.actionType);
+	if (definition?.risk === 'R1') {
+		const [{ count }] = await db
+			.select({ count: sql<number>`count(*)::int` })
+			.from(proposals)
+			.where(and(eq(proposals.runId, context.runId), eq(proposals.riskClass, 'R1')));
+		if (count >= maxR1WritesPerRun) {
+			return {
+				ok: false,
+				error: 'Batas aksi otomatis per percakapan tercapai. Ajukan lagi di pesan berikutnya.'
+			} as const;
+		}
+	}
+	const idempotencyKey = `agent:${createHash('sha256')
+		.update(`${context.runId}:${input.actionType}:${canonicalJson(input.params)}`)
+		.digest('hex')}`;
+	const outcome = await submitProposal(
+		db,
+		{ workspaceId: context.workspaceId, actor: { type: 'agent', id: context.runId } },
+		{ actionType: input.actionType, params: input.params, idempotencyKey, runId: context.runId }
+	);
+	if (outcome.kind === 'rejected') return { ok: false, error: outcome.message } as const;
+	const { proposal } = outcome;
+	return {
+		ok: true,
+		proposalId: proposal.id,
+		data: {
+			proposalId: proposal.id,
+			status: proposal.status,
+			summary: proposal.summary,
+			message:
+				outcome.kind === 'pending'
+					? 'Usulan menunggu persetujuan operator. Jangan menyatakan perubahan sudah terjadi.'
+					: outcome.kind === 'executed'
+						? 'Aksi dijalankan oleh kebijakan.'
+						: outcome.kind === 'failed'
+							? `Aksi gagal: ${proposal.error ?? 'tidak diketahui'}`
+							: 'Usulan tercatat.'
+		}
+	} as const;
+}
+
+export async function runTool(
+	db: Database,
+	context: ToolContext,
+	tool: ToolName,
+	rawInput: unknown
+): Promise<ToolOutput> {
+	const parsed = schemas[tool].safeParse(rawInput ?? {});
+	if (!parsed.success) return { ok: false, error: 'Parameter tool tidak valid.' };
+	const input = parsed.data as never;
+	switch (tool) {
+		case 'get_agent_context':
+			return { ok: true, data: await getAgentContext(db) };
+		case 'list_products':
+			return { ok: true, data: await listProducts(db, input) };
+		case 'get_stock': {
+			const data = await getStock(db, input);
+			return data ? { ok: true, data } : { ok: false, error: 'Produk tidak ditemukan.' };
+		}
+		case 'list_contacts':
+			return { ok: true, data: await listContacts(db, input) };
+		case 'get_contact': {
+			const data = await getContact(db, input);
+			return data ? { ok: true, data } : { ok: false, error: 'Kontak tidak ditemukan.' };
+		}
+		case 'submit_proposal':
+			return submit(db, context, input);
+	}
+}

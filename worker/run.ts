@@ -1,0 +1,127 @@
+import type pg from 'pg';
+import { runTimeoutMs, runTokenTtlSeconds } from '../src/lib/server/agent/limits.ts';
+import { hashRunToken, newRunToken } from '../src/lib/server/agent/run-token.ts';
+import { HermesHttpError, type HermesClient } from './hermes.ts';
+import { buildMessages } from './prompt.ts';
+
+export type RunTiming = {
+	timeoutMs: number;
+	heartbeatMs: number;
+	flushMs: number;
+	circuitSeconds: number;
+};
+
+export const defaultTiming: RunTiming = {
+	timeoutMs: runTimeoutMs,
+	heartbeatMs: 15_000,
+	flushMs: 1000,
+	circuitSeconds: 90
+};
+
+export type RunOutcome = 'skipped' | 'selesai' | 'gagal' | 'dihentikan';
+
+const estimateTokens = (text: string) => Math.ceil(text.length / 4);
+
+export async function executeRun(input: {
+	pool: pg.Pool;
+	hermes: HermesClient;
+	runId: string;
+	workerId: string;
+	timing?: RunTiming;
+}): Promise<RunOutcome> {
+	const { pool, hermes, runId, workerId } = input;
+	const timing = input.timing ?? defaultTiming;
+	const token = newRunToken();
+
+	const claimed = await pool.query('SELECT run_id FROM claim_agent_run($1, $2, $3, $4)', [
+		runId,
+		workerId,
+		hashRunToken(token),
+		runTokenTtlSeconds
+	]);
+	if (claimed.rowCount === 0) return 'skipped';
+
+	const history = await pool.query<{ role: string; content: string }>(
+		'SELECT role, content FROM agent_run_history($1, 12)',
+		[runId]
+	);
+
+	const controller = new AbortController();
+	let abortReason: 'timeout' | 'cancelled' | null = null;
+	const abort = (reason: 'timeout' | 'cancelled') => {
+		abortReason ??= reason;
+		controller.abort();
+	};
+	const timeout = setTimeout(() => abort('timeout'), timing.timeoutMs);
+
+	const heartbeat = setInterval(() => {
+		void pool
+			.query<{ ok: boolean }>('SELECT heartbeat_agent_run($1, $2) AS ok', [runId, workerId])
+			.then((result) => {
+				if (!result.rows[0].ok) abort('cancelled');
+			})
+			.catch(() => undefined);
+	}, timing.heartbeatMs);
+
+	let pending = '';
+	const flush = async () => {
+		if (!pending) return;
+		const chunk = pending;
+		pending = '';
+		const result = await pool.query<{ ok: boolean }>('SELECT append_agent_text($1, $2, $3) AS ok', [
+			runId,
+			workerId,
+			chunk
+		]);
+		if (!result.rows[0].ok) abort('cancelled');
+	};
+	const flusher = setInterval(() => void flush().catch(() => undefined), timing.flushMs);
+
+	let status: 'selesai' | 'gagal' = 'gagal';
+	let errorCode: string | null = 'hermes_gagal';
+	let finalText: string | null = null;
+	let tokensIn = 0;
+	let tokensOut = 0;
+	try {
+		const result = await hermes({
+			messages: buildMessages(history.rows),
+			sessionToken: token,
+			signal: controller.signal,
+			onText: (chunk) => {
+				pending += chunk;
+			}
+		});
+		const text = result.text.trim();
+		if (text) {
+			status = 'selesai';
+			errorCode = null;
+			finalText = text;
+		} else {
+			errorCode = 'jawaban_kosong';
+		}
+		const promptChars = history.rows.reduce((sum, row) => sum + row.content.length, 0);
+		tokensIn = result.tokensIn ?? Math.ceil(promptChars / 4);
+		tokensOut = result.tokensOut ?? estimateTokens(text);
+	} catch (error) {
+		if (abortReason === 'timeout') errorCode = 'waktu_habis';
+		else if (abortReason === 'cancelled') errorCode = 'dihentikan';
+		else if (error instanceof HermesHttpError && error.status === 429) {
+			errorCode = 'penyedia_penuh';
+			await pool
+				.query('SELECT open_agent_circuit($1)', [timing.circuitSeconds])
+				.catch(() => undefined);
+		}
+	} finally {
+		clearTimeout(timeout);
+		clearInterval(heartbeat);
+		clearInterval(flusher);
+		await flush().catch(() => undefined);
+	}
+
+	const finished = await pool.query<{ ok: boolean }>(
+		'SELECT finish_agent_run($1, $2, $3, $4, $5, $6, $7) AS ok',
+		[runId, workerId, status, errorCode, finalText, tokensIn, tokensOut]
+	);
+	if (!finished.rows[0].ok) return 'dihentikan';
+	return status;
+}

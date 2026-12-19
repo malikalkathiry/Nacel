@@ -1,0 +1,67 @@
+import { fail } from '@sveltejs/kit';
+import { z } from 'zod';
+import { enqueueRun, type EnqueueRefusal } from '#lib/server/agent/enqueue.js';
+import { promptMaxLength } from '#lib/server/agent/limits.js';
+import { chatState } from '#lib/server/agent/read.js';
+import { auth } from '#lib/server/auth/gateway.js';
+import { hashWithPepper } from '#lib/server/auth/tokens.js';
+import { config } from '#lib/server/config.js';
+import type { Actions, PageServerLoad } from './$types';
+
+const refusalMessages: Record<EnqueueRefusal, string> = {
+	agent_paused: 'Agen sedang dijeda. Lanjutkan agen di halaman Persetujuan untuk memakai chat.',
+	circuit_open:
+		'Batas pemakaian layanan AI sedang penuh. Stok, PO, Persetujuan, dan Audit tetap berfungsi. Coba lagi beberapa menit lagi.',
+	workspace_quota: 'Batas pesan agen harian untuk usaha ini sudah tercapai. Coba lagi besok.',
+	global_quota: 'Batas pemakaian agen harian layanan ini sudah tercapai. Coba lagi besok.',
+	invalid_prompt: `Tulis pesan 1 sampai ${promptMaxLength} karakter.`,
+	thread_not_found: 'Percakapan tidak ditemukan. Muat ulang halaman.',
+	forbidden: 'Kamu tidak punya akses ke chat agen di usaha ini.',
+	run_active: 'Agen masih mengerjakan pesan sebelumnya. Tunggu sampai selesai.'
+};
+
+const message = z.object({
+	prompt: z.string().trim().min(1).max(promptMaxLength),
+	threadId: z.uuid().optional()
+});
+
+export const load: PageServerLoad = ({ locals, depends }) => {
+	depends('app:agen');
+	const session = locals.session!;
+	return locals.withWorkspace((db) => chatState(db, session.userId));
+};
+
+export const actions: Actions = {
+	send: async ({ request, locals }) => {
+		if (!config.agentEnabled) {
+			return fail(503, { message: 'Agen sedang dimatikan oleh pengelola layanan.' });
+		}
+		const form = Object.fromEntries(await request.formData());
+		const parsed = message.safeParse({ ...form, threadId: form.threadId || undefined });
+		if (!parsed.success) return fail(400, { message: refusalMessages.invalid_prompt });
+
+		const session = locals.session!;
+		const limit = await auth.checkRateLimit({
+			scope: 'agent-send',
+			keyHash: hashWithPepper(session.workspaceId, config.rateLimitPepper),
+			limit: 6,
+			windowSeconds: 60
+		});
+		if (!limit.allowed) {
+			return fail(429, { message: `Terlalu cepat. Coba lagi dalam ${limit.retryAfter} detik.` });
+		}
+
+		const result = await locals.withWorkspace((db) =>
+			enqueueRun(db, {
+				workspaceId: session.workspaceId,
+				userId: session.userId,
+				threadId: parsed.data.threadId ?? null,
+				prompt: parsed.data.prompt,
+				workspaceDailyLimit: config.agentDailyLimitWorkspace,
+				globalDailyLimit: config.agentDailyLimitGlobal
+			})
+		);
+		if (!result.ok) return fail(409, { message: refusalMessages[result.reason] });
+		return { queued: true };
+	}
+};

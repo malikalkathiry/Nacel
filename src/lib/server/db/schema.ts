@@ -1,0 +1,248 @@
+import {
+	bigint,
+	boolean,
+	integer,
+	jsonb,
+	numeric,
+	pgTable,
+	pgView,
+	primaryKey,
+	text,
+	timestamp,
+	uuid
+} from 'drizzle-orm/pg-core';
+
+export const users = pgTable('users', {
+	id: uuid('id').primaryKey().defaultRandom(),
+	email: text('email').notNull(),
+	emailVerified: boolean('email_verified').notNull().default(false),
+	name: text('name'),
+	isDemo: boolean('is_demo').notNull().default(false),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const workspaces = pgTable('workspaces', {
+	id: uuid('id').primaryKey().defaultRandom(),
+	name: text('name').notNull(),
+	slug: text('slug').notNull(),
+	category: text('category'),
+	timezone: text('timezone').notNull().default('Asia/Jakarta'),
+	currency: text('currency').notNull().default('IDR'),
+	locale: text('locale').notNull().default('id-ID'),
+	isDemo: boolean('is_demo').notNull().default(false),
+	agentPaused: boolean('agent_paused').notNull().default(false),
+	agentPausedAt: timestamp('agent_paused_at', { withTimezone: true }),
+	archivedAt: timestamp('archived_at', { withTimezone: true }),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const workspaceMembers = pgTable(
+	'workspace_members',
+	{
+		workspaceId: uuid('workspace_id').notNull(),
+		userId: uuid('user_id').notNull(),
+		role: text('role').notNull().default('owner'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.userId] })]
+);
+
+export const organizations = pgTable(
+	'organizations',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		name: text('name').notNull(),
+		industry: text('industry'),
+		website: text('website'),
+		notes: text('notes'),
+		archivedAt: timestamp('archived_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const contacts = pgTable(
+	'contacts',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		name: text('name').notNull(),
+		businessName: text('business_name'),
+		phoneE164: text('phone_e164'),
+		email: text('email'),
+		source: text('source'),
+		notes: text('notes'),
+		organizationId: uuid('organization_id'),
+		archivedAt: timestamp('archived_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const products = pgTable(
+	'products',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		sku: text('sku'),
+		name: text('name').notNull(),
+		unit: text('unit').notNull().default('pcs'),
+		minStock: numeric('min_stock', { precision: 14, scale: 3 }).notNull().default('0'),
+		reorderQty: numeric('reorder_qty', { precision: 14, scale: 3 }).notNull().default('0'),
+		status: text('status').notNull().default('aktif'),
+		archivedAt: timestamp('archived_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const stockMovements = pgTable(
+	'stock_movements',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		productId: uuid('product_id').notNull(),
+		qtyDelta: numeric('qty_delta', { precision: 14, scale: 3 }).notNull(),
+		reason: text('reason').notNull(),
+		sourceKey: text('source_key'),
+		note: text('note'),
+		occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const stockLevels = pgView('stock_levels', {
+	workspaceId: uuid('workspace_id').notNull(),
+	productId: uuid('product_id').notNull(),
+	quantityOnHand: numeric('quantity_on_hand')
+}).existing();
+
+export const auditEvents = pgTable(
+	'audit_events',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		seq: bigint('seq', { mode: 'number' }).notNull(),
+		occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+		actorType: text('actor_type').notNull(),
+		actorId: uuid('actor_id'),
+		eventType: text('event_type').notNull(),
+		entityType: text('entity_type'),
+		entityId: uuid('entity_id'),
+		proposalId: uuid('proposal_id'),
+		before: jsonb('before'),
+		after: jsonb('after'),
+		prevHash: text('prev_hash'),
+		hash: text('hash').notNull()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const proposals = pgTable(
+	'proposals',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		proposerType: text('proposer_type').notNull(),
+		proposerId: uuid('proposer_id'),
+		actionType: text('action_type').notNull(),
+		riskClass: text('risk_class').notNull(),
+		params: jsonb('params').notNull(),
+		policyVersion: integer('policy_version').notNull(),
+		requestHash: text('request_hash').notNull(),
+		payloadHash: text('payload_hash').notNull(),
+		baseVersions: jsonb('base_versions').notNull().default({}),
+		summary: text('summary').notNull(),
+		impacts: jsonb('impacts').notNull().default([]),
+		status: text('status').notNull(),
+		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+		decidedAt: timestamp('decided_at', { withTimezone: true }),
+		decidedBy: uuid('decided_by'),
+		approvedPayloadHash: text('approved_payload_hash'),
+		decisionReason: text('decision_reason'),
+		executedAt: timestamp('executed_at', { withTimezone: true }),
+		result: jsonb('result'),
+		error: text('error'),
+		runId: uuid('run_id'),
+		idempotencyKey: text('idempotency_key').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const agentThreads = pgTable(
+	'agent_threads',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		userId: uuid('user_id').notNull(),
+		title: text('title'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const agentRuns = pgTable(
+	'agent_runs',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		threadId: uuid('thread_id').notNull(),
+		userId: uuid('user_id').notNull(),
+		status: text('status').notNull(),
+		toolCallsCount: integer('tool_calls_count').notNull().default(0),
+		errorCode: text('error_code'),
+		startedAt: timestamp('started_at', { withTimezone: true }),
+		finishedAt: timestamp('finished_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const agentMessages = pgTable(
+	'agent_messages',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		threadId: uuid('thread_id').notNull(),
+		runId: uuid('run_id').notNull(),
+		role: text('role').notNull(),
+		content: text('content').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const agentEvents = pgTable(
+	'agent_events',
+	{
+		workspaceId: uuid('workspace_id').notNull(),
+		runId: uuid('run_id').notNull(),
+		seq: integer('seq').notNull(),
+		type: text('type').notNull(),
+		payload: jsonb('payload').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.runId, table.seq] })]
+);

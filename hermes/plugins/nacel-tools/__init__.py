@@ -1,0 +1,101 @@
+# Diadaptasi dari ../HECTIC/hermes/plugins/hectic-tools (kode milik pemilik yang sama): pola register(ctx), handler (params, **kwargs) berbalik JSON, hanya pustaka standar.
+# Perbedaan: tidak menyimpan data, meneruskan ke Tool API Nacel dengan token run dari id sesi Hermes.
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+
+TIMEOUT_S = 20
+_TOKEN_RE = re.compile(r"^api-[a-z2-7]{40}$")
+_TOOL_RE = re.compile(r"^[a-z_]+$")
+
+
+def _fail(message):
+    return json.dumps({"success": False, "error": message})
+
+
+def _session_token(kwargs):
+    for key in ("session_id", "task_id"):
+        value = kwargs.get(key)
+        if isinstance(value, str) and _TOKEN_RE.match(value):
+            return value
+    return None
+
+
+def _call(tool, params, kwargs):
+    base = os.environ.get("NACEL_WEB_URL", "").rstrip("/")
+    key = os.environ.get("NACEL_TOOL_KEY", "")
+    if not base or not key:
+        return _fail("konfigurasi Nacel belum lengkap di env Hermes")
+    token = _session_token(kwargs)
+    if token is None:
+        return _fail("sesi jalankan tidak ditemukan; tool Nacel hanya bisa dipakai dari panel chat Nacel")
+    if not _TOOL_RE.match(tool):
+        return _fail("nama tool tidak valid")
+    body = json.dumps(params or {}).encode()
+    request = urllib.request.Request(
+        f"{base}/api/agent/tools/{tool}", data=body, method="POST",
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}", "X-Nacel-Tool-Key": key})
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+            payload = json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        with error:
+            try:
+                payload = json.loads(error.read())
+            except (ValueError, OSError):
+                return _fail(f"Nacel menolak panggilan (HTTP {error.code})")
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+        return _fail("Nacel tidak dapat dihubungi")
+    if not isinstance(payload, dict):
+        return _fail("balasan Nacel tidak valid")
+    payload["success"] = bool(payload.get("ok"))
+    return json.dumps(payload)
+
+
+def _handler(tool):
+    def handle(params, **kwargs):
+        return _call(tool, params if isinstance(params, dict) else {}, kwargs)
+    handle.__name__ = tool
+    return handle
+
+
+_NO_PARAMS = {"type": "object", "properties": {}, "additionalProperties": False}
+_SEARCH = {
+    "type": "object",
+    "properties": {
+        "search": {"type": "string", "description": "Bagian nama yang dicari."},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 25},
+    },
+    "additionalProperties": False,
+}
+
+_TOOLS = [
+    ("get_agent_context", "Ringkasan usaha: jumlah produk, kontak, dan usulan yang menunggu persetujuan. Hanya baca.", _NO_PARAMS),
+    ("list_products", "Daftar produk aktif dengan stok saat ini. Hanya baca.", _SEARCH),
+    ("get_stock", "Stok satu produk beserta lima pergerakan terakhir. Hanya baca.",
+     {"type": "object", "properties": {"productId": {"type": "string"}}, "required": ["productId"], "additionalProperties": False}),
+    ("list_contacts", "Daftar kontak aktif. Hanya baca.", _SEARCH),
+    ("get_contact", "Detail satu kontak. Hanya baca.",
+     {"type": "object", "properties": {"contactId": {"type": "string"}}, "required": ["contactId"], "additionalProperties": False}),
+    ("submit_proposal",
+     "Satu-satunya cara mengubah data. Parameter per aksi: "
+     "contact.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?, organizationId?}; "
+     "organization.create {name, industry?, website?, notes?}; "
+     "product.create {name, sku?, unit?, minStock?, reorderQty?}; "
+     "stock.adjust {productId, qtyDelta (angka desimal sebagai string, boleh negatif, bukan nol), reason: penyesuaian|rusak, note?}. "
+     "Aksi kecil dijalankan kebijakan; perubahan stok menunggu persetujuan operator. Jangan pernah menyatakan "
+     "perubahan sudah terjadi sebelum status usulan berhasil.",
+     {"type": "object",
+      "properties": {"actionType": {"type": "string"}, "params": {"type": "object"}},
+      "required": ["actionType", "params"], "additionalProperties": False}),
+]
+
+
+def register(ctx):
+    for name, description, parameters in _TOOLS:
+        ctx.register_tool(
+            name=name, toolset="nacel",
+            schema={"name": name, "description": description, "parameters": parameters},
+            handler=_handler(name))

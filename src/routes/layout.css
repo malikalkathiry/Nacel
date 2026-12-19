@@ -1,0 +1,140 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import '@fontsource-variable/inter';
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+	--radius: 0.625rem;
+	--background: #f4f1ea;
+	--foreground: #2f332e;
+	--card: #fbfaf6;
+	--card-foreground: #2f332e;
+	--popover: #fbfaf6;
+	--popover-foreground: #2f332e;
+	--primary: #5e7356;
+	--primary-foreground: #fbfaf6;
+	--secondary: #efebe2;
+	--secondary-foreground: #2f332e;
+	--muted: #efebe2;
+	--muted-foreground: #6b6f66;
+	--accent: #e4dfd3;
+	--accent-foreground: #2f332e;
+	--destructive: #8a3b2a;
+	--border: #e3ded3;
+	--input: #e3ded3;
+	--ring: #5e7356;
+	--sidebar: #eeeae1;
+	--sidebar-foreground: #2f332e;
+	--sidebar-primary: #5e7356;
+	--sidebar-primary-foreground: #fbfaf6;
+	--sidebar-accent: #e4dfd3;
+	--sidebar-accent-foreground: #2f332e;
+	--sidebar-border: #e3ded3;
+	--sidebar-ring: #5e7356;
+	--agent-card: #eef1e9;
+	--status-info: #e2e8ea;
+	--status-info-foreground: #36525e;
+	--status-wait: #efe3cf;
+	--status-wait-foreground: #7a5a1e;
+	--status-done: #e1ead9;
+	--status-done-foreground: #3e5a35;
+	--status-danger: #f1dcd6;
+	--status-danger-foreground: #8a3b2a;
+	--status-neutral: #ece8df;
+	--status-neutral-foreground: #575b53;
+}
+
+.dark {
+	--background: #1c1f1c;
+	--foreground: #e9e6de;
+	--card: #252925;
+	--card-foreground: #e9e6de;
+	--popover: #252925;
+	--popover-foreground: #e9e6de;
+	--primary: #9db290;
+	--primary-foreground: #1c1f1c;
+	--secondary: #2a2e2a;
+	--secondary-foreground: #e9e6de;
+	--muted: #2a2e2a;
+	--muted-foreground: #a3a69c;
+	--accent: #2f342f;
+	--accent-foreground: #e9e6de;
+	--destructive: #ebb0a2;
+	--border: #343a34;
+	--input: #343a34;
+	--ring: #9db290;
+	--sidebar: #202320;
+	--sidebar-foreground: #e9e6de;
+	--sidebar-primary: #9db290;
+	--sidebar-primary-foreground: #1c1f1c;
+	--sidebar-accent: #2f342f;
+	--sidebar-accent-foreground: #e9e6de;
+	--sidebar-border: #343a34;
+	--sidebar-ring: #9db290;
+	--agent-card: #283026;
+	--status-info: #26333a;
+	--status-info-foreground: #a9c3ce;
+	--status-wait: #3a3222;
+	--status-wait-foreground: #e6c98f;
+	--status-done: #2a3a2a;
+	--status-done-foreground: #b5d3a8;
+	--status-danger: #3f2723;
+	--status-danger-foreground: #ebb0a2;
+	--status-neutral: #30342f;
+	--status-neutral-foreground: #c4c6be;
+}
+
+@theme inline {
+	--font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+	--radius-sm: calc(var(--radius) - 4px);
+	--radius-md: calc(var(--radius) - 2px);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) + 4px);
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-sidebar: var(--sidebar);
+	--color-sidebar-foreground: var(--sidebar-foreground);
+	--color-sidebar-primary: var(--sidebar-primary);
+	--color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+	--color-sidebar-accent: var(--sidebar-accent);
+	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+	--color-sidebar-border: var(--sidebar-border);
+	--color-sidebar-ring: var(--sidebar-ring);
+	--color-agent-card: var(--agent-card);
+	--color-status-info: var(--status-info);
+	--color-status-info-foreground: var(--status-info-foreground);
+	--color-status-wait: var(--status-wait);
+	--color-status-wait-foreground: var(--status-wait-foreground);
+	--color-status-done: var(--status-done);
+	--color-status-done-foreground: var(--status-done-foreground);
+	--color-status-danger: var(--status-danger);
+	--color-status-danger-foreground: var(--status-danger-foreground);
+	--color-status-neutral: var(--status-neutral);
+	--color-status-neutral-foreground: var(--status-neutral-foreground);
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+	}
+	body {
+		@apply bg-background font-sans text-foreground antialiased;
+	}
+}

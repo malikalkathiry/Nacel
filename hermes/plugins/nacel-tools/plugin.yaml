@@ -1,0 +1,13 @@
+name: nacel-tools
+version: '0.1.0'
+description: Tool agen Nacel. Hanya membaca data usaha dan mengajukan usulan lewat Tool API Nacel; perubahan berdampak menunggu persetujuan operator.
+requires_env:
+  - NACEL_WEB_URL
+  - NACEL_TOOL_KEY
+provides_tools:
+  - get_agent_context
+  - list_products
+  - get_stock
+  - list_contacts
+  - get_contact
+  - submit_proposal
