@@ -1,6 +1,7 @@
 import {
 	bigint,
 	boolean,
+	date,
 	integer,
 	jsonb,
 	numeric,
@@ -112,6 +113,21 @@ export const products = pgTable(
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
 );
 
+export const stockLocations = pgTable(
+	'stock_locations',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		parentId: uuid('parent_id'),
+		name: text('name').notNull(),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
 export const stockMovements = pgTable(
 	'stock_movements',
 	{
@@ -122,6 +138,9 @@ export const stockMovements = pgTable(
 		reason: text('reason').notNull(),
 		sourceKey: text('source_key'),
 		note: text('note'),
+		locationId: uuid('location_id'),
+		batch: text('batch'),
+		expiresOn: date('expires_on'),
 		occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
 		createdByType: text('created_by_type'),
 		createdById: uuid('created_by_id'),
@@ -130,6 +149,15 @@ export const stockMovements = pgTable(
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
 );
+
+export const stockBatches = pgView('stock_batches', {
+	workspaceId: uuid('workspace_id').notNull(),
+	productId: uuid('product_id').notNull(),
+	locationId: uuid('location_id'),
+	batch: text('batch'),
+	expiresOn: date('expires_on'),
+	quantityOnHand: numeric('quantity_on_hand')
+}).existing();
 
 export const stockLevels = pgView('stock_levels', {
 	workspaceId: uuid('workspace_id').notNull(),

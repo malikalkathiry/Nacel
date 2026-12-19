@@ -1,6 +1,13 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
-import { contacts, organizations, products, stockLevels } from '../db/schema.js';
+import {
+	contacts,
+	organizations,
+	products,
+	stockBatches,
+	stockLevels,
+	stockLocations
+} from '../db/schema.js';
 
 export async function listProducts(db: Database) {
 	return db
@@ -55,4 +62,25 @@ export async function listContacts(db: Database) {
 		)
 		.where(isNull(contacts.archivedAt))
 		.orderBy(asc(contacts.name));
+}
+
+export async function listLocations(db: Database) {
+	return db
+		.select({ id: stockLocations.id, name: stockLocations.name, parentId: stockLocations.parentId })
+		.from(stockLocations)
+		.orderBy(asc(stockLocations.name));
+}
+
+export async function listStockBuckets(db: Database) {
+	return db
+		.select({
+			productId: stockBatches.productId,
+			locationId: stockBatches.locationId,
+			batch: stockBatches.batch,
+			expiresOn: stockBatches.expiresOn,
+			expired: sql<boolean>`${stockBatches.expiresOn} < current_date`,
+			quantityOnHand: sql<string>`${stockBatches.quantityOnHand}::text`
+		})
+		.from(stockBatches)
+		.orderBy(asc(stockBatches.expiresOn));
 }

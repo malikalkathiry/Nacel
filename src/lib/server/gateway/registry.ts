@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { contacts, organizations, products, stockMovements } from '../db/schema.js';
+import { contacts, organizations, products, stockLocations, stockMovements } from '../db/schema.js';
 import { ActionError, type ActionContext, type ActionDefinition } from './types.js';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -128,6 +128,35 @@ const productCreate = define({
 	}
 });
 
+const stockLocationCreate = define({
+	type: 'stock_location.create',
+	risk: 'R1',
+	schema: z.object({ name: text(80), parentId: z.uuid().optional() }).strict(),
+	describe: (params) => ({
+		summary: `Tambah lokasi stok "${params.name}"`,
+		impacts: ['Membuat satu lokasi penyimpanan baru. Tidak mengubah angka stok.']
+	}),
+	execute: async (db, params, context) => {
+		if (params.parentId) {
+			const [parent] = await db
+				.select({ id: stockLocations.id })
+				.from(stockLocations)
+				.where(
+					and(
+						eq(stockLocations.workspaceId, context.workspaceId),
+						eq(stockLocations.id, params.parentId)
+					)
+				);
+			if (!parent) throw new ActionError('Lokasi induk tidak ditemukan');
+		}
+		const [row] = await db
+			.insert(stockLocations)
+			.values({ workspaceId: context.workspaceId, ...params, ...provenance(context) })
+			.returning({ id: stockLocations.id, name: stockLocations.name });
+		return { entityType: 'stock_location', entityId: row.id, before: null, after: row };
+	}
+});
+
 const stockAdjust = define({
 	type: 'stock.adjust',
 	risk: 'R2',
@@ -136,7 +165,10 @@ const stockAdjust = define({
 			productId: z.uuid(),
 			qtyDelta: signedQuantity,
 			reason: z.enum(['penyesuaian', 'rusak']),
-			note: optionalText(300)
+			note: optionalText(300),
+			locationId: z.uuid().optional(),
+			batch: optionalText(60),
+			expiresOn: z.iso.date().optional()
 		})
 		.strict()
 		.refine((value) => value.reason !== 'rusak' || value.qtyDelta.startsWith('-')),
@@ -167,13 +199,32 @@ const stockAdjust = define({
 		if (!product || product.archivedAt)
 			throw new ActionError('Produk tidak ditemukan atau sudah diarsipkan');
 
-		const balance = await db.execute<{ on_hand: string }>(sql`
-			SELECT COALESCE(SUM(qty_delta), 0) AS on_hand FROM stock_movements
+		if (params.locationId) {
+			const [location] = await db
+				.select({ id: stockLocations.id })
+				.from(stockLocations)
+				.where(
+					and(
+						eq(stockLocations.workspaceId, context.workspaceId),
+						eq(stockLocations.id, params.locationId)
+					)
+				);
+			if (!location) throw new ActionError('Lokasi stok tidak ditemukan');
+		}
+
+		const balance = await db.execute<{ on_hand: string; bucket: string }>(sql`
+			SELECT COALESCE(SUM(qty_delta), 0) AS on_hand,
+				COALESCE(SUM(qty_delta) FILTER (WHERE location_id IS NOT DISTINCT FROM ${params.locationId ?? null}::uuid
+					AND batch IS NOT DISTINCT FROM ${params.batch ?? null}::text
+					AND expires_on IS NOT DISTINCT FROM ${params.expiresOn ?? null}::date), 0) AS bucket
+			FROM stock_movements
 			WHERE workspace_id = ${context.workspaceId} AND product_id = ${params.productId}
 		`);
 		const before = Number(balance.rows[0].on_hand);
-		const after = before + Number(params.qtyDelta);
-		if (after < 0) throw new ActionError('Stok tidak boleh menjadi negatif');
+		const delta = Number(params.qtyDelta);
+		if (Number(balance.rows[0].bucket) + delta < 0)
+			throw new ActionError('Stok di lokasi dan batch ini tidak boleh menjadi negatif');
+		const after = before + delta;
 
 		const [movement] = await db
 			.insert(stockMovements)
@@ -184,6 +235,9 @@ const stockAdjust = define({
 				reason: params.reason,
 				sourceKey: `proposal:${context.proposalId}`,
 				note: params.note ?? null,
+				locationId: params.locationId ?? null,
+				batch: params.batch ?? null,
+				expiresOn: params.expiresOn ?? null,
 				...provenance(context)
 			})
 			.returning({ id: stockMovements.id });
@@ -209,10 +263,9 @@ export const forbiddenActions = new Set([
 ]);
 
 const registry = new Map<string, ActionDefinition>(
-	[organizationCreate, contactCreate, productCreate, stockAdjust].map((definition) => [
-		definition.type,
-		definition
-	])
+	[organizationCreate, contactCreate, productCreate, stockLocationCreate, stockAdjust].map(
+		(definition) => [definition.type, definition]
+	)
 );
 
 export function findAction(type: string) {

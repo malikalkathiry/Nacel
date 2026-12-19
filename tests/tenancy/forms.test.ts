@@ -3,8 +3,10 @@ import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
 import { formParams, normalizePhone } from '../../src/lib/server/gateway/form.ts';
 import {
 	listContacts,
+	listLocations,
 	listOrganizations,
-	listProducts
+	listProducts,
+	listStockBuckets
 } from '../../src/lib/server/catalog/read.ts';
 import { stockMovements } from '../../src/lib/server/db/schema.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
@@ -52,6 +54,80 @@ describe('pembaca form', () => {
 		expect(normalizePhone('0812 3456-7890')).toBe('+6281234567890');
 		expect(normalizePhone('6281234567890')).toBe('+6281234567890');
 		expect(normalizePhone('+62 812 3456 7890')).toBe('+6281234567890');
+	});
+});
+
+describe('lokasi, batch, dan kedaluwarsa', () => {
+	it('stok dipisah per lokasi dan batch, tidak boleh minus per kelompok, dan terisolasi per tenant', async () => {
+		const t = await tenant('stok-lokasi');
+		const other = await tenant('stok-lokasi-lain');
+		await t.submit(stokActions.createLocation, { name: 'Gudang Utama' });
+		const [location] = await t.run(listLocations);
+		await t.submit(stokActions.createLocation, { name: 'Rak A', parentId: location.id });
+		await t.submit(stokActions.createProduct, { name: 'Susu UHT' });
+		const [product] = await t.run(listProducts);
+
+		const receive = (fields: Record<string, string>) =>
+			t.submit(stokActions.adjustStock, { productId: product.id, direction: 'tambah', ...fields });
+		await receive({ qty: '10', locationId: location.id, batch: 'B1', expiresOn: '2020-01-31' });
+		await receive({ qty: '4', batch: 'B2', expiresOn: '2099-01-31' });
+
+		const buckets = await t.run(listStockBuckets);
+		expect(buckets).toHaveLength(2);
+		expect(buckets[0]).toMatchObject({
+			locationId: location.id,
+			batch: 'B1',
+			expired: true,
+			quantityOnHand: '10.000'
+		});
+		expect(buckets[1]).toMatchObject({ locationId: null, batch: 'B2', expired: false });
+		expect((await t.run(listProducts))[0].quantityOnHand).toBe('14.000');
+
+		const tooMuch = await t.submit(stokActions.adjustStock, {
+			productId: product.id,
+			direction: 'kurang',
+			qty: '5',
+			batch: 'B2',
+			expiresOn: '2099-01-31'
+		});
+		expect(tooMuch.status).toBe(422);
+		expect((await t.run(listProducts))[0].quantityOnHand).toBe('14.000');
+
+		await t.submit(stokActions.adjustStock, {
+			productId: product.id,
+			direction: 'rusak',
+			qty: '10',
+			locationId: location.id,
+			batch: 'B1',
+			expiresOn: '2020-01-31'
+		});
+		expect(await t.run(listStockBuckets)).toHaveLength(1);
+
+		expect(await other.run(listLocations)).toHaveLength(0);
+		expect(await other.run(listStockBuckets)).toHaveLength(0);
+		const foreignParent = await other.submit(stokActions.createLocation, {
+			name: 'Rak Asing',
+			parentId: location.id
+		});
+		expect(foreignParent.status).toBe(422);
+		await other.submit(stokActions.createProduct, { name: 'Susu Lain' });
+		const [otherProduct] = await other.run(listProducts);
+		const foreign = await other.submit(stokActions.adjustStock, {
+			productId: otherProduct.id,
+			direction: 'tambah',
+			qty: '1',
+			locationId: location.id
+		});
+		expect(foreign.status).toBe(422);
+
+		const bad = await t.submit(stokActions.adjustStock, {
+			productId: product.id,
+			direction: 'tambah',
+			qty: '1',
+			expiresOn: '31-01-2099'
+		});
+		expect(bad.status).toBe(400);
+		expect(await t.run(verifyAuditChain)).toMatchObject({ valid: true });
 	});
 });
 

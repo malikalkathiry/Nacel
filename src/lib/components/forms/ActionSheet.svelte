@@ -81,7 +81,7 @@
 <Button
 	{variant}
 	{size}
-	class={size === 'sm' ? '' : 'h-11'}
+	class="h-11"
 	onclick={() => {
 		message = '';
 		open = true;
