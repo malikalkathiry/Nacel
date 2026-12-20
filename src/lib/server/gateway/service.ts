@@ -9,6 +9,7 @@ import {
 	products,
 	proposals,
 	purchaseOrders,
+	shiftTypes,
 	staffMembers,
 	workspaces
 } from '../db/schema.js';
@@ -52,7 +53,8 @@ const versionTables = {
 	purchase_orders: purchaseOrders,
 	posters,
 	deals,
-	staff_members: staffMembers
+	staff_members: staffMembers,
+	shift_types: shiftTypes
 };
 
 function reject(code: RejectionCode, message: string, fields?: string[]): GatewayOutcome {

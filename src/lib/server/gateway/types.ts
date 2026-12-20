@@ -33,7 +33,8 @@ export type BaseTarget = {
 		| 'purchase_orders'
 		| 'posters'
 		| 'deals'
-		| 'staff_members';
+		| 'staff_members'
+		| 'shift_types';
 	id: string;
 };
 

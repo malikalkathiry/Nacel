@@ -11,6 +11,7 @@ import {
 	purchaseOrderLines,
 	purchaseOrders,
 	stockLocations,
+	shiftTypes,
 	staffMembers,
 	stockMovements,
 	supplierPrices,
@@ -19,6 +20,7 @@ import {
 import type { Database } from '../db/context.js';
 import { dealStageLabels, dealStages } from '../../crm/deals.js';
 import { leadStatusLabels, leadStatuses } from '../../crm/leads.js';
+import { clock, clockPattern } from '../../shift/times.js';
 import { findTemplate, invalidSlotKeys, type SlotValues } from '../../studio/templates.js';
 import { ActionError, type ActionContext, type ActionDefinition } from './types.js';
 
@@ -1474,6 +1476,138 @@ const staffArchive = define({
 	}
 });
 
+const clockTime = z.string().regex(clockPattern);
+
+const shiftTypeCreate = define({
+	type: 'shift_type.create',
+	risk: 'R1',
+	schema: z
+		.object({ name: text(60), startTime: clockTime, endTime: clockTime })
+		.strict()
+		.refine((params) => params.startTime !== params.endTime, {
+			path: ['endTime'],
+			message: 'Jam selesai harus berbeda dari jam mulai'
+		}),
+	describe: (params) => ({
+		summary: `Tambah jenis shift "${params.name}" ${params.startTime}-${params.endTime}`,
+		impacts: ['Membuat satu jenis shift baru. Bisa diarsipkan lagi.']
+	}),
+	execute: async (db, params, context) => {
+		const [row] = await db
+			.insert(shiftTypes)
+			.values({ workspaceId: context.workspaceId, ...params, ...provenance(context) })
+			.returning({ id: shiftTypes.id, name: shiftTypes.name, version: shiftTypes.version });
+		return { entityType: 'shift_type', entityId: row.id, before: null, after: row };
+	}
+});
+
+const shiftTypeUpdate = define({
+	type: 'shift_type.update',
+	risk: 'R1',
+	schema: z
+		.object({
+			shiftTypeId: z.uuid(),
+			version: z.number().int().min(1),
+			name: text(60).optional(),
+			startTime: clockTime.optional(),
+			endTime: clockTime.optional()
+		})
+		.strict(),
+	baseTargets: (params) => [{ table: 'shift_types', id: params.shiftTypeId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ name: shiftTypes.name })
+			.from(shiftTypes)
+			.where(eq(shiftTypes.id, params.shiftTypeId));
+		return {
+			summary: `Ubah jenis shift "${params.name ?? row?.name ?? ''}"`,
+			impacts: [
+				'Jam baru hanya berlaku untuk shift yang ditambahkan sesudahnya. Shift yang sudah ada tidak berubah.'
+			]
+		};
+	},
+	execute: async (db, params, context) => {
+		const { shiftTypeId, version, ...changes } = params;
+		const [before] = await db
+			.select({
+				version: shiftTypes.version,
+				archivedAt: shiftTypes.archivedAt,
+				startTime: shiftTypes.startTime,
+				endTime: shiftTypes.endTime
+			})
+			.from(shiftTypes)
+			.where(and(eq(shiftTypes.workspaceId, context.workspaceId), eq(shiftTypes.id, shiftTypeId)))
+			.for('update');
+		if (!before || before.archivedAt) throw new ActionError('Jenis shift tidak ditemukan');
+		if (before.version !== version)
+			throw new ActionError('Jenis shift sudah berubah. Muat ulang lalu coba lagi.');
+		if (
+			(changes.startTime ?? clock(before.startTime)) === (changes.endTime ?? clock(before.endTime))
+		)
+			throw new ActionError('Jam selesai harus berbeda dari jam mulai');
+		const patch = Object.fromEntries(
+			Object.entries(changes).filter(([, value]) => value !== undefined)
+		);
+		await db
+			.update(shiftTypes)
+			.set({ ...patch, version: sql`${shiftTypes.version} + 1`, updatedAt: sql`now()` })
+			.where(and(eq(shiftTypes.workspaceId, context.workspaceId), eq(shiftTypes.id, shiftTypeId)));
+		return {
+			entityType: 'shift_type',
+			entityId: shiftTypeId,
+			before: { version },
+			after: { version: version + 1, changed: Object.keys(patch) }
+		};
+	}
+});
+
+const shiftTypeArchive = define({
+	type: 'shift_type.archive',
+	risk: 'R1',
+	schema: z.object({ shiftTypeId: z.uuid(), version: z.number().int().min(1) }).strict(),
+	baseTargets: (params) => [{ table: 'shift_types', id: params.shiftTypeId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ name: shiftTypes.name })
+			.from(shiftTypes)
+			.where(eq(shiftTypes.id, params.shiftTypeId));
+		return {
+			summary: `Arsipkan jenis shift "${row?.name ?? ''}"`,
+			impacts: [
+				'Jenis shift tidak bisa dipakai untuk shift baru. Shift yang sudah ada tetap tampil.'
+			]
+		};
+	},
+	execute: async (db, params, context) => {
+		const [before] = await db
+			.select({ version: shiftTypes.version, archivedAt: shiftTypes.archivedAt })
+			.from(shiftTypes)
+			.where(
+				and(eq(shiftTypes.workspaceId, context.workspaceId), eq(shiftTypes.id, params.shiftTypeId))
+			)
+			.for('update');
+		if (!before || before.archivedAt) throw new ActionError('Jenis shift tidak ditemukan');
+		if (before.version !== params.version)
+			throw new ActionError('Jenis shift sudah berubah. Muat ulang lalu coba lagi.');
+		await db
+			.update(shiftTypes)
+			.set({
+				archivedAt: sql`now()`,
+				version: sql`${shiftTypes.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(eq(shiftTypes.workspaceId, context.workspaceId), eq(shiftTypes.id, params.shiftTypeId))
+			);
+		return {
+			entityType: 'shift_type',
+			entityId: params.shiftTypeId,
+			before: { version: before.version, archived: false },
+			after: { version: before.version + 1, archived: true }
+		};
+	}
+});
+
 export const forbiddenActions = new Set([
 	'payment.transfer',
 	'payment.refund',
@@ -1509,7 +1643,10 @@ const registry = new Map<string, ActionDefinition>(
 		stockAdjust,
 		staffCreate,
 		staffUpdate,
-		staffArchive
+		staffArchive,
+		shiftTypeCreate,
+		shiftTypeUpdate,
+		shiftTypeArchive
 	].map((definition) => [definition.type, definition])
 );
 
