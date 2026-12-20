@@ -202,7 +202,11 @@ export async function submitProposal(
 		await logAttempt(db, context, input.actionType, 'unknown_action');
 		return reject('unknown_action', 'Aksi tidak dikenal.');
 	}
-	if (definition.userOnly && actor.type !== 'user') {
+	if (
+		definition.userOnly &&
+		actor.type !== 'user' &&
+		!(definition.allowSystem && actor.type === 'system')
+	) {
 		await logAttempt(db, context, input.actionType, 'forbidden');
 		return reject('forbidden', 'Aksi ini hanya bisa dijalankan langsung oleh pengguna.');
 	}

@@ -1,8 +1,8 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-	connectorStatuses,
 	connectorStatusLabels,
+	isValidImapHost,
 	isValidSenderFilter
 } from '../../../connections/connectors.js';
 import { datePattern, isRealDate } from '../../../shift/times.js';
@@ -80,6 +80,9 @@ const connectorConfigureBankEmail = define({
 			.for('update');
 
 		if (existing) {
+			const filterChanged =
+				existing.senderFilter !== params.senderFilter ||
+				existing.effectiveFrom !== params.effectiveFrom;
 			await db
 				.update(workspaceConnectors)
 				.set({
@@ -87,6 +90,8 @@ const connectorConfigureBankEmail = define({
 					senderFilter: params.senderFilter,
 					effectiveFrom: params.effectiveFrom,
 					status: 'menunggu_server',
+					lastErrorReason: null,
+					...(filterChanged ? { imapUidValidity: null, imapLastUid: null } : {}),
 					version: sql`${workspaceConnectors.version} + 1`,
 					updatedAt: sql`now()`
 				})
@@ -153,7 +158,7 @@ const connectorSetStatus = define({
 	schema: z
 		.object({
 			connectorId: z.uuid(),
-			status: z.enum(connectorStatuses)
+			status: z.enum(['menunggu_server', 'nonaktif'])
 		})
 		.strict(),
 	describe: async (params, db) => {
@@ -231,6 +236,7 @@ const connectorSetStatus = define({
 			.update(workspaceConnectors)
 			.set({
 				status: params.status,
+				...(params.status === 'menunggu_server' ? { lastErrorReason: null } : {}),
 				version: sql`${workspaceConnectors.version} + 1`,
 				updatedAt: sql`now()`
 			})
@@ -250,7 +256,122 @@ const connectorSetStatus = define({
 	}
 });
 
+const connectorConnectMailbox = define({
+	type: 'connector.connect_mailbox',
+	risk: 'R2',
+	schema: z
+		.object({
+			cashAccountId: z.uuid(),
+			host: text(255).refine(isValidImapHost, {
+				message: 'Host server IMAP tidak valid (contoh: imap.gmail.com)'
+			}),
+			port: z.number().int().min(1).max(65535),
+			email: z.string().trim().email().max(254),
+			secure: z.boolean().default(true)
+		})
+		.strict(),
+	describe: async (params, db) => {
+		const [acc] = await db
+			.select({ name: cashAccounts.name })
+			.from(cashAccounts)
+			.where(eq(cashAccounts.id, params.cashAccountId));
+		return {
+			summary: `Hubungkan mailbox ${params.email} untuk ${acc?.name ?? 'rekening'}`,
+			impacts: [
+				'Menyimpan alamat mailbox IMAP baca-saja (INBOX) tanpa menyimpan kata sandi di riwayat usulan.',
+				'Kata sandi aplikasi hanya disimpan di brankas terenkripsi terpisah.'
+			]
+		};
+	},
+	resolveBaseTargets: async (params, db) => {
+		const [existing] = await db
+			.select({ id: workspaceConnectors.id })
+			.from(workspaceConnectors)
+			.where(
+				and(
+					eq(workspaceConnectors.cashAccountId, params.cashAccountId),
+					eq(workspaceConnectors.connectorKey, 'kas_email_notifikasi')
+				)
+			);
+		return [
+			{ table: 'cash_accounts', id: params.cashAccountId },
+			...(existing ? [{ table: 'workspace_connectors' as const, id: existing.id }] : [])
+		];
+	},
+	execute: async (db, params, context) => {
+		const [account] = await db
+			.select({ id: cashAccounts.id, archivedAt: cashAccounts.archivedAt })
+			.from(cashAccounts)
+			.where(
+				and(
+					eq(cashAccounts.workspaceId, context.workspaceId),
+					eq(cashAccounts.id, params.cashAccountId)
+				)
+			)
+			.for('update');
+		if (!account || account.archivedAt)
+			throw new ActionError('Rekening kas tidak ditemukan atau sudah diarsipkan');
+
+		const [existing] = await db
+			.select()
+			.from(workspaceConnectors)
+			.where(
+				and(
+					eq(workspaceConnectors.workspaceId, context.workspaceId),
+					eq(workspaceConnectors.cashAccountId, params.cashAccountId),
+					eq(workspaceConnectors.connectorKey, 'kas_email_notifikasi')
+				)
+			)
+			.for('update');
+		if (!existing)
+			throw new ActionError(
+				'Simpan aturan pengirim email mutasi lebih dulu sebelum menyambungkan mailbox'
+			);
+
+		await db
+			.update(workspaceConnectors)
+			.set({
+				imapHost: params.host.toLowerCase(),
+				imapPort: params.port,
+				imapEmail: params.email.toLowerCase(),
+				imapSecure: params.secure,
+				status: 'menunggu_server',
+				lastErrorReason: null,
+				imapUidValidity: null,
+				imapLastUid: null,
+				version: sql`${workspaceConnectors.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(
+					eq(workspaceConnectors.workspaceId, context.workspaceId),
+					eq(workspaceConnectors.id, existing.id)
+				)
+			);
+
+		return {
+			entityType: 'workspace_connector',
+			entityId: existing.id,
+			before: {
+				imapEmail: existing.imapEmail,
+				imapPort: existing.imapPort,
+				imapSecure: existing.imapSecure,
+				status: existing.status,
+				version: existing.version
+			},
+			after: {
+				imapEmail: params.email.toLowerCase(),
+				imapPort: params.port,
+				imapSecure: params.secure,
+				status: 'menunggu_server',
+				version: existing.version + 1
+			}
+		};
+	}
+});
+
 export const connectionActions: ActionDefinition[] = [
 	connectorConfigureBankEmail,
+	connectorConnectMailbox,
 	connectorSetStatus
 ];

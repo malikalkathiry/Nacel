@@ -33,6 +33,7 @@ export function define<Params>(definition: {
 	type: string;
 	risk: 'R1' | 'R2';
 	userOnly?: boolean;
+	allowSystem?: boolean;
 	riskFor?: ActionDefinition<Params>['riskFor'];
 	resolveRisk?: ActionDefinition<Params>['resolveRisk'];
 	schema: z.ZodType<Params>;

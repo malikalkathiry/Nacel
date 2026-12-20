@@ -1,12 +1,15 @@
 import { hostname } from 'node:os';
 import { PgBoss } from 'pg-boss';
 import pg from 'pg';
+import type { SecretsKeyRing } from '../src/lib/server/vault/crypto.ts';
 import { createHermesClient, type HermesClient } from './hermes.ts';
+import { syncImapConnectorById } from './imap.ts';
 import { executeRender } from './render.ts';
 import { defaultTiming, executeRun, type RunTiming } from './run.ts';
 
 const queue = 'agent-run';
 const posterQueue = 'poster-render';
+const imapQueue = 'imap-sync';
 
 export type WorkerOptions = {
 	databaseUrl: string;
@@ -18,6 +21,12 @@ export type WorkerOptions = {
 	timing?: RunTiming;
 	pollMs?: number;
 	reapMs?: number;
+	secretsKeyRing?: SecretsKeyRing;
+	imapPollMs?: number;
+	imapMinIntervalSeconds?: number;
+	imapMaxMessages?: number;
+	imapTimeoutMs?: number;
+	imapAllowPlaintextForTest?: boolean;
 };
 
 export async function startWorker(options: WorkerOptions) {
@@ -78,6 +87,20 @@ export async function startWorker(options: WorkerOptions) {
 		}
 	);
 
+	await boss.createQueue(imapQueue, { policy: 'short' });
+	await boss.work<{ connectorId: string }>(
+		imapQueue,
+		{ localConcurrency: 1, pollingIntervalSeconds: 1 },
+		async ([job]) => {
+			await syncImapConnectorById(pool, job.data.connectorId, {
+				keyRing: options.secretsKeyRing,
+				maxMessages: options.imapMaxMessages,
+				timeoutMs: options.imapTimeoutMs,
+				allowPlaintextForTest: options.imapAllowPlaintextForTest
+			});
+		}
+	);
+
 	const dispatchPosters = async () => {
 		const queued = await pool.query<{ poster_id: string; version: number }>(
 			'SELECT poster_id, version FROM list_queued_poster_renders(10)'
@@ -108,6 +131,22 @@ export async function startWorker(options: WorkerOptions) {
 			);
 		}
 	};
+
+	const dispatchImap = async () => {
+		const minInterval = options.imapMinIntervalSeconds ?? 60;
+		const due = await pool.query<{ id: string }>(
+			'SELECT id FROM list_due_imap_connectors(10, $1)',
+			[minInterval]
+		);
+		for (const row of due.rows) {
+			await boss.send(
+				imapQueue,
+				{ connectorId: row.id },
+				{ singletonKey: row.id, retryLimit: 0, expireInSeconds: 120 }
+			);
+		}
+	};
+
 	const reap = async () => {
 		await pool.query('SELECT reap_stale_agent_runs()');
 		await pool.query('SELECT reap_stale_posters()');
@@ -123,6 +162,10 @@ export async function startWorker(options: WorkerOptions) {
 		() => void dispatchPosters().catch((e: Error) => console.error('dispatch poster', e.message)),
 		options.pollMs ?? 1000
 	);
+	const imapDispatcher = setInterval(
+		() => void dispatchImap().catch((e: Error) => console.error('dispatch imap', e.message)),
+		options.imapPollMs ?? 60_000
+	);
 	const reaper = setInterval(
 		() => void reap().catch((e: Error) => console.error('reaper', e.message)),
 		options.reapMs ?? 30_000
@@ -133,6 +176,7 @@ export async function startWorker(options: WorkerOptions) {
 			stopped = true;
 			clearInterval(dispatcher);
 			clearInterval(posterDispatcher);
+			clearInterval(imapDispatcher);
 			clearInterval(reaper);
 			await boss.stop({ graceful: true, timeout: 130_000 });
 			await pool.end();

@@ -923,6 +923,7 @@ const cashImportCreate = define({
 	type: 'cash_import.create',
 	risk: 'R1',
 	userOnly: true,
+	allowSystem: true,
 	schema: z
 		.object({
 			accountId: z.uuid(),

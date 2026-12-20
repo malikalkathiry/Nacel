@@ -170,3 +170,17 @@ Sheet "Mutasi dari email" (ActionSheet):
 3. **API resmi marketplace (`congminh1254/shopee-sdk` MIT, `tiktok/ttspc-server-sample` MIT)**: ditunda sampai pendaftaran ISV/partner marketplace tersedia (`design/catatan-review-v2.md:460`).
 4. **Otomasi browser medsos (`microsoft/playwright-mcp`, Apache-2.0)** & **konektor riset pasar (`bintangtimurlangit/tokopedia-mcp` / Apify)**: berisiko terhadap ToS platform, ditunda pasca-MVP (`design/catatan-review-v2.md:56,274`).
 5. **Riwayat koneksi (log sinkronisasi terperinci)**: dapat ditambahkan bila jalur sync otomatis sudah aktif; saat MVP cukup Audit bawaan Nacel.
+
+## 11. Format sintetis parser email mutasi (`syntheticBankNotificationParser`)
+
+Parser contoh (`src/lib/cash/bank-email-parser.ts`) hanya menerima email teks polos dengan subjek memuat kata `mutasi` dan keempat baris berlabel wajib berikut (pesan yang tidak cocok dilewati dan dihitung, bukan ditebak):
+
+```text
+Subject: Notifikasi Mutasi Rekening [NACEL-SIM]
+
+Jenis: Kredit (Uang Masuk)   # atau Masuk | Kredit | Keluar | Debit | Debit (Uang Keluar)
+Tanggal: 2026-12-18          # YYYY-MM-DD atau DD/MM/YYYY
+Nominal: Rp 1.250.000        # bilangan bulat positif IDR
+Referensi: REF-20261218-001  # opsional; bila kosong memakai Message-ID
+Keterangan: Transfer masuk dari Toko Maju
+```

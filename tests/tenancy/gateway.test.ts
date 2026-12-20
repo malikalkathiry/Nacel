@@ -611,6 +611,7 @@ describe('paritas registri aksi', () => {
 			'cash_reconciliation.cancel',
 			'cash_reconciliation.complete',
 			'connector.configure_bank_email',
+			'connector.connect_mailbox',
 			'connector.set_status',
 			'social_channel.create',
 			'social_channel.select_page',
