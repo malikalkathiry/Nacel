@@ -18,7 +18,7 @@ export type DashboardSummary = {
 };
 
 export async function dashboardSummary(db: Database, today: string): Promise<DashboardSummary> {
-	const since = sql`(${today}::date - ${SALES_WINDOW_DAYS}::int)`;
+	const since = sql`(${today}::date - ${SALES_WINDOW_DAYS - 1}::int)`;
 	const [sales, open, accounts, pendingApprovals, posts] = await Promise.all([
 		db
 			.select({ orders: count(), total: sum(salesOrders.totalIdr) })
