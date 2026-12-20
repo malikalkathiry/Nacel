@@ -231,7 +231,12 @@ async function listLeads(db: Database, input: z.infer<typeof schemas.list_leads>
 			version: leads.version
 		})
 		.from(leads)
-		.where(input.search ? ilike(leads.name, `%${escapeLike(input.search)}%`) : undefined)
+		.where(
+			and(
+				isNull(leads.convertedContactId),
+				input.search ? ilike(leads.name, `%${escapeLike(input.search)}%`) : undefined
+			)
+		)
 		.orderBy(desc(leads.createdAt))
 		.limit(input.limit);
 }

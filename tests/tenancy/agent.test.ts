@@ -397,7 +397,20 @@ describe('Tool API', () => {
 		await a.run((db) =>
 			db.insert(deals).values({ workspaceId: a.workspaceId, title: 'Deal Baru' })
 		);
+		const [contactA] = await a.run((db) =>
+			db.insert(contacts).values({ workspaceId: a.workspaceId, name: 'Sari' }).returning()
+		);
+		await a.run((db) =>
+			db.insert(leads).values([
+				{ workspaceId: a.workspaceId, name: 'Lead Aktif' },
+				{ workspaceId: a.workspaceId, name: 'Lead Selesai', convertedContactId: contactA.id }
+			])
+		);
 		const { token } = await a.start();
+		const activeLeads = await a.tool(token, 'list_leads');
+		expect((activeLeads.body as { data: { name: string }[] }).data.map((l) => l.name)).toEqual([
+			'Lead Aktif'
+		]);
 		expect(JSON.stringify((await a.tool(token, 'list_leads')).body)).not.toContain('Rahasia B');
 		expect(JSON.stringify((await a.tool(token, 'list_deals')).body)).not.toContain('Rahasia B');
 		expect((await a.tool(token, 'get_lead', { leadId: leadB.id })).body).toMatchObject({
