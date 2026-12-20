@@ -54,7 +54,11 @@
 									? 'Render gagal'
 									: poster.status === 'antre'
 										? 'Menunggu worker…'
-										: 'Sedang dirender…'}
+										: poster.status === 'merender'
+											? 'Sedang dirender…'
+											: poster.status === 'draf'
+												? 'Draf kanvas'
+												: 'Belum ada gambar'}
 							</span>
 						{/if}
 					</div>

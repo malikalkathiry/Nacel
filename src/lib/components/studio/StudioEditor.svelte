@@ -1,0 +1,858 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { deserialize } from '$app/forms';
+	import { goto, invalidate } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import Download from '@lucide/svelte/icons/download';
+	import ImagePlus from '@lucide/svelte/icons/image-plus';
+	import Redo2 from '@lucide/svelte/icons/redo-2';
+	import Shapes from '@lucide/svelte/icons/shapes';
+	import Type from '@lucide/svelte/icons/type';
+	import Undo2 from '@lucide/svelte/icons/undo-2';
+	import Upload from '@lucide/svelte/icons/upload';
+	import ZoomIn from '@lucide/svelte/icons/zoom-in';
+	import ZoomOut from '@lucide/svelte/icons/zoom-out';
+	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
+	import Field from '#lib/components/forms/Field.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import { posterErrorLabels, posterStatusClasses, posterStatusLabels } from '#lib/format.js';
+	import {
+		createStarterScene,
+		STUDIO_LIMITS,
+		STUDIO_SHAPE_TYPES,
+		type StudioLayer,
+		type StudioScene,
+		type StudioShapeType
+	} from '#lib/studio/scene.js';
+	import StudioCanvas from './StudioCanvas.svelte';
+	import StudioInspector from './StudioInspector.svelte';
+
+	type PosterRecord = {
+		id: string;
+		title: string;
+		status: string;
+		renderFileId: string | null;
+		revisionOf: string | null;
+		errorCode: string | null;
+		version: number;
+		scene: StudioScene;
+	};
+
+	type UploadItem = {
+		id: string;
+		name: string | null;
+		mime: string;
+		sizeBytes: number;
+	};
+
+	let {
+		poster,
+		products,
+		uploads
+	}: {
+		poster: PosterRecord;
+		products: { id: string; name: string; sellPriceIdr: number | null }[];
+		uploads: UploadItem[];
+	} = $props();
+
+	const shapeButtons: { shape: StudioShapeType; label: string }[] = [
+		{ shape: 'rect', label: 'Kotak' },
+		{ shape: 'ellipse', label: 'Lingkaran' },
+		{ shape: 'badge_promo', label: 'Badge Promo' },
+		{ shape: 'badge_diskon', label: 'Badge Diskon' },
+		{ shape: 'badge_baru', label: 'Badge Baru' },
+		{ shape: 'badge_halal', label: 'Badge Halal' },
+		{ shape: 'price_box', label: 'Kotak harga' },
+		{ shape: 'arrow_right', label: 'Panah kanan' },
+		{ shape: 'star', label: 'Bintang' },
+		{ shape: 'polygon', label: 'Segi banyak' },
+		{ shape: 'line', label: 'Garis' }
+	];
+
+	let leftTab = $state<'elemen' | 'template' | 'foto'>('elemen');
+	let scene = $state<StudioScene>(untrack(() => structuredClone(poster.scene)));
+	let title = $state(untrack(() => poster.title));
+	let history = $state<StudioScene[]>(untrack(() => [structuredClone(poster.scene)]));
+	let historyIdx = $state(0);
+	let selectedId = $state<string | null>(untrack(() => poster.scene.layers.at(-1)?.id ?? null));
+	let dirty = $state(false);
+	let saving = $state(false);
+	let rendering = $state(false);
+	let uploading = $state(false);
+	let feedback = $state('');
+	let errorMsg = $state('');
+	let zoom = $state(0.45);
+	let syncedPosterId = $state(untrack(() => poster.id));
+	let syncedVersion = $state(untrack(() => poster.version));
+	let canvasBox = $state<HTMLDivElement>();
+	let exportCanvasPng: (() => string | null) | null = null;
+
+	const selectedLayer = $derived(scene.layers.find((l) => l.id === selectedId) ?? null);
+	const isBusyRender = $derived(poster.status === 'antre' || poster.status === 'merender');
+	const canUndo = $derived(historyIdx > 0);
+	const canRedo = $derived(historyIdx < history.length - 1);
+
+	$effect(() => {
+		if (poster.id !== syncedPosterId || (!dirty && poster.version !== syncedVersion)) {
+			const snap = structuredClone(poster.scene);
+			scene = snap;
+			title = poster.title;
+			history = [structuredClone(snap)];
+			historyIdx = 0;
+			selectedId = snap.layers.at(-1)?.id ?? null;
+			dirty = false;
+			syncedPosterId = poster.id;
+			syncedVersion = poster.version;
+		}
+	});
+
+	$effect(() => {
+		if (!isBusyRender) return;
+		const timer = setInterval(() => void invalidate('studio:detail'), 2000);
+		return () => clearInterval(timer);
+	});
+
+	$effect(() => {
+		const el = canvasBox;
+		if (!el) return;
+		const updateFit = () => {
+			const avail = Math.max(240, el.clientWidth - 32);
+			zoom = Math.min(0.85, Math.max(0.2, Number((avail / scene.width).toFixed(2))));
+		};
+		updateFit();
+		const obs = new ResizeObserver(updateFit);
+		obs.observe(el);
+		return () => obs.disconnect();
+	});
+
+	function commitScene(next: StudioScene) {
+		const cloned = structuredClone(next);
+		scene = cloned;
+		history = [...history.slice(0, historyIdx + 1), structuredClone(cloned)].slice(-40);
+		historyIdx = history.length - 1;
+		dirty = true;
+		errorMsg = '';
+	}
+
+	async function persistScene(targetScene: StudioScene) {
+		saving = true;
+		errorMsg = '';
+		feedback = '';
+		try {
+			const fd = new FormData();
+			fd.set('idempotencyKey', crypto.randomUUID());
+			fd.set('expectedVersion', String(poster.version));
+			fd.set('title', title.trim() || poster.title);
+			fd.set('scene', JSON.stringify(targetScene));
+			const res = await fetch('?/simpanScene', { method: 'POST', body: fd });
+			const result = deserialize(await res.text());
+			if (result.type === 'failure') {
+				const data = result.data as { message?: string } | undefined;
+				errorMsg = data?.message ?? 'Gagal menyimpan desain.';
+				return false;
+			}
+			if (result.type === 'error') {
+				errorMsg = 'Terjadi kesalahan saat menyimpan desain.';
+				return false;
+			}
+			if (result.type === 'success') {
+				const data = result.data as { done?: string; revisionId?: string | null } | undefined;
+				dirty = false;
+				if (data?.revisionId) {
+					await goto(resolve('/(app)/studio/[id]', { id: data.revisionId }));
+					return true;
+				}
+				feedback = data?.done ?? 'Draf tersimpan.';
+				await invalidate('studio:detail');
+				return true;
+			}
+			return false;
+		} finally {
+			saving = false;
+		}
+	}
+
+	async function undo() {
+		if (!canUndo) return;
+		historyIdx -= 1;
+		const snap = structuredClone(history[historyIdx]);
+		scene = snap;
+		dirty = true;
+		await persistScene(snap);
+	}
+
+	async function redo() {
+		if (!canRedo) return;
+		historyIdx += 1;
+		const snap = structuredClone(history[historyIdx]);
+		scene = snap;
+		dirty = true;
+		await persistScene(snap);
+	}
+
+	async function triggerRender() {
+		if (dirty) {
+			const ok = await persistScene(scene);
+			if (!ok) return;
+		}
+		rendering = true;
+		errorMsg = '';
+		feedback = '';
+		try {
+			const fd = new FormData();
+			fd.set('idempotencyKey', crypto.randomUUID());
+			fd.set('expectedVersion', String(poster.version));
+			const res = await fetch('?/renderScene', { method: 'POST', body: fd });
+			const result = deserialize(await res.text());
+			if (result.type === 'failure') {
+				const data = result.data as { message?: string } | undefined;
+				errorMsg = data?.message ?? 'Gagal memulai render PNG.';
+				return;
+			}
+			if (result.type === 'success') {
+				feedback = 'Render PNG dimasukkan ke antrean worker.';
+				await invalidate('studio:detail');
+			}
+		} finally {
+			rendering = false;
+		}
+	}
+
+	async function handleUpload(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file) return;
+		uploading = true;
+		errorMsg = '';
+		try {
+			const fd = new FormData();
+			fd.set('foto', file);
+			const res = await fetch('?/unggahFoto', { method: 'POST', body: fd });
+			const result = deserialize(await res.text());
+			if (result.type === 'failure') {
+				const data = result.data as { message?: string } | undefined;
+				errorMsg = data?.message ?? 'Gagal mengunggah foto.';
+				return;
+			}
+			if (result.type === 'success') {
+				const data = result.data as { uploadedId?: string } | undefined;
+				await invalidate('studio:detail');
+				if (data?.uploadedId) addImageLayer(data.uploadedId);
+			}
+		} finally {
+			uploading = false;
+			input.value = '';
+		}
+	}
+
+	function addTextLayer() {
+		if (scene.layers.length >= STUDIO_LIMITS.maxLayers) {
+			errorMsg = `Maksimal ${STUDIO_LIMITS.maxLayers} layer per desain.`;
+			return;
+		}
+		const layer: StudioLayer = {
+			id: crypto.randomUUID(),
+			type: 'text',
+			x: Math.round(scene.width * 0.1),
+			y: Math.round(scene.height * 0.4),
+			width: Math.round(scene.width * 0.8),
+			height: 140,
+			rotation: 0,
+			opacity: 1,
+			locked: false,
+			visible: true,
+			text: 'Teks baru',
+			fontFamily: 'Plus Jakarta Sans',
+			fontSize: 64,
+			fontWeight: 700,
+			fill: '#1B1B1B',
+			align: 'left',
+			lineHeight: 1.2,
+			letterSpacing: 0
+		};
+		selectedId = layer.id;
+		commitScene({ ...scene, layers: [...scene.layers, layer] });
+	}
+
+	function addShapeLayer(shape: StudioShapeType) {
+		if (scene.layers.length >= STUDIO_LIMITS.maxLayers) {
+			errorMsg = `Maksimal ${STUDIO_LIMITS.maxLayers} layer per desain.`;
+			return;
+		}
+		const isPill = shape.startsWith('badge_') || shape === 'price_box';
+		const layer: StudioLayer = {
+			id: crypto.randomUUID(),
+			type: 'shape',
+			shape,
+			x: Math.round(scene.width * 0.25),
+			y: Math.round(scene.height * 0.25),
+			width: isPill ? 280 : 240,
+			height: isPill ? 84 : shape === 'line' ? 24 : 240,
+			rotation: 0,
+			opacity: 1,
+			locked: false,
+			visible: true,
+			fill: '#B3261E',
+			stroke: null,
+			strokeWidth: 0,
+			cornerRadius: isPill ? 24 : 0
+		};
+		selectedId = layer.id;
+		commitScene({ ...scene, layers: [...scene.layers, layer] });
+	}
+
+	function addImageLayer(fileId: string) {
+		if (scene.layers.length >= STUDIO_LIMITS.maxLayers) {
+			errorMsg = `Maksimal ${STUDIO_LIMITS.maxLayers} layer per desain.`;
+			return;
+		}
+		const size = Math.round(Math.min(scene.width, scene.height) * 0.55);
+		const layer: StudioLayer = {
+			id: crypto.randomUUID(),
+			type: 'image',
+			x: Math.round((scene.width - size) / 2),
+			y: Math.round((scene.height - size) / 2),
+			width: size,
+			height: size,
+			rotation: 0,
+			opacity: 1,
+			locked: false,
+			visible: true,
+			fileId,
+			fit: 'cover',
+			cornerRadius: 16
+		};
+		selectedId = layer.id;
+		commitScene({ ...scene, layers: [...scene.layers, layer] });
+	}
+
+	function updateLayer(id: string, patch: Partial<StudioLayer>) {
+		const idx = scene.layers.findIndex((entry) => entry.id === id);
+		if (idx === -1) return;
+		const nextLayers = [...scene.layers];
+		nextLayers[idx] = { ...nextLayers[idx], ...patch } as StudioLayer;
+		commitScene({ ...scene, layers: nextLayers });
+	}
+
+	function moveLayer(id: string, delta: -1 | 1) {
+		const idx = scene.layers.findIndex((entry) => entry.id === id);
+		const nextIdx = idx + delta;
+		if (idx === -1 || nextIdx < 0 || nextIdx >= scene.layers.length) return;
+		const nextLayers = [...scene.layers];
+		const [item] = nextLayers.splice(idx, 1);
+		nextLayers.splice(nextIdx, 0, item);
+		commitScene({ ...scene, layers: nextLayers });
+	}
+
+	function duplicateLayer(id: string) {
+		if (scene.layers.length >= STUDIO_LIMITS.maxLayers) return;
+		const src = scene.layers.find((entry) => entry.id === id);
+		if (!src) return;
+		const copy = {
+			...structuredClone(src),
+			id: crypto.randomUUID(),
+			x: Math.min(STUDIO_LIMITS.maxCoord, src.x + 24),
+			y: Math.min(STUDIO_LIMITS.maxCoord, src.y + 24)
+		};
+		selectedId = copy.id;
+		commitScene({ ...scene, layers: [...scene.layers, copy] });
+	}
+
+	function deleteLayer(id: string) {
+		const nextLayers = scene.layers.filter((entry) => entry.id !== id);
+		if (selectedId === id) selectedId = nextLayers.at(-1)?.id ?? null;
+		commitScene({ ...scene, layers: nextLayers });
+	}
+
+	function applyStarter(key: 'canvas-v1' | 'promo-feed' | 'promo-story') {
+		const next = createStarterScene(key, {
+			width: scene.width,
+			height: key === 'promo-story' ? 1920 : scene.height,
+			backgroundColor: scene.background.color,
+			title
+		});
+		selectedId = next.layers.at(-1)?.id ?? null;
+		commitScene(next);
+	}
+
+	function setCanvasSize(width: number, height: number) {
+		if (
+			width < STUDIO_LIMITS.minWidth ||
+			width > STUDIO_LIMITS.maxWidth ||
+			height < STUDIO_LIMITS.minHeight ||
+			height > STUDIO_LIMITS.maxHeight ||
+			width * height > STUDIO_LIMITS.maxTotalPixels
+		) {
+			errorMsg = `Ukuran kanvas harus ${STUDIO_LIMITS.minWidth}–${STUDIO_LIMITS.maxWidth} px dan total <= ${STUDIO_LIMITS.maxTotalPixels} piksel.`;
+			return;
+		}
+		commitScene({ ...scene, width, height });
+	}
+
+	function downloadClientPng() {
+		const url = exportCanvasPng?.();
+		if (!url) return;
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = `${title.trim() || poster.title}.png`;
+		a.click();
+	}
+
+	function handleKeydown(e: KeyboardEvent) {
+		const active = document.activeElement;
+		if (
+			active instanceof HTMLInputElement ||
+			active instanceof HTMLTextAreaElement ||
+			active instanceof HTMLSelectElement ||
+			active?.getAttribute('contenteditable') === 'true'
+		) {
+			return;
+		}
+		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+			e.preventDefault();
+			if (e.shiftKey) void redo();
+			else void undo();
+			return;
+		}
+		if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+			e.preventDefault();
+			deleteLayer(selectedId);
+		}
+	}
+</script>
+
+<svelte:window onkeydown={handleKeydown} />
+
+<div class="mx-auto flex w-full max-w-7xl flex-col gap-3 p-3 md:p-6">
+	<header class="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-3">
+		<div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+			<a
+				href={resolve('/(app)/studio')}
+				class="inline-flex h-10 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
+			>
+				<ArrowLeft class="size-4" /> Semua poster
+			</a>
+			<Input
+				aria-label="Judul poster"
+				class="h-10 max-w-xs font-medium"
+				maxlength={120}
+				bind:value={title}
+				oninput={() => {
+					dirty = true;
+				}}
+			/>
+			<span
+				class={[
+					'rounded-full px-2.5 py-0.5 text-xs font-medium',
+					posterStatusClasses[poster.status]
+				]}
+			>
+				{posterStatusLabels[poster.status] ?? poster.status}
+			</span>
+			<span class="text-xs text-muted-foreground">v{poster.version}</span>
+			{#if poster.revisionOf}
+				<a
+					class="text-xs text-muted-foreground underline underline-offset-4"
+					href={resolve('/(app)/studio/[id]', { id: poster.revisionOf })}
+				>
+					Revisi dari versi sebelumnya
+				</a>
+			{/if}
+		</div>
+
+		<div class="flex flex-wrap items-center gap-2">
+			<div class="hidden items-center gap-1 md:flex">
+				<Button
+					type="button"
+					variant="outline"
+					size="icon"
+					class="size-10"
+					disabled={!canUndo || saving}
+					onclick={() => void undo()}
+					title="Urungkan (Ctrl+Z)"
+				>
+					<Undo2 class="size-4" />
+				</Button>
+				<Button
+					type="button"
+					variant="outline"
+					size="icon"
+					class="size-10"
+					disabled={!canRedo || saving}
+					onclick={() => void redo()}
+					title="Ulangi (Ctrl+Shift+Z)"
+				>
+					<Redo2 class="size-4" />
+				</Button>
+				<Button
+					type="button"
+					variant="outline"
+					class="h-10"
+					disabled={saving || isBusyRender}
+					onclick={() => void persistScene(scene)}
+				>
+					{saving ? 'Menyimpan…' : dirty ? 'Simpan draf*' : 'Simpan draf'}
+				</Button>
+			</div>
+
+			{#if poster.status === 'draf' || poster.status === 'gagal' || dirty}
+				<Button
+					type="button"
+					variant="outline"
+					class="h-10"
+					disabled={saving || rendering || isBusyRender}
+					onclick={() => void triggerRender()}
+				>
+					{rendering || isBusyRender ? 'Merender…' : 'Render PNG'}
+				</Button>
+			{/if}
+
+			{#if poster.status === 'siap' && !dirty}
+				<ActionSheet
+					label="Setujui poster"
+					title={`Setujui ${poster.title}`}
+					description="Poster ditandai disetujui. Harga di gambar dicek ulang ke harga jual produk. Tidak ada yang diposting ke medsos."
+					action="?/setujui"
+					submitLabel="Setujui"
+				>
+					{#snippet fields()}
+						<input type="hidden" name="version" value={poster.version} />
+						<p class="text-sm">
+							Pastikan gambar sudah benar. Menyunting desain disetujui akan membuat revisi draf
+							baru.
+						</p>
+					{/snippet}
+				</ActionSheet>
+			{/if}
+
+			{#if poster.renderFileId && (poster.status === 'siap' || poster.status === 'disetujui')}
+				<Button
+					variant="outline"
+					class="h-10"
+					href={resolve('/(app)/studio/berkas/[id]', { id: poster.renderFileId })}
+					download={`${title.trim() || poster.title}.png`}
+				>
+					<Download class="size-4" /> Unduh PNG
+				</Button>
+			{:else}
+				<Button type="button" variant="outline" class="h-10" onclick={downloadClientPng}>
+					<Download class="size-4" /> Ekspor PNG
+				</Button>
+			{/if}
+
+			{#if poster.status === 'disetujui'}
+				<Button class="h-10" href={`${resolve('/(app)/medsos')}?poster=${poster.id}`}>
+					Buat posting di Medsos
+				</Button>
+			{/if}
+		</div>
+	</header>
+
+	{#if feedback}
+		<p class="rounded-lg border bg-muted px-3 py-2 text-sm" role="status">{feedback}</p>
+	{/if}
+	{#if errorMsg}
+		<p
+			class="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive"
+			role="alert"
+		>
+			{errorMsg}
+		</p>
+	{/if}
+	{#if poster.status === 'gagal'}
+		<p
+			class="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive"
+			role="alert"
+		>
+			{posterErrorLabels[poster.errorCode ?? ''] ?? 'Render gagal.'}
+		</p>
+	{/if}
+
+	<div class="hidden gap-4 md:grid md:grid-cols-[260px_minmax(0,1fr)_300px] md:items-start">
+		<aside class="flex flex-col gap-3 rounded-xl border bg-card p-3">
+			<div class="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+				{#each [['elemen', 'Elemen'], ['template', 'Template'], ['foto', 'Foto']] as [tabKey, tabLabel] (tabKey)}
+					<button
+						type="button"
+						class={[
+							'rounded-md px-2 py-1.5 text-xs font-medium',
+							leftTab === tabKey ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
+						]}
+						onclick={() => {
+							leftTab = tabKey as 'elemen' | 'template' | 'foto';
+						}}
+					>
+						{tabLabel}
+					</button>
+				{/each}
+			</div>
+
+			{#if leftTab === 'elemen'}
+				<div class="grid grid-cols-2 gap-2">
+					<Button
+						type="button"
+						variant="outline"
+						class="h-11 justify-start gap-2"
+						onclick={addTextLayer}
+					>
+						<Type class="size-4" /> Teks
+					</Button>
+					<Button
+						type="button"
+						variant="outline"
+						class="h-11 justify-start gap-2"
+						onclick={() => {
+							leftTab = 'foto';
+						}}
+					>
+						<ImagePlus class="size-4" /> Gambar
+					</Button>
+				</div>
+				<div class="flex flex-col gap-1.5 border-t pt-3">
+					<span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+						<Shapes class="size-3.5" /> Bentuk & badge
+					</span>
+					<div class="grid grid-cols-2 gap-1.5">
+						{#each shapeButtons.filter( (b) => STUDIO_SHAPE_TYPES.includes(b.shape) ) as item (item.shape)}
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-9 justify-start text-xs"
+								onclick={() => addShapeLayer(item.shape)}
+							>
+								{item.label}
+							</Button>
+						{/each}
+					</div>
+				</div>
+			{:else if leftTab === 'template'}
+				<div class="flex flex-col gap-2">
+					<span class="text-xs font-medium text-muted-foreground">Ukuran preset</span>
+					<div class="flex flex-col gap-1.5">
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							class="h-9 justify-start text-xs"
+							onclick={() => setCanvasSize(1080, 1350)}
+						>
+							Feed Instagram · 1080×1350
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							class="h-9 justify-start text-xs"
+							onclick={() => setCanvasSize(1080, 1920)}
+						>
+							Story · 1080×1920
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							class="h-9 justify-start text-xs"
+							onclick={() => setCanvasSize(1080, 1080)}
+						>
+							Persegi · 1080×1080
+						</Button>
+					</div>
+					<div class="grid grid-cols-2 gap-2 border-t pt-2">
+						<Field label="Lebar" id="side-w">
+							<Input
+								id="side-w"
+								type="number"
+								min={STUDIO_LIMITS.minWidth}
+								max={STUDIO_LIMITS.maxWidth}
+								value={scene.width}
+								onchange={(e: Event) =>
+									setCanvasSize(Number((e.currentTarget as HTMLInputElement).value), scene.height)}
+							/>
+						</Field>
+						<Field label="Tinggi" id="side-h">
+							<Input
+								id="side-h"
+								type="number"
+								min={STUDIO_LIMITS.minHeight}
+								max={STUDIO_LIMITS.maxHeight}
+								value={scene.height}
+								onchange={(e: Event) =>
+									setCanvasSize(scene.width, Number((e.currentTarget as HTMLInputElement).value))}
+							/>
+						</Field>
+					</div>
+					<div class="flex flex-col gap-1.5 border-t pt-2">
+						<span class="text-xs font-medium text-muted-foreground">Susunan awal</span>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							class="h-9 justify-start text-xs"
+							onclick={() => applyStarter('promo-feed')}
+						>
+							Promo feed
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							class="h-9 justify-start text-xs"
+							onclick={() => applyStarter('promo-story')}
+						>
+							Promo story
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							class="h-9 justify-start text-xs"
+							onclick={() => applyStarter('canvas-v1')}
+						>
+							Kosongkan layer
+						</Button>
+					</div>
+				</div>
+			{:else}
+				<div class="flex flex-col gap-3">
+					<label
+						class="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-md border bg-background px-3 text-xs font-medium hover:bg-accent"
+					>
+						<Upload class="size-4" />
+						<span>{uploading ? 'Mengunggah…' : 'Unggah foto (maks 2 MB)'}</span>
+						<input
+							type="file"
+							class="hidden"
+							accept="image/png,image/jpeg,image/webp"
+							disabled={uploading}
+							onchange={handleUpload}
+						/>
+					</label>
+					{#if uploads.length === 0}
+						<p class="text-xs text-muted-foreground">
+							Belum ada foto di galeri usaha. Unggah PNG, JPEG, atau WebP.
+						</p>
+					{:else}
+						<div class="grid max-h-80 grid-cols-2 gap-2 overflow-y-auto">
+							{#each uploads as item (item.id)}
+								<button
+									type="button"
+									class="flex flex-col overflow-hidden rounded-lg border bg-background text-left hover:border-primary"
+									onclick={() => addImageLayer(item.id)}
+								>
+									<img
+										src={resolve('/(app)/studio/berkas/[id]', { id: item.id })}
+										alt={item.name ?? 'Foto galeri'}
+										class="h-20 w-full object-cover"
+										loading="lazy"
+									/>
+									<span class="truncate px-1.5 py-1 text-[11px] text-muted-foreground">
+										{item.name ?? 'Foto'}
+									</span>
+								</button>
+							{/each}
+						</div>
+					{/if}
+				</div>
+			{/if}
+		</aside>
+
+		<section class="flex min-w-0 flex-col gap-3">
+			<div class="flex items-center justify-between rounded-xl border bg-card px-3 py-2 text-xs">
+				<span class="text-muted-foreground">
+					{scene.width}×{scene.height} px · {scene.layers.length}/{STUDIO_LIMITS.maxLayers} layer
+				</span>
+				<div class="flex items-center gap-1">
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						class="size-8"
+						onclick={() => {
+							zoom = Math.max(0.15, Number((zoom - 0.05).toFixed(2)));
+						}}
+					>
+						<ZoomOut class="size-4" />
+					</Button>
+					<span class="w-12 text-center font-mono">{Math.round(zoom * 100)}%</span>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						class="size-8"
+						onclick={() => {
+							zoom = Math.min(1.5, Number((zoom + 0.05).toFixed(2)));
+						}}
+					>
+						<ZoomIn class="size-4" />
+					</Button>
+				</div>
+			</div>
+
+			<div
+				bind:this={canvasBox}
+				class="flex min-h-[28rem] items-center justify-center overflow-auto rounded-xl border bg-muted p-4"
+			>
+				{#if poster.renderFileId && !dirty && poster.status === 'disetujui'}
+					<img
+						src={resolve('/(app)/studio/berkas/[id]', { id: poster.renderFileId })}
+						alt={`Poster ${poster.title}`}
+						class="max-h-[36rem] rounded-lg border object-contain"
+					/>
+				{:else}
+					<StudioCanvas
+						{scene}
+						{selectedId}
+						editable={true}
+						{zoom}
+						onSelect={(id: string | null) => {
+							selectedId = id;
+						}}
+						onUpdateLayer={updateLayer}
+						onReadyExport={(fn: (() => string | null) | null) => {
+							exportCanvasPng = fn;
+						}}
+					/>
+				{/if}
+			</div>
+		</section>
+
+		<StudioInspector
+			{scene}
+			{selectedLayer}
+			{selectedId}
+			{products}
+			onSelect={(id: string | null) => {
+				selectedId = id;
+			}}
+			onUpdateLayer={updateLayer}
+			onSetBackground={(color: string) => commitScene({ ...scene, background: { color } })}
+			onMoveLayer={moveLayer}
+			onDuplicateLayer={duplicateLayer}
+			onDeleteLayer={deleteLayer}
+		/>
+	</div>
+
+	<div class="flex flex-col gap-3 md:hidden">
+		<div class="flex justify-center overflow-hidden rounded-xl border bg-muted p-3">
+			{#if poster.renderFileId && !dirty}
+				<img
+					src={resolve('/(app)/studio/berkas/[id]', { id: poster.renderFileId })}
+					alt={`Poster ${poster.title}`}
+					class="max-h-[26rem] rounded-lg object-contain"
+				/>
+			{:else}
+				<StudioCanvas
+					{scene}
+					editable={false}
+					zoom={Math.min(0.32, Number((280 / scene.width).toFixed(2)))}
+				/>
+			{/if}
+		</div>
+		<p class="rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">
+			Ubah lewat agen atau buka di desktop untuk menggeser posisi, memilih font, dan mengatur layer.
+		</p>
+	</div>
+</div>

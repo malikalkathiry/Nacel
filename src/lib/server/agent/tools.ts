@@ -6,7 +6,6 @@ import {
 	contacts,
 	deals,
 	leads,
-	posterFiles,
 	posters,
 	products,
 	proposals,
@@ -36,7 +35,7 @@ import {
 	listCashReconciliations,
 	listCashTransactions
 } from '../cash/read.js';
-import { getPoster } from '../catalog/read.js';
+import { getPoster, listPosterUploads } from '../catalog/read.js';
 import { listConnectionsOverview } from '../connections/read.js';
 import { getSocialPost, listSocialChannels, listSocialPosts } from '../medsos/read.js';
 import {
@@ -275,18 +274,7 @@ async function studioGetDesign(db: Database, input: z.infer<typeof schemas.studi
 }
 
 async function studioListAssets(db: Database) {
-	const uploads = await db
-		.select({
-			id: posterFiles.id,
-			name: posterFiles.name,
-			mime: posterFiles.mime,
-			sizeBytes: posterFiles.sizeBytes,
-			createdAt: posterFiles.createdAt
-		})
-		.from(posterFiles)
-		.where(eq(posterFiles.kind, 'upload'))
-		.orderBy(desc(posterFiles.createdAt))
-		.limit(20);
+	const uploads = await listPosterUploads(db, 20);
 	return {
 		fonts: STUDIO_FONT_NAMES,
 		palettes: STUDIO_PALETTES,

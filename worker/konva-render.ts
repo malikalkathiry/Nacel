@@ -3,7 +3,13 @@ import { resolve } from 'node:path';
 import { GlobalFonts, loadImage, type Image as NapiImage } from '@napi-rs/canvas';
 import Konva from 'konva';
 import 'konva/napi-backend';
-import { STUDIO_FONT_FILES, resolveStudioFontStyle } from '../src/lib/studio/fonts.ts';
+import { STUDIO_FONT_FILES } from '../src/lib/studio/fonts.ts';
+import {
+	clipRoundedRect,
+	computeImageBox,
+	computeShapeSpec,
+	computeTextConfig
+} from '../src/lib/studio/konva-scene.ts';
 import {
 	STUDIO_FONT_NAMES,
 	STUDIO_LIMITS,
@@ -12,7 +18,6 @@ import {
 	validateSceneImageTotals,
 	validateStudioScene
 } from '../src/lib/studio/scene.ts';
-import { ARROW_RIGHT_PATH, badgeLabelForShape, badgeTextColor } from '../src/lib/studio/shapes.ts';
 
 export class KonvaRenderError extends Error {
 	readonly code: string;
@@ -135,35 +140,50 @@ function buildShapeNode(layer: Extract<StudioLayer, { type: 'shape' }>): Konva.G
 		rotation: layer.rotation,
 		opacity: layer.opacity
 	});
-	const stroke = layer.stroke ?? undefined;
-	const strokeWidth = layer.stroke ? layer.strokeWidth : 0;
+	const spec = computeShapeSpec(layer);
 
-	switch (layer.shape) {
+	switch (spec.kind) {
 		case 'rect': {
 			group.add(
 				new Konva.Rect({
 					x: 0,
 					y: 0,
-					width: layer.width,
-					height: layer.height,
-					fill: layer.fill,
-					stroke,
-					strokeWidth,
-					cornerRadius: layer.cornerRadius
+					width: spec.width,
+					height: spec.height,
+					fill: spec.fill,
+					stroke: spec.stroke,
+					strokeWidth: spec.strokeWidth,
+					cornerRadius: spec.cornerRadius
 				})
 			);
+			if (spec.badge) {
+				group.add(
+					new Konva.Text({
+						x: 0,
+						y: spec.badge.y,
+						width: spec.width,
+						height: spec.height,
+						text: spec.badge.text,
+						fontFamily: 'Plus Jakarta Sans',
+						fontSize: spec.badge.fontSize,
+						fontStyle: 'bold',
+						fill: spec.badge.fill,
+						align: 'center'
+					})
+				);
+			}
 			return group;
 		}
 		case 'ellipse': {
 			group.add(
 				new Konva.Ellipse({
-					x: layer.width / 2,
-					y: layer.height / 2,
-					radiusX: layer.width / 2,
-					radiusY: layer.height / 2,
-					fill: layer.fill,
-					stroke,
-					strokeWidth
+					x: spec.x,
+					y: spec.y,
+					radiusX: spec.radiusX,
+					radiusY: spec.radiusY,
+					fill: spec.fill,
+					stroke: spec.stroke,
+					strokeWidth: spec.strokeWidth
 				})
 			);
 			return group;
@@ -171,9 +191,9 @@ function buildShapeNode(layer: Extract<StudioLayer, { type: 'shape' }>): Konva.G
 		case 'line': {
 			group.add(
 				new Konva.Line({
-					points: [0, layer.height / 2, layer.width, layer.height / 2],
-					stroke: layer.stroke ?? layer.fill,
-					strokeWidth: strokeWidth > 0 ? strokeWidth : Math.max(2, Math.min(layer.height, 12)),
+					points: spec.points,
+					stroke: spec.stroke,
+					strokeWidth: spec.strokeWidth,
 					lineCap: 'round'
 				})
 			);
@@ -182,87 +202,45 @@ function buildShapeNode(layer: Extract<StudioLayer, { type: 'shape' }>): Konva.G
 		case 'polygon': {
 			group.add(
 				new Konva.RegularPolygon({
-					x: layer.width / 2,
-					y: layer.height / 2,
-					sides: layer.sides ?? 6,
-					radius: Math.min(layer.width, layer.height) / 2,
-					fill: layer.fill,
-					stroke,
-					strokeWidth
+					x: spec.x,
+					y: spec.y,
+					sides: spec.sides,
+					radius: spec.radius,
+					fill: spec.fill,
+					stroke: spec.stroke,
+					strokeWidth: spec.strokeWidth
 				})
 			);
 			return group;
 		}
 		case 'star': {
-			const outer = Math.min(layer.width, layer.height) / 2;
 			group.add(
 				new Konva.Star({
-					x: layer.width / 2,
-					y: layer.height / 2,
+					x: spec.x,
+					y: spec.y,
 					numPoints: 5,
-					innerRadius: outer * 0.44,
-					outerRadius: outer,
-					fill: layer.fill,
-					stroke,
-					strokeWidth
+					innerRadius: spec.innerRadius,
+					outerRadius: spec.outerRadius,
+					fill: spec.fill,
+					stroke: spec.stroke,
+					strokeWidth: spec.strokeWidth
 				})
 			);
 			return group;
 		}
-		case 'arrow_right': {
+		case 'path': {
 			group.add(
 				new Konva.Path({
 					x: 0,
 					y: 0,
-					data: ARROW_RIGHT_PATH,
-					scaleX: layer.width / 100,
-					scaleY: layer.height / 100,
-					fill: layer.fill,
-					stroke,
-					strokeWidth
+					data: spec.data,
+					scaleX: spec.scaleX,
+					scaleY: spec.scaleY,
+					fill: spec.fill,
+					stroke: spec.stroke,
+					strokeWidth: spec.strokeWidth
 				})
 			);
-			return group;
-		}
-		case 'price_box':
-		case 'badge_promo':
-		case 'badge_diskon':
-		case 'badge_baru':
-		case 'badge_halal': {
-			const pillRadius =
-				layer.cornerRadius > 0
-					? Math.min(layer.cornerRadius, Math.min(layer.width, layer.height) / 2)
-					: Math.round(Math.min(layer.width, layer.height) * 0.25);
-			group.add(
-				new Konva.Rect({
-					x: 0,
-					y: 0,
-					width: layer.width,
-					height: layer.height,
-					fill: layer.fill,
-					stroke,
-					strokeWidth,
-					cornerRadius: pillRadius
-				})
-			);
-			const label = badgeLabelForShape(layer.shape);
-			if (label) {
-				const fontSize = Math.max(10, Math.round(layer.height * 0.44));
-				group.add(
-					new Konva.Text({
-						x: 0,
-						y: Math.max(0, Math.round((layer.height - fontSize) / 2)),
-						width: layer.width,
-						height: layer.height,
-						text: label,
-						fontFamily: 'Plus Jakarta Sans',
-						fontSize,
-						fontStyle: 'bold',
-						fill: badgeTextColor(layer.fill),
-						align: 'center'
-					})
-				);
-			}
 			return group;
 		}
 	}
@@ -272,16 +250,7 @@ function buildImageNode(
 	layer: Extract<StudioLayer, { type: 'image' }>,
 	img: NapiImage
 ): Konva.Group {
-	const r = Math.min(layer.cornerRadius, layer.width / 2, layer.height / 2);
-	const scale =
-		layer.fit === 'contain'
-			? Math.min(layer.width / img.width, layer.height / img.height)
-			: Math.max(layer.width / img.width, layer.height / img.height);
-	const drawWidth = img.width * scale;
-	const drawHeight = img.height * scale;
-	const offsetX = (layer.width - drawWidth) / 2;
-	const offsetY = (layer.height - drawHeight) / 2;
-
+	const box = computeImageBox(layer, img.width, img.height);
 	const group = new Konva.Group({
 		x: layer.x,
 		y: layer.y,
@@ -289,31 +258,15 @@ function buildImageNode(
 		height: layer.height,
 		rotation: layer.rotation,
 		opacity: layer.opacity,
-		clipFunc: (ctx) => {
-			if (r <= 0) {
-				ctx.rect(0, 0, layer.width, layer.height);
-				return;
-			}
-			ctx.beginPath();
-			ctx.moveTo(r, 0);
-			ctx.lineTo(layer.width - r, 0);
-			ctx.quadraticCurveTo(layer.width, 0, layer.width, r);
-			ctx.lineTo(layer.width, layer.height - r);
-			ctx.quadraticCurveTo(layer.width, layer.height, layer.width - r, layer.height);
-			ctx.lineTo(r, layer.height);
-			ctx.quadraticCurveTo(0, layer.height, 0, layer.height - r);
-			ctx.lineTo(0, r);
-			ctx.quadraticCurveTo(0, 0, r, 0);
-			ctx.closePath();
-		}
+		clipFunc: (ctx) => clipRoundedRect(ctx, layer.width, layer.height, box.cornerRadius)
 	});
 	group.add(
 		new Konva.Image({
 			image: img as unknown as CanvasImageSource,
-			x: offsetX,
-			y: offsetY,
-			width: drawWidth,
-			height: drawHeight
+			x: box.offsetX,
+			y: box.offsetY,
+			width: box.drawWidth,
+			height: box.drawHeight
 		})
 	);
 	return group;
@@ -367,25 +320,7 @@ export async function renderSceneToPng(
 				if (!img) throw new KonvaRenderError('foto_hilang');
 				konvaLayer.add(buildImageNode(layer, img));
 			} else if (layer.type === 'text') {
-				konvaLayer.add(
-					new Konva.Text({
-						x: layer.x,
-						y: layer.y,
-						width: layer.width,
-						height: layer.height,
-						rotation: layer.rotation,
-						opacity: layer.opacity,
-						text: layer.text,
-						fontFamily: layer.fontFamily,
-						fontSize: layer.fontSize,
-						fontStyle: resolveStudioFontStyle(layer.fontFamily, layer.fontWeight),
-						fill: layer.fill,
-						align: layer.align,
-						lineHeight: layer.lineHeight,
-						letterSpacing: layer.letterSpacing,
-						wrap: 'word'
-					})
-				);
+				konvaLayer.add(new Konva.Text(computeTextConfig(layer)));
 			}
 		}
 
