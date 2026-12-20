@@ -12,6 +12,10 @@ import {
 	agentEvents,
 	agentMessages,
 	agentRuns,
+	cashAccounts,
+	cashCategories,
+	cashImportBatches,
+	cashTransactions,
 	contacts,
 	deals,
 	leads,
@@ -876,5 +880,223 @@ describe('Tool API', () => {
 			ok: true,
 			data: [{ fileName: 'tokped-b.csv' }]
 		});
+	});
+
+	it('isolates cash read tools, clips text, blocks user-only import, and requires R2 on cash impact actions', async () => {
+		const a = await tenant('kas-agent-a');
+		const b = await tenant('kas-agent-b');
+
+		const [[accountA], [categoryInA]] = await a.run(async (db) =>
+			Promise.all([
+				db
+					.insert(cashAccounts)
+					.values({
+						workspaceId: a.workspaceId,
+						name: 'BCA Operasional A',
+						accountType: 'bank',
+						accountNumberLast4: '1122',
+						openingBalanceIdr: 500000,
+						createdByType: 'user',
+						createdById: a.userId
+					})
+					.returning(),
+				db
+					.insert(cashCategories)
+					.values({
+						workspaceId: a.workspaceId,
+						name: 'Penjualan Tunai',
+						kind: 'masuk',
+						createdByType: 'user',
+						createdById: a.userId
+					})
+					.returning()
+			])
+		);
+
+		const [batchA] = await a.run((db) =>
+			db
+				.insert(cashImportBatches)
+				.values({
+					workspaceId: a.workspaceId,
+					accountId: accountA.id,
+					fileName: 'bca-mutasi.csv',
+					fileSha256: 'a'.repeat(64),
+					totalRows: 1,
+					validRows: 1,
+					skippedRows: 0,
+					errorRows: 0,
+					createdByType: 'user',
+					createdById: a.userId
+				})
+				.returning()
+		);
+
+		const [accountB] = await b.run((db) =>
+			db
+				.insert(cashAccounts)
+				.values({
+					workspaceId: b.workspaceId,
+					name: 'Kas Toko B',
+					accountType: 'kas',
+					openingBalanceIdr: 100000,
+					createdByType: 'user',
+					createdById: b.userId
+				})
+				.returning()
+		);
+
+		const runA = await a.enqueueOk('Periksa kas rekening');
+		const runB = await b.enqueueOk('Periksa kas toko');
+		const { token: tokenA } = await a.claim(runA.runId);
+		const { token: tokenB } = await b.claim(runB.runId);
+
+		const callA = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await a.tool(tokenA, tool, input)).body as { ok: boolean; data?: T; error?: string };
+		const callB = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await b.tool(tokenB, tool, input)).body as { ok: boolean; data?: T; error?: string };
+
+		const uploadByAgent = await callA('submit_proposal', {
+			actionType: 'cash_import.create',
+			params: {
+				accountId: accountA.id,
+				fileName: 'mutasi.csv',
+				rawText: 'tanggal,ket,masuk\n2026-12-01,Tes,50000',
+				columnMap: { date: 0, description: 1, credit: 2 }
+			}
+		});
+		expect(uploadByAgent.ok).toBe(false);
+
+		const draftRes = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'cash_transaction.create_draft',
+			params: {
+				accountId: accountA.id,
+				direction: 'masuk',
+				amountIdr: 150000,
+				trxDate: '2026-12-01',
+				externalRef: 'REF-1001',
+				description: 'Transfer pelanggan masuk'
+			}
+		});
+		expect(draftRes).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		await a.run((db) =>
+			db.insert(cashTransactions).values({
+				workspaceId: a.workspaceId,
+				seq: 99,
+				number: 'KM-0099',
+				accountId: accountA.id,
+				direction: 'keluar',
+				trxKind: 'impor_mutasi',
+				amountIdr: 45000,
+				trxDate: '2026-12-02',
+				externalRef: 'E'.repeat(120),
+				description: 'D'.repeat(300),
+				status: 'draf',
+				createdByType: 'user',
+				createdById: a.userId
+			})
+		);
+
+		const recordInR2 = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'cash_transaction.record_in',
+			params: {
+				accountId: accountA.id,
+				categoryId: categoryInA.id,
+				amountIdr: 250000,
+				description: 'Setoran harian'
+			}
+		});
+		expect(recordInR2).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+
+		const importCommitR2 = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'cash_import.commit',
+			params: { batchId: batchA.id }
+		});
+		expect(importCommitR2).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+
+		const recStart = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'cash_reconciliation.start',
+			params: {
+				accountId: accountA.id,
+				periodStart: '2026-12-01',
+				periodEnd: '2026-12-31',
+				statementEndingBalanceIdr: 500000
+			}
+		});
+		expect(recStart).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const accountsA = await callA<Array<Record<string, unknown>>>('list_cash_accounts');
+		expect(accountsA.ok).toBe(true);
+		expect(accountsA.data).toHaveLength(1);
+		expect(accountsA.data![0]).toMatchObject({
+			id: accountA.id,
+			name: 'BCA Operasional A',
+			openingBalanceIdr: 500000,
+			balanceIdr: 500000,
+			uncategorizedCount: 2
+		});
+
+		const trxsA = await callA<Array<Record<string, unknown>>>('list_cash_transactions', {
+			accountId: accountA.id,
+			status: 'draf',
+			direction: 'masuk'
+		});
+		expect(trxsA.ok).toBe(true);
+		expect(trxsA.data).toHaveLength(1);
+		expect(trxsA.data![0]).toMatchObject({
+			accountId: accountA.id,
+			amountIdr: 150000,
+			status: 'draf',
+			reconciled: false
+		});
+
+		const longOutA = await callA<Array<Record<string, unknown>>>('list_cash_transactions', {
+			accountId: accountA.id,
+			direction: 'keluar'
+		});
+		expect(longOutA.ok).toBe(true);
+		expect(longOutA.data).toHaveLength(1);
+		expect((longOutA.data![0].externalRef as string).length).toBeLessThanOrEqual(301);
+		expect((longOutA.data![0].description as string).length).toBeLessThanOrEqual(301);
+
+		const categoriesA = await callA<Array<Record<string, unknown>>>('list_cash_categories', {
+			kind: 'masuk'
+		});
+		expect(categoriesA.ok).toBe(true);
+		expect(categoriesA.data).toHaveLength(1);
+		expect(categoriesA.data![0]).toMatchObject({
+			id: categoryInA.id,
+			name: 'Penjualan Tunai',
+			kind: 'masuk'
+		});
+
+		const recsA = await callA<Array<Record<string, unknown>>>('list_cash_reconciliations', {
+			accountId: accountA.id
+		});
+		expect(recsA.ok).toBe(true);
+		expect(recsA.data).toHaveLength(1);
+		expect(recsA.data![0]).toMatchObject({
+			accountId: accountA.id,
+			status: 'draf',
+			statementEndingBalanceIdr: 500000
+		});
+
+		await a.finish(runA.runId);
+		const runA2 = await a.enqueueOk('Selesaikan rekonsiliasi');
+		const { token: tokenA2 } = await a.claim(runA2.runId);
+		const callA2 = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await a.tool(tokenA2, tool, input)).body as { ok: boolean; data?: T; error?: string };
+
+		const recCompleteR2 = await callA2<{ status: string }>('submit_proposal', {
+			actionType: 'cash_reconciliation.complete',
+			params: { reconciliationId: recsA.data![0].id as string }
+		});
+		expect(recCompleteR2).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+
+		const accountsB = await callB<Array<{ id: string }>>('list_cash_accounts');
+		expect(accountsB).toMatchObject({ ok: true, data: [{ id: accountB.id }] });
+		expect(await callB('list_cash_transactions')).toMatchObject({ ok: true, data: [] });
+		expect(await callB('list_cash_categories')).toMatchObject({ ok: true, data: [] });
+		expect(await callB('list_cash_reconciliations')).toMatchObject({ ok: true, data: [] });
 	});
 });

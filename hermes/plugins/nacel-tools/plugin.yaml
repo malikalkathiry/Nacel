@@ -23,4 +23,8 @@ provides_tools:
   - get_sales_order
   - list_sales_imports
   - list_contact_identities
+  - list_cash_accounts
+  - list_cash_transactions
+  - list_cash_categories
+  - list_cash_reconciliations
   - submit_proposal

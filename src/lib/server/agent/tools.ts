@@ -15,10 +15,17 @@ import {
 	staffMembers,
 	suppliers
 } from '../db/schema.js';
+import { cashCategoryKinds, cashTransactionStatuses } from '../../cash/ledger.js';
 import { dealStages } from '../../crm/deals.js';
 import { maskTail } from '../../sales/censor.js';
 import { salesChannels, salesOrderStatuses } from '../../sales/orders.js';
 import { clock, monthPattern } from '../../shift/times.js';
+import {
+	listCashAccounts,
+	listCashCategories,
+	listCashReconciliations,
+	listCashTransactions
+} from '../cash/read.js';
 import {
 	getSalesOrder,
 	listContactIdentities as listSalesContactIdentities,
@@ -81,6 +88,27 @@ const schemas = {
 			contactId: z.uuid().optional(),
 			channel: z.enum(salesChannels).optional(),
 			search,
+			limit
+		})
+		.strict(),
+	list_cash_accounts: z.object({}).strict(),
+	list_cash_transactions: z
+		.object({
+			accountId: z.uuid().optional(),
+			status: z.enum(cashTransactionStatuses).optional(),
+			direction: z.enum(['masuk', 'keluar']).optional(),
+			search,
+			limit
+		})
+		.strict(),
+	list_cash_categories: z
+		.object({
+			kind: z.enum(cashCategoryKinds).optional()
+		})
+		.strict(),
+	list_cash_reconciliations: z
+		.object({
+			accountId: z.uuid().optional(),
 			limit
 		})
 		.strict(),
@@ -438,6 +466,81 @@ async function listContactIdentitiesTool(
 	}));
 }
 
+async function listCashAccountsTool(db: Database) {
+	const rows = await listCashAccounts(db);
+	return rows.map((row) => ({
+		id: row.id,
+		name: clip(row.name),
+		accountType: row.accountType,
+		accountNumberLast4: row.accountNumberLast4,
+		openingBalanceIdr: row.openingBalanceIdr,
+		balanceIdr: row.balanceIdr,
+		uncategorizedCount: row.uncategorizedCount,
+		version: row.version
+	}));
+}
+
+async function listCashTransactionsTool(
+	db: Database,
+	input: z.infer<typeof schemas.list_cash_transactions>
+) {
+	const rows = await listCashTransactions(db, {
+		accountId: input.accountId,
+		status: input.status,
+		direction: input.direction,
+		query: input.search,
+		limit: input.limit
+	});
+	return rows.map((row) => ({
+		id: row.id,
+		number: row.number,
+		accountId: row.accountId,
+		accountName: clip(row.accountName),
+		trxDate: row.trxDate,
+		direction: row.direction,
+		trxKind: row.trxKind,
+		categoryName: clip(row.categoryName),
+		externalRef: clip(row.externalRef),
+		description: clip(row.description),
+		amountIdr: row.amountIdr,
+		status: row.status,
+		reconciled: row.reconciliationId !== null,
+		version: row.version
+	}));
+}
+
+async function listCashCategoriesTool(
+	db: Database,
+	input: z.infer<typeof schemas.list_cash_categories>
+) {
+	const rows = await listCashCategories(db, { kind: input.kind });
+	return rows.map((row) => ({
+		id: row.id,
+		name: clip(row.name),
+		kind: row.kind,
+		version: row.version
+	}));
+}
+
+async function listCashReconciliationsTool(
+	db: Database,
+	input: z.infer<typeof schemas.list_cash_reconciliations>
+) {
+	const rows = await listCashReconciliations(db, input.accountId, input.limit);
+	return rows.map((row) => ({
+		id: row.id,
+		accountId: row.accountId,
+		accountName: clip(row.accountName),
+		periodStart: row.periodStart,
+		periodEnd: row.periodEnd,
+		statementEndingBalanceIdr: row.statementEndingBalanceIdr,
+		bookEndingBalanceIdr: row.bookEndingBalanceIdr,
+		status: row.status,
+		completedAt: row.completedAt,
+		version: row.version
+	}));
+}
+
 async function submit(
 	db: Database,
 	context: ToolContext,
@@ -543,6 +646,14 @@ export async function runTool(
 			return { ok: true, data: await listSalesImportsTool(db, input) };
 		case 'list_contact_identities':
 			return { ok: true, data: await listContactIdentitiesTool(db, input) };
+		case 'list_cash_accounts':
+			return { ok: true, data: await listCashAccountsTool(db) };
+		case 'list_cash_transactions':
+			return { ok: true, data: await listCashTransactionsTool(db, input) };
+		case 'list_cash_categories':
+			return { ok: true, data: await listCashCategoriesTool(db, input) };
+		case 'list_cash_reconciliations':
+			return { ok: true, data: await listCashReconciliationsTool(db, input) };
 		case 'submit_proposal':
 			return submit(db, context, input);
 	}

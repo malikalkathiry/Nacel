@@ -118,6 +118,22 @@ _TOOLS = [
          "channel": {"type": "string", "enum": ["shopee", "tokopedia", "tiktok_shop", "whatsapp", "toko", "lainnya"]},
          "search": {"type": "string"},
          "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("list_cash_accounts", "Daftar rekening kas aktif beserta saldo awal, saldo terbit, dan jumlah transaksi belum dikategorikan. Hanya baca.",
+     {"type": "object", "properties": {}, "additionalProperties": False}),
+    ("list_cash_transactions", "Daftar transaksi kas terbaru beserta status, jenis, kategori, nominal, dan status rekonsiliasi. Hanya baca.",
+     {"type": "object", "properties": {
+         "accountId": {"type": "string"},
+         "status": {"type": "string", "enum": ["draf", "terbit", "dicocokkan", "dibatalkan"]},
+         "direction": {"type": "string", "enum": ["masuk", "keluar"]},
+         "search": {"type": "string"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("list_cash_categories", "Daftar kategori uang masuk dan uang keluar yang aktif. Hanya baca.",
+     {"type": "object", "properties": {
+         "kind": {"type": "string", "enum": ["masuk", "keluar"]}}, "additionalProperties": False}),
+    ("list_cash_reconciliations", "Daftar sesi rekonsiliasi buku kas dengan e-statement beserta statusnya. Hanya baca.",
+     {"type": "object", "properties": {
+         "accountId": {"type": "string"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("submit_proposal",
      "Satu-satunya cara mengubah data. Parameter per aksi: "
      "contact.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?, organizationId?}; "
@@ -159,8 +175,24 @@ _TOOLS = [
      "sales_import.cancel {batchId}; "
      "sales_import.commit {batchId, mode?: menunggu|terkirim_potong_stok}; "
      "contact_identity.link {contactId, channel (shopee|tokopedia|tiktok_shop|whatsapp|toko|lainnya), handle}; "
-     "contact_identity.unlink {identityId}. "
-     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, mengirim/meretur/membatalkan/menyelesaikan/mengimpor pesanan penjualan, menutup deal (menang atau kalah), dan merilis roster menunggu persetujuan operator. Jangan pernah menyatakan "
+     "contact_identity.unlink {identityId}; "
+     "cash_account.create {name, accountType: kas|bank|marketplace, accountNumberLast4?, openingBalanceIdr? (angka rupiah)}; "
+     "cash_account.archive {accountId}; "
+     "cash_category.create {name, kind: masuk|keluar}; "
+     "cash_category.archive {categoryId}; "
+     "cash_transaction.create_draft {accountId, direction: masuk|keluar, amountIdr, trxDate? (YYYY-MM-DD), externalRef?, description}; "
+     "cash_transaction.record_in {accountId, trxKind?: pendapatan_lain|setoran_pemilik|pembayaran_pelanggan, categoryId?, amountIdr, trxDate?, externalRef?, description, salesOrderId?}; "
+     "cash_transaction.record_out {accountId, trxKind?: beban_lain|penarikan_pemilik|pembayaran_pemasok, categoryId?, amountIdr, trxDate?, externalRef?, description, purchaseOrderId?}; "
+     "cash_transaction.categorize {transactionId, categoryId, trxKind?, salesOrderId?, purchaseOrderId?}; "
+     "cash_transaction.match {draftTransactionId, targetTransactionId}; "
+     "cash_transaction.void {transactionId}; "
+     "cash_import.cancel {batchId}; "
+     "cash_import.commit {batchId}; "
+     "cash_reconciliation.start {accountId, periodStart (YYYY-MM-DD), periodEnd (YYYY-MM-DD), statementEndingBalanceIdr}; "
+     "cash_reconciliation.toggle {reconciliationId, transactionId, checked (boolean)}; "
+     "cash_reconciliation.cancel {reconciliationId}; "
+     "cash_reconciliation.complete {reconciliationId}. "
+     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, mengirim/meretur/membatalkan/menyelesaikan/mengimpor pesanan penjualan, mencatat/mengkategorikan/mencocokkan/membatalkan/mengimpor transaksi kas dan menyelesaikan rekonsiliasi, menutup deal (menang atau kalah), dan merilis roster menunggu persetujuan operator. Jangan pernah menyatakan "
      "perubahan sudah terjadi sebelum status usulan berhasil.",
      {"type": "object",
       "properties": {"actionType": {"type": "string"}, "params": {"type": "object"}},

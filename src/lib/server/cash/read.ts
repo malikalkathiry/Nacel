@@ -94,6 +94,8 @@ export async function listCashCategories(
 export type CashTransactionFilters = {
 	accountId?: string;
 	tab?: 'semua' | 'belum';
+	status?: CashTransactionStatus;
+	direction?: 'masuk' | 'keluar';
 	query?: string;
 	limit?: number;
 };
@@ -112,6 +114,7 @@ export type CashTransactionItem = {
 	externalRef: string | null;
 	description: string;
 	status: CashTransactionStatus;
+	reconciliationId: string | null;
 	matchedTransactionId: string | null;
 	salesOrderId: string | null;
 	purchaseOrderId: string | null;
@@ -130,6 +133,8 @@ export async function listCashTransactions(
 	const conditions = [];
 	if (filters.accountId) conditions.push(eq(cashTransactions.accountId, filters.accountId));
 	if (filters.tab === 'belum') conditions.push(eq(cashTransactions.status, 'draf'));
+	if (filters.status) conditions.push(eq(cashTransactions.status, filters.status));
+	if (filters.direction) conditions.push(eq(cashTransactions.direction, filters.direction));
 	const term = filters.query?.trim();
 	if (term) {
 		const pattern = `%${escapeLike(term)}%`;
@@ -159,6 +164,7 @@ export async function listCashTransactions(
 			externalRef: cashTransactions.externalRef,
 			description: cashTransactions.description,
 			status: cashTransactions.status,
+			reconciliationId: cashTransactions.reconciliationId,
 			matchedTransactionId: cashTransactions.matchedTransactionId,
 			salesOrderId: cashTransactions.salesOrderId,
 			purchaseOrderId: cashTransactions.purchaseOrderId,
@@ -217,6 +223,7 @@ export async function listCashTransactions(
 		externalRef: row.externalRef,
 		description: row.description,
 		status: row.status as CashTransactionStatus,
+		reconciliationId: row.reconciliationId,
 		matchedTransactionId: row.matchedTransactionId,
 		salesOrderId: row.salesOrderId,
 		purchaseOrderId: row.purchaseOrderId,
