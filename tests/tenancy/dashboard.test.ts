@@ -10,8 +10,12 @@ const today = new Date().toISOString().slice(0, 10);
 describe('dashboard summary', () => {
 	it('is empty for a new workspace', async () => {
 		const tenant = await database.createTenant('dash-empty');
-		const summary = await withWorkspace(database.app, tenant, (db) => dashboardSummary(db, today));
-		expect(summary).toEqual({
+		const summary = await withWorkspace(database.app, tenant, (db) =>
+			dashboardSummary(db, today, 30)
+		);
+		expect(summary.salesByDay).toHaveLength(30);
+		expect(summary.salesByDay.every((day) => day.totalIdr === 0)).toBe(true);
+		expect(summary).toMatchObject({
 			salesOrderCount: 0,
 			salesTotalIdr: 0,
 			salesOpenCount: 0,
@@ -56,14 +60,19 @@ describe('dashboard summary', () => {
 			});
 		});
 
-		const own = await withWorkspace(database.app, first, (db) => dashboardSummary(db, today));
+		const own = await withWorkspace(database.app, first, (db) => dashboardSummary(db, today, 30));
 		expect(own).toMatchObject({
 			salesOrderCount: 1,
 			salesTotalIdr: 150000,
 			salesOpenCount: 1,
 			draftPostCount: 1
 		});
-		const other = await withWorkspace(database.app, second, (db) => dashboardSummary(db, today));
+		expect(own.salesByDay.at(-1)).toEqual({ date: today, totalIdr: 150000 });
+		const week = await withWorkspace(database.app, first, (db) => dashboardSummary(db, today, 7));
+		expect(week.salesByDay).toHaveLength(7);
+		const other = await withWorkspace(database.app, second, (db) =>
+			dashboardSummary(db, today, 30)
+		);
 		expect(other.salesOrderCount).toBe(0);
 		expect(other.draftPostCount).toBe(0);
 	});
