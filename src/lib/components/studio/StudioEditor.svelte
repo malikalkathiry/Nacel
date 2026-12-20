@@ -20,14 +20,20 @@
 	import { posterErrorLabels, posterStatusClasses, posterStatusLabels } from '#lib/format.js';
 	import {
 		createStarterScene,
+		STUDIO_FONT_NAMES,
 		STUDIO_LIMITS,
+		STUDIO_PALETTES,
 		STUDIO_SHAPE_TYPES,
+		type StudioFontName,
 		type StudioLayer,
 		type StudioScene,
 		type StudioShapeType
 	} from '#lib/studio/scene.js';
+	import { STUDIO_FONT_CATEGORIES } from '#lib/studio/agent-prompt.js';
+	import StudioAgentCommand from './StudioAgentCommand.svelte';
 	import StudioCanvas from './StudioCanvas.svelte';
 	import StudioInspector from './StudioInspector.svelte';
+	import StudioShapeGlyph from './StudioShapeGlyph.svelte';
 
 	type PosterRecord = {
 		id: string;
@@ -247,7 +253,7 @@
 		}
 	}
 
-	function addTextLayer() {
+	function addTextLayer(fontFamily: StudioFontName = 'Plus Jakarta Sans') {
 		if (scene.layers.length >= STUDIO_LIMITS.maxLayers) {
 			errorMsg = `Maksimal ${STUDIO_LIMITS.maxLayers} layer per desain.`;
 			return;
@@ -264,7 +270,7 @@
 			locked: false,
 			visible: true,
 			text: 'Teks baru',
-			fontFamily: 'Plus Jakarta Sans',
+			fontFamily,
 			fontSize: 64,
 			fontWeight: 700,
 			fill: '#1B1B1B',
@@ -274,6 +280,22 @@
 		};
 		selectedId = layer.id;
 		commitScene({ ...scene, layers: [...scene.layers, layer] });
+	}
+
+	function applyOrAddFont(font: StudioFontName) {
+		if (selectedLayer?.type === 'text') {
+			updateLayer(selectedLayer.id, { fontFamily: font });
+			return;
+		}
+		addTextLayer(font);
+	}
+
+	function applyColorSwatch(color: string) {
+		if (selectedLayer && (selectedLayer.type === 'text' || selectedLayer.type === 'shape')) {
+			updateLayer(selectedLayer.id, { fill: color });
+			return;
+		}
+		commitScene({ ...scene, background: { color } });
 	}
 
 	function addShapeLayer(shape: StudioShapeType) {
@@ -595,7 +617,7 @@
 						type="button"
 						variant="outline"
 						class="h-11 justify-start gap-2"
-						onclick={addTextLayer}
+						onclick={() => addTextLayer()}
 					>
 						<Type class="size-4" /> Teks
 					</Button>
@@ -612,7 +634,7 @@
 				</div>
 				<div class="flex flex-col gap-1.5 border-t pt-3">
 					<span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-						<Shapes class="size-3.5" /> Bentuk & badge
+						<Shapes class="size-3.5" /> Bentuk, ikon & badge
 					</span>
 					<div class="grid grid-cols-2 gap-1.5">
 						{#each shapeButtons.filter( (b) => STUDIO_SHAPE_TYPES.includes(b.shape) ) as item (item.shape)}
@@ -620,11 +642,58 @@
 								type="button"
 								variant="outline"
 								size="sm"
-								class="h-9 justify-start text-xs"
+								class="h-9 justify-start gap-1.5 px-2 text-xs"
 								onclick={() => addShapeLayer(item.shape)}
 							>
-								{item.label}
+								<StudioShapeGlyph shape={item.shape} />
+								<span class="truncate">{item.label}</span>
 							</Button>
+						{/each}
+					</div>
+				</div>
+				<div class="flex flex-col gap-1.5 border-t pt-3">
+					<span class="text-xs font-medium text-muted-foreground">
+						Pustaka huruf ({STUDIO_FONT_NAMES.length} OFL)
+					</span>
+					<div class="flex max-h-52 flex-col gap-1 overflow-y-auto pr-0.5">
+						{#each STUDIO_FONT_NAMES as font (font)}
+							<button
+								type="button"
+								class={[
+									'flex items-center justify-between rounded-md border px-2.5 py-1.5 text-left hover:border-primary',
+									selectedLayer?.type === 'text' && selectedLayer.fontFamily === font
+										? 'border-primary bg-accent'
+										: 'bg-background'
+								]}
+								onclick={() => applyOrAddFont(font)}
+							>
+								<span class="truncate text-sm" style:font-family={`"${font}"`}>{font}</span>
+								<span class="shrink-0 text-[10px] text-muted-foreground">
+									{STUDIO_FONT_CATEGORIES[font]}
+								</span>
+							</button>
+						{/each}
+					</div>
+				</div>
+				<div class="flex flex-col gap-2 border-t pt-3">
+					<span class="text-xs font-medium text-muted-foreground">Palet warna</span>
+					<div class="flex flex-col gap-2">
+						{#each STUDIO_PALETTES as palette (palette.key)}
+							<div class="flex items-center justify-between gap-2">
+								<span class="w-12 shrink-0 text-[11px] text-muted-foreground">{palette.label}</span>
+								<div class="flex flex-1 justify-end gap-1">
+									{#each palette.colors as color (color)}
+										<button
+											type="button"
+											class="size-6 rounded-md border hover:scale-105"
+											style:background-color={color}
+											title={`${palette.label} ${color}`}
+											aria-label={`Pakai warna ${color} dari palet ${palette.label}`}
+											onclick={() => applyColorSwatch(color)}
+										></button>
+									{/each}
+								</div>
+							</div>
 						{/each}
 					</div>
 				</div>
@@ -817,6 +886,16 @@
 					/>
 				{/if}
 			</div>
+
+			<StudioAgentCommand
+				posterId={poster.id}
+				{title}
+				version={poster.version}
+				width={scene.width}
+				height={scene.height}
+				layerCount={scene.layers.length}
+				{selectedLayer}
+			/>
 		</section>
 
 		<StudioInspector
@@ -854,5 +933,14 @@
 		<p class="rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">
 			Ubah lewat agen atau buka di desktop untuk menggeser posisi, memilih font, dan mengatur layer.
 		</p>
+		<StudioAgentCommand
+			posterId={poster.id}
+			{title}
+			version={poster.version}
+			width={scene.width}
+			height={scene.height}
+			layerCount={scene.layers.length}
+			{selectedLayer}
+		/>
 	</div>
 </div>

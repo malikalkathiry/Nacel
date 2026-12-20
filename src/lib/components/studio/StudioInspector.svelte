@@ -279,6 +279,20 @@
 				</Field>
 			</div>
 
+			<div class="flex flex-wrap gap-1.5">
+				{#each STUDIO_PALETTES as palette (palette.key)}
+					{#each palette.colors as color (color)}
+						<button
+							type="button"
+							class="size-5 rounded border"
+							style:background-color={color}
+							title={`${palette.label} ${color}`}
+							onclick={() => onUpdateLayer(selectedLayer.id, { fill: color })}
+						></button>
+					{/each}
+				{/each}
+			</div>
+
 			<Field
 				label="Tautkan harga produk (opsional)"
 				id="prop-product"
@@ -348,6 +362,20 @@
 							})}
 					/>
 				</Field>
+			</div>
+
+			<div class="flex flex-wrap gap-1.5">
+				{#each STUDIO_PALETTES as palette (palette.key)}
+					{#each palette.colors as color (color)}
+						<button
+							type="button"
+							class="size-5 rounded border"
+							style:background-color={color}
+							title={`${palette.label} ${color}`}
+							onclick={() => onUpdateLayer(selectedLayer.id, { fill: color })}
+						></button>
+					{/each}
+				{/each}
 			</div>
 
 			<div class="grid grid-cols-2 gap-2">

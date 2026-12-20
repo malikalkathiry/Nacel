@@ -2,7 +2,17 @@ import { isRedirect } from '@sveltejs/kit';
 import { describe, expect, it } from 'vitest';
 import { getPoster, listPosters } from '../../src/lib/server/catalog/read.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
-import { createStarterScene, type StudioScene } from '../../src/lib/studio/scene.ts';
+import {
+	buildStudioAgentPrompt,
+	STUDIO_AGENT_PROMPT_MAX,
+	STUDIO_FONT_CATEGORIES
+} from '../../src/lib/studio/agent-prompt.ts';
+import {
+	createStarterScene,
+	STUDIO_FONT_NAMES,
+	STUDIO_PALETTES,
+	type StudioScene
+} from '../../src/lib/studio/scene.ts';
 import {
 	actions as editorActions,
 	load as editorLoad
@@ -227,5 +237,63 @@ describe('studio editor rute dan aksi browser', () => {
 		const revision = await t.run((db) => getPoster(db, revRes.revisionId!));
 		expect(revision?.status).toBe('draf');
 		expect(revision?.revisionOf).toBe(posterId);
+	});
+
+	it('membentuk prompt konteks agen Studio dalam batas karakter serta melengkapi katalog huruf dan palet', () => {
+		expect(STUDIO_FONT_NAMES).toHaveLength(10);
+		for (const font of STUDIO_FONT_NAMES) {
+			expect(STUDIO_FONT_CATEGORIES[font]).toBeTruthy();
+		}
+		expect(STUDIO_PALETTES.length).toBeGreaterThanOrEqual(5);
+		for (const pal of STUDIO_PALETTES) {
+			expect(pal.colors).toHaveLength(5);
+			for (const hex of pal.colors) {
+				expect(hex).toMatch(/^#[0-9A-Fa-f]{6}$/);
+			}
+		}
+
+		expect(
+			buildStudioAgentPrompt({
+				posterId: 'poster-1',
+				title: 'Promo Kopi',
+				version: 2,
+				width: 1080,
+				height: 1350,
+				layerCount: 3,
+				selectedLayer: null,
+				instruction: '   '
+			})
+		).toBe('');
+
+		const sampleScene = createStarterScene('promo-feed', { title: 'Kopi Susu' });
+		const textLayer = sampleScene.layers.find((l) => l.type === 'text') ?? null;
+		const prompt = buildStudioAgentPrompt({
+			posterId: 'poster-1',
+			title: 'Kopi Susu Spesial',
+			version: 4,
+			width: 1080,
+			height: 1350,
+			layerCount: sampleScene.layers.length,
+			selectedLayer: textLayer,
+			instruction: 'Perbesar judul dan beri warna hangat'
+		});
+		expect(prompt).toContain('posterId=poster-1 v4');
+		expect(prompt).toContain('Kopi Susu Spesial');
+		expect(prompt).toContain('1080x1350');
+		if (textLayer) expect(prompt).toContain(textLayer.id);
+		expect(prompt).toContain('Perbesar judul dan beri warna hangat');
+
+		const capped = buildStudioAgentPrompt({
+			posterId: 'poster-9',
+			title: 'A'.repeat(200),
+			version: 1,
+			width: 1080,
+			height: 1350,
+			layerCount: 1,
+			selectedLayer: textLayer,
+			instruction: 'X'.repeat(2500)
+		});
+		expect(capped.length).toBe(STUDIO_AGENT_PROMPT_MAX);
+		expect(capped).toContain('posterId=poster-9 v1');
 	});
 });
