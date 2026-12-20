@@ -165,7 +165,7 @@ export async function listStockBuckets(db: Database) {
 			locationId: stockBatches.locationId,
 			batch: stockBatches.batch,
 			expiresOn: stockBatches.expiresOn,
-			expired: sql<boolean>`${stockBatches.expiresOn} < current_date`,
+			expired: sql<boolean>`${stockBatches.expiresOn} < workspace_today()`,
 			quantityOnHand: sql<string>`${stockBatches.quantityOnHand}::text`
 		})
 		.from(stockBatches)

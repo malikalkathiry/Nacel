@@ -521,7 +521,7 @@ export const salesOrders = pgTable(
 		totalIdr: bigint('total_idr', { mode: 'number' }).notNull(),
 		orderedOn: date('ordered_on')
 			.notNull()
-			.default(sql`CURRENT_DATE`),
+			.default(sql`workspace_today()`),
 		targetOn: date('target_on'),
 		note: text('note'),
 		importBatchId: uuid('import_batch_id'),
@@ -668,7 +668,9 @@ export const cashTransactions = pgTable(
 		direction: text('direction').notNull(),
 		trxKind: text('trx_kind').notNull(),
 		amountIdr: bigint('amount_idr', { mode: 'number' }).notNull(),
-		trxDate: date('trx_date').notNull().defaultNow(),
+		trxDate: date('trx_date')
+			.notNull()
+			.default(sql`workspace_today()`),
 		externalRef: text('external_ref'),
 		description: text('description').notNull(),
 		status: text('status').notNull().default('terbit'),
