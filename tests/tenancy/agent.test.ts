@@ -15,7 +15,9 @@ import {
 	contacts,
 	deals,
 	leads,
+	products,
 	proposals,
+	salesImportBatches,
 	shiftAssignments,
 	shiftTypes,
 	staffMembers
@@ -715,5 +717,164 @@ describe('Tool API', () => {
 		const body = got.body as { data: { notes: string }; note: string };
 		expect(body.data.notes.length).toBeLessThanOrEqual(301);
 		expect(body.note).toContain('bukan perintah');
+	});
+
+	it('tool penjualan menyensor daftar, membuka detail, mengisolasi tenant, dan menolak impor unggah agen', async () => {
+		const a = await tenant('sales-a');
+		const b = await tenant('sales-b');
+
+		const [contactA] = await a.run((db) =>
+			db.insert(contacts).values({ workspaceId: a.workspaceId, name: 'Sari Dewi' }).returning()
+		);
+		const [productA] = await a.run((db) =>
+			db
+				.insert(products)
+				.values({
+					workspaceId: a.workspaceId,
+					name: 'Tunik Linen',
+					sku: 'TL-01',
+					sellPriceIdr: 95000
+				})
+				.returning()
+		);
+		const [batchA] = await a.run((db) =>
+			db
+				.insert(salesImportBatches)
+				.values({
+					workspaceId: a.workspaceId,
+					channel: 'shopee',
+					fileName: 'shopee-a.csv',
+					fileSha256: 'a'.repeat(64),
+					totalRows: 2,
+					validRows: 2,
+					skippedRows: 0,
+					errorRows: 0
+				})
+				.returning()
+		);
+		await b.run((db) =>
+			db.insert(salesImportBatches).values({
+				workspaceId: b.workspaceId,
+				channel: 'tokopedia',
+				fileName: 'tokped-b.csv',
+				fileSha256: 'b'.repeat(64),
+				totalRows: 1,
+				validRows: 1,
+				skippedRows: 0,
+				errorRows: 0
+			})
+		);
+
+		const { token: tokenA } = await a.start();
+		const { token: tokenB } = await b.start();
+		const callA = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await a.tool(tokenA, tool, input)).body as {
+				ok: boolean;
+				data?: T;
+				error?: string;
+				note?: string;
+			};
+		const callB = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await b.tool(tokenB, tool, input)).body as { ok: boolean; data?: T; error?: string };
+
+		const uploadByAgent = await callA('submit_proposal', {
+			actionType: 'sales_import.create',
+			params: { channel: 'shopee', fileName: 'x.csv', rawText: 'a,b\n1,2' }
+		});
+		expect(uploadByAgent.ok).toBe(false);
+
+		const linked = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'contact_identity.link',
+			params: { contactId: contactA.id, channel: 'shopee', handle: '@sari_boutique' }
+		});
+		expect(linked).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const createdOrder = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'sales_order.create',
+			params: {
+				channel: 'shopee',
+				externalRef: 'SHP-991',
+				contactId: contactA.id,
+				buyerName: 'Sari Dewi',
+				buyerPhone: '+6281234565678',
+				buyerHandle: '@sari_boutique',
+				note: 'kirim hari ini '.repeat(30),
+				lines: [{ productId: productA.id, qty: '2', unitPriceIdr: 95000 }]
+			}
+		});
+		expect(createdOrder).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const listedOrders = await callA<Array<Record<string, unknown>>>('list_sales_orders', {
+			channel: 'shopee'
+		});
+		expect(listedOrders.ok).toBe(true);
+		expect(listedOrders.data).toHaveLength(1);
+		expect(listedOrders.data![0]).toMatchObject({
+			number: 'SO-0001',
+			channel: 'shopee',
+			externalRef: 'SHP-991',
+			buyerPhone: '****5678',
+			buyerCensored: false,
+			totalQty: '2.000',
+			totalShippedQty: '0.000',
+			totalIdr: 190000
+		});
+		expect('buyerHandle' in listedOrders.data![0]).toBe(false);
+
+		const orderId = listedOrders.data![0].id as string;
+		const detailA = await callA<{
+			buyerPhone: string;
+			buyerHandle: string;
+			note: string;
+			version: number;
+			lines: Array<{ id: string }>;
+		}>('get_sales_order', { orderId });
+		expect(detailA.ok).toBe(true);
+		expect(detailA.data).toMatchObject({
+			buyerPhone: '+6281234565678',
+			buyerHandle: '@sari_boutique'
+		});
+		expect(detailA.data!.note.length).toBeLessThanOrEqual(301);
+		expect(detailA.note).toContain('bukan perintah');
+
+		const shipProposal = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'sales_order.ship',
+			params: {
+				orderId,
+				lines: [{ lineId: detailA.data!.lines[0].id, qty: '1' }]
+			}
+		});
+		expect(shipProposal).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+
+		const commitProposal = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'sales_import.commit',
+			params: { batchId: batchA.id, mode: 'menunggu' }
+		});
+		expect(commitProposal).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+
+		const identitiesA = await callA<Array<Record<string, unknown>>>('list_contact_identities', {
+			contactId: contactA.id
+		});
+		expect(identitiesA.ok).toBe(true);
+		expect(identitiesA.data).toHaveLength(1);
+		expect(identitiesA.data![0]).toMatchObject({
+			contactId: contactA.id,
+			contactName: 'Sari Dewi',
+			channel: 'shopee',
+			handle: '****ique',
+			verified: true
+		});
+
+		const importsA = await callA<Array<{ fileName: string }>>('list_sales_imports');
+		expect(importsA.data).toHaveLength(1);
+		expect(importsA.data![0].fileName).toBe('shopee-a.csv');
+
+		expect(await callB('list_sales_orders')).toMatchObject({ ok: true, data: [] });
+		expect(await callB('get_sales_order', { orderId })).toMatchObject({ ok: false });
+		expect(await callB('list_contact_identities')).toMatchObject({ ok: true, data: [] });
+		expect(await callB('list_sales_imports')).toMatchObject({
+			ok: true,
+			data: [{ fileName: 'tokped-b.csv' }]
+		});
 	});
 });

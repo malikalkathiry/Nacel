@@ -2,6 +2,10 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Database } from '../db/context.js';
 import {
+	cashAccounts,
+	cashCategories,
+	cashTransactions,
+	contactIdentities,
 	contacts,
 	deals,
 	organizations,
@@ -9,6 +13,8 @@ import {
 	products,
 	proposals,
 	purchaseOrders,
+	salesImportBatches,
+	salesOrders,
 	shiftAssignments,
 	shiftTypes,
 	staffMembers,
@@ -56,7 +62,13 @@ const versionTables = {
 	deals,
 	staff_members: staffMembers,
 	shift_types: shiftTypes,
-	shift_assignments: shiftAssignments
+	shift_assignments: shiftAssignments,
+	sales_orders: salesOrders,
+	sales_import_batches: salesImportBatches,
+	contact_identities: contactIdentities,
+	cash_accounts: cashAccounts,
+	cash_categories: cashCategories,
+	cash_transactions: cashTransactions
 };
 
 function reject(code: RejectionCode, message: string, fields?: string[]): GatewayOutcome {
@@ -180,6 +192,10 @@ export async function submitProposal(
 		await logAttempt(db, context, input.actionType, 'unknown_action');
 		return reject('unknown_action', 'Aksi tidak dikenal.');
 	}
+	if (definition.userOnly && actor.type !== 'user') {
+		await logAttempt(db, context, input.actionType, 'forbidden');
+		return reject('forbidden', 'Aksi ini hanya bisa dijalankan langsung oleh pengguna.');
+	}
 	if (input.mode === 'direct' && actor.type !== 'user') {
 		return reject('forbidden', 'Hanya pengguna yang bisa menjalankan aksi langsung.');
 	}
@@ -187,11 +203,10 @@ export async function submitProposal(
 	const parsed = definition.parse(input.params);
 	if (!parsed.success) return reject('invalid_params', 'Isi aksi tidak valid.', parsed.fields);
 
-	const baseVersions = await readVersions(
-		db,
-		workspaceId,
-		definition.baseTargets?.(parsed.data) ?? []
-	);
+	const targets = definition.resolveBaseTargets
+		? await definition.resolveBaseTargets(parsed.data, db)
+		: (definition.baseTargets?.(parsed.data) ?? []);
+	const baseVersions = await readVersions(db, workspaceId, targets);
 	if (!baseVersions) return reject('not_found', 'Data yang dituju tidak ditemukan.');
 
 	const request = requestHash({ workspaceId, actionType: definition.type, params: parsed.data });
@@ -410,11 +425,10 @@ export async function executeProposal(
 		return reject('hash_mismatch', 'Isi usulan tidak cocok dengan yang disetujui.');
 	}
 
-	const currentVersions = await readVersions(
-		db,
-		workspaceId,
-		definition.baseTargets?.(parsed.data) ?? []
-	);
+	const currentTargets = definition.resolveBaseTargets
+		? await definition.resolveBaseTargets(parsed.data, db)
+		: (definition.baseTargets?.(parsed.data) ?? []);
+	const currentVersions = await readVersions(db, workspaceId, currentTargets);
 	const recorded = row.baseVersions as Record<string, number>;
 	const stale =
 		!currentVersions ||

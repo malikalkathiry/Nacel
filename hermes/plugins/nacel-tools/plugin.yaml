@@ -19,4 +19,8 @@ provides_tools:
   - list_staff
   - list_shift_types
   - list_shifts
+  - list_sales_orders
+  - get_sales_order
+  - list_sales_imports
+  - list_contact_identities
   - submit_proposal

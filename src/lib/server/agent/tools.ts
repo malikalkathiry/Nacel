@@ -16,7 +16,15 @@ import {
 	suppliers
 } from '../db/schema.js';
 import { dealStages } from '../../crm/deals.js';
+import { maskTail } from '../../sales/censor.js';
+import { salesChannels, salesOrderStatuses } from '../../sales/orders.js';
 import { clock, monthPattern } from '../../shift/times.js';
+import {
+	getSalesOrder,
+	listContactIdentities as listSalesContactIdentities,
+	listSalesImportBatches,
+	listSalesOrders
+} from '../sales/read.js';
 import { listRosterStaff, listShiftsInMonth, listShiftTypes } from '../shift/read.js';
 import { canonicalJson } from '../gateway/canonical.js';
 import { findAction } from '../gateway/registry.js';
@@ -56,6 +64,24 @@ const schemas = {
 			staffId: z.uuid().optional(),
 			status: z.enum(['draf', 'dirilis']).optional(),
 			limit: z.number().int().min(1).max(1000).default(300)
+		})
+		.strict(),
+	list_sales_orders: z
+		.object({
+			channel: z.enum(salesChannels).optional(),
+			status: z.enum(salesOrderStatuses).optional(),
+			search,
+			limit
+		})
+		.strict(),
+	get_sales_order: z.object({ orderId: z.uuid() }).strict(),
+	list_sales_imports: z.object({ limit }).strict(),
+	list_contact_identities: z
+		.object({
+			contactId: z.uuid().optional(),
+			channel: z.enum(salesChannels).optional(),
+			search,
+			limit
 		})
 		.strict(),
 	submit_proposal: z
@@ -356,6 +382,62 @@ async function getDeal(db: Database, input: z.infer<typeof schemas.get_deal>) {
 	return row ?? null;
 }
 
+async function listSalesOrderTools(db: Database, input: z.infer<typeof schemas.list_sales_orders>) {
+	const rows = await listSalesOrders(db, {
+		query: input.search,
+		channel: input.channel,
+		status: input.status,
+		limit: input.limit
+	});
+	return rows.map((row) => ({
+		id: row.id,
+		number: row.number,
+		channel: row.channel,
+		externalRef: row.externalRef,
+		buyerName: row.buyerName,
+		buyerCensored: row.buyerCensored,
+		buyerPhone: row.buyerPhone ? maskTail(row.buyerPhone) : null,
+		status: row.status,
+		totalQty: row.totalQty,
+		totalShippedQty: row.totalShippedQty,
+		totalIdr: row.totalIdr,
+		orderedOn: row.orderedOn,
+		targetOn: row.targetOn
+	}));
+}
+
+async function getSalesOrderTool(db: Database, input: z.infer<typeof schemas.get_sales_order>) {
+	const order = await getSalesOrder(db, input.orderId);
+	return order ? { ...order, note: clip(order.note) } : null;
+}
+
+async function listSalesImportsTool(
+	db: Database,
+	input: z.infer<typeof schemas.list_sales_imports>
+) {
+	return listSalesImportBatches(db, input.limit);
+}
+
+async function listContactIdentitiesTool(
+	db: Database,
+	input: z.infer<typeof schemas.list_contact_identities>
+) {
+	const rows = await listSalesContactIdentities(db, {
+		contactId: input.contactId,
+		channel: input.channel,
+		query: input.search,
+		limit: input.limit
+	});
+	return rows.map((row) => ({
+		id: row.id,
+		contactId: row.contactId,
+		contactName: row.contactName,
+		channel: row.channel,
+		handle: maskTail(row.handle),
+		verified: row.verified
+	}));
+}
+
 async function submit(
 	db: Database,
 	context: ToolContext,
@@ -451,6 +533,16 @@ export async function runTool(
 			return { ok: true, data: await listShiftTypeTools(db) };
 		case 'list_shifts':
 			return { ok: true, data: await listShifts(db, input) };
+		case 'list_sales_orders':
+			return { ok: true, data: await listSalesOrderTools(db, input) };
+		case 'get_sales_order': {
+			const data = await getSalesOrderTool(db, input);
+			return data ? { ok: true, data } : { ok: false, error: 'Pesanan tidak ditemukan.' };
+		}
+		case 'list_sales_imports':
+			return { ok: true, data: await listSalesImportsTool(db, input) };
+		case 'list_contact_identities':
+			return { ok: true, data: await listContactIdentitiesTool(db, input) };
 		case 'submit_proposal':
 			return submit(db, context, input);
 	}

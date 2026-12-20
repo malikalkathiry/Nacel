@@ -102,6 +102,22 @@ _TOOLS = [
          "status": {"type": "string", "enum": ["draf", "dirilis"]},
          "limit": {"type": "integer", "minimum": 1, "maximum": 1000}},
       "required": ["month"], "additionalProperties": False}),
+    ("list_sales_orders", "Daftar pesanan penjualan terbaru; nomor telepon pembeli disensor dan handle kanal disembunyikan (pakai get_sales_order untuk detail penuh). Hanya baca.",
+     {"type": "object", "properties": {
+         "channel": {"type": "string", "enum": ["shopee", "tokopedia", "tiktok_shop", "whatsapp", "toko", "lainnya"]},
+         "status": {"type": "string", "enum": ["menunggu", "diproses", "dikirim", "ditahan", "selesai", "dibatalkan", "diretur"]},
+         "search": {"type": "string"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("get_sales_order", "Detail satu pesanan penjualan termasuk data pembeli, baris item, dan pergerakan stok. Hanya baca.",
+     {"type": "object", "properties": {"orderId": {"type": "string"}}, "required": ["orderId"], "additionalProperties": False}),
+    ("list_sales_imports", "Daftar batch impor laporan penjualan beserta ringkasan baris siap, duplikat, galat, dan pesanan diimpor. Hanya baca.",
+     {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("list_contact_identities", "Daftar identitas kanal pelanggan dengan handle disensor dan status verifikasi. Hanya baca.",
+     {"type": "object", "properties": {
+         "contactId": {"type": "string"},
+         "channel": {"type": "string", "enum": ["shopee", "tokopedia", "tiktok_shop", "whatsapp", "toko", "lainnya"]},
+         "search": {"type": "string"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("submit_proposal",
      "Satu-satunya cara mengubah data. Parameter per aksi: "
      "contact.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?, organizationId?}; "
@@ -135,8 +151,16 @@ _TOOLS = [
      "supplier_price.set {supplierId, productId, unitPriceIdr (angka rupiah), minQty? (string)}; "
      "po.create_draft {supplierId, lines: [{productId, qty (string), unitPriceIdr (angka rupiah)}], expectedOn?, note?}; "
      "po.place {poId} (Draf menjadi Dipesan, tidak mengirim apa pun ke pemasok); "
-     "po.receive {poId, lines: [{lineId, qty (string), locationId?, batch?, expiresOn?}]}. "
-     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, menutup deal (menang atau kalah), dan merilis roster menunggu persetujuan operator. Jangan pernah menyatakan "
+     "po.receive {poId, lines: [{lineId, qty (string), locationId?, batch?, expiresOn?}]}; "
+     "sales_order.create {channel (shopee|tokopedia|tiktok_shop|whatsapp|toko|lainnya), externalRef?, contactId?, buyerName?, buyerPhone?, buyerHandle?, orderedOn? (YYYY-MM-DD), targetOn? (YYYY-MM-DD), note?, lines: [{productId, qty (string), unitPriceIdr (angka rupiah)}]}; "
+     "sales_order.set_status {orderId, status: menunggu|diproses|ditahan|selesai|dibatalkan}; "
+     "sales_order.ship {orderId, lines: [{lineId, qty (string), locationId?, batch?, expiresOn?}]}; "
+     "sales_order.return {orderId, lines: [{lineId, qty (string), locationId?, batch?, expiresOn?}]}; "
+     "sales_import.cancel {batchId}; "
+     "sales_import.commit {batchId, mode?: menunggu|terkirim_potong_stok}; "
+     "contact_identity.link {contactId, channel (shopee|tokopedia|tiktok_shop|whatsapp|toko|lainnya), handle}; "
+     "contact_identity.unlink {identityId}. "
+     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, mengirim/meretur/membatalkan/menyelesaikan/mengimpor pesanan penjualan, menutup deal (menang atau kalah), dan merilis roster menunggu persetujuan operator. Jangan pernah menyatakan "
      "perubahan sudah terjadi sebelum status usulan berhasil.",
      {"type": "object",
       "properties": {"actionType": {"type": "string"}, "params": {"type": "object"}},

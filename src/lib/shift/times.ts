@@ -59,11 +59,4 @@ export const monthLabel = (month: string) =>
 		new Date(`${month}-01T00:00:00Z`)
 	);
 
-export const dateLabel = (value: string) =>
-	new Intl.DateTimeFormat('id-ID', {
-		weekday: 'long',
-		day: 'numeric',
-		month: 'long',
-		year: 'numeric',
-		timeZone: 'UTC'
-	}).format(new Date(`${value}T00:00:00Z`));
+export { dateLabel } from '../format.js';

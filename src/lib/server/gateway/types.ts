@@ -35,13 +35,20 @@ export type BaseTarget = {
 		| 'deals'
 		| 'staff_members'
 		| 'shift_types'
-		| 'shift_assignments';
+		| 'shift_assignments'
+		| 'sales_orders'
+		| 'sales_import_batches'
+		| 'contact_identities'
+		| 'cash_accounts'
+		| 'cash_categories'
+		| 'cash_transactions';
 	id: string;
 };
 
 export type ActionDefinition<Params = unknown> = {
 	type: string;
 	risk: RiskClass;
+	userOnly?: boolean;
 	riskFor?: (params: Params) => RiskClass;
 	parse: (input: unknown) => { success: true; data: Params } | { success: false; fields: string[] };
 	describe: (
@@ -49,6 +56,7 @@ export type ActionDefinition<Params = unknown> = {
 		db: Database
 	) => { summary: string; impacts: string[] } | Promise<{ summary: string; impacts: string[] }>;
 	baseTargets?: (params: Params) => BaseTarget[];
+	resolveBaseTargets?: (params: Params, db: Database) => Promise<BaseTarget[]>;
 	execute: (db: Database, params: Params, context: ActionContext) => Promise<ActionResult>;
 };
 
