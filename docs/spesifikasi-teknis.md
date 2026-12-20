@@ -225,6 +225,20 @@ Halaman Koneksi menyatukan status kesehatan layanan agen, jalur impor/aturan mut
 
 Aturan: `nacel_app` hanya membaca detak jantung terbaru lewat fungsi `latest_worker_heartbeat()`; hanya `nacel_worker` yang dapat memanggil `record_worker_heartbeat(...)`. Pengubahan aturan email mutasi (`connector.configure_bank_email`, R2) dan reaktivasi (`connector.set_status` ke `menunggu_server`, R2) wajib persetujuan operator bila diajukan agen, dan aturan hanya berfungsi sebagai preferensi non-rahasia (`status = 'menunggu_server'`) hingga pembaca IMAP terenkripsi disetujui di tahap berikutnya.
 
+### 5.9 Medsos
+
+Modul Medsos mengelola metadata kanal resmi (`facebook`, `instagram`, `threads`, `tiktok`) dan jadwal posting internal (mode `Daftar` dan `Minggu`) tanpa menyimpan kredensial OAuth nyata maupun mengirim efek keluar ke platform pada MVP.
+
+| Tabel                 | Kolom penting                                                                                                                                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `social_channels`     | id, workspace_id, platform (`facebook`, `instagram`, `threads`, `tiktok`), display_name, handle, page_name (wajib sebelum `aktif` untuk Facebook/Instagram), status (`aktif`, `nonaktif`, `perlu_sambung_ulang`, `pilih_halaman`), note, version |
+| `social_posts`        | id, workspace_id, title, caption, poster_id (FK gabungan ke `posters`), scheduled_at, status (`draf`, `terjadwal`, `terbit`, `gagal`, `kedaluwarsa`, `dibatalkan`), error_reason, approved_by, approved_at, version                              |
+| `social_post_targets` | workspace_id, post_id, channel_id (PK gabungan `(workspace_id, post_id, channel_id)`, FK gabungan ke `social_posts` dan `social_channels`)                                                                                                       |
+
+Aturan: penjadwalan (`social_post.schedule`, R2) bersifat fail-closed—wajib berstatus `draf`, `scheduled_at > now()`, setiap kanal target berstatus `aktif`, dan poster Studio terlampir (bila ada) berstatus `disetujui`; perubahan isi posting, status kanal target, atau versi poster sebelum persetujuan membuat proposal R2 menjadi `digantikan`. `social_post.cancel` berisiko R1 saat `draf` dan R2 saat `terjadwal`.
+
+Acuan fitur: gitroomhq/postiz-app (AGPL-3.0; hanya pola UI/status dari `launches` (`calendar.tsx`, `filters.tsx`, `add.provider.component.tsx`, `reconnect.suggested.tsx`), `schema.prisma`, dan `integrations/social/*.provider.ts`, tanpa salinan kode dan tanpa editor Polotno).
+
 ## 6. Gerbang aksi (proposal, persetujuan, eksekusi, audit)
 
 Satu-satunya jalur agen menulis data. Pengguna yang bekerja langsung di UI juga memakai handler aksi yang sama (tanpa langkah persetujuan bila pengguna sendiri yang menekan tombol), sehingga logika bisnis dan audit tidak terbagi dua.

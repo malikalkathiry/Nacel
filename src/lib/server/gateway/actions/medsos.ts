@@ -1,0 +1,667 @@
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import {
+	requiresPageSelection,
+	socialChannelSettableStatuses,
+	socialChannelStatusLabels,
+	socialPlatformLabels,
+	socialPlatforms
+} from '../../../medsos/posts.js';
+import type { Database } from '../../db/context.js';
+import { posters, socialChannels, socialPosts, socialPostTargets } from '../../db/schema.js';
+import { ActionError, type ActionDefinition, type BaseTarget } from '../types.js';
+import { define, optionalText, provenance, text } from './shared.js';
+
+const isoDatetime = z
+	.string()
+	.trim()
+	.refine((v) => !Number.isNaN(Date.parse(v)), { message: 'Format waktu jadwal tidak valid' })
+	.transform((v) => new Date(v).toISOString());
+
+const channelIdsSchema = z
+	.array(z.uuid())
+	.min(1)
+	.max(20)
+	.transform((ids) => [...new Set(ids)].sort());
+
+async function resolvePostTargets(
+	db: Database,
+	postId: string,
+	overrideChannels?: string[],
+	overridePosterId?: string | null
+): Promise<BaseTarget[]> {
+	const [post] = await db
+		.select({ posterId: socialPosts.posterId })
+		.from(socialPosts)
+		.where(eq(socialPosts.id, postId));
+	const channelRows = overrideChannels
+		? overrideChannels.map((id) => ({ channelId: id }))
+		: await db
+				.select({ channelId: socialPostTargets.channelId })
+				.from(socialPostTargets)
+				.where(eq(socialPostTargets.postId, postId))
+				.orderBy(asc(socialPostTargets.channelId));
+	const uniqueChannels = [...new Set(channelRows.map((row) => row.channelId))].sort();
+	const posterId = overridePosterId !== undefined ? overridePosterId : (post?.posterId ?? null);
+
+	return [
+		{ table: 'social_posts', id: postId },
+		...uniqueChannels.map((id) => ({ table: 'social_channels' as const, id })),
+		...(posterId ? [{ table: 'posters' as const, id: posterId }] : [])
+	];
+}
+
+const socialChannelCreate = define({
+	type: 'social_channel.create',
+	risk: 'R1',
+	schema: z
+		.object({
+			platform: z.enum(socialPlatforms),
+			displayName: text(80),
+			handle: text(120),
+			pageName: optionalText(120),
+			note: optionalText(300)
+		})
+		.strict(),
+	describe: (params) => {
+		const platform = socialPlatformLabels[params.platform];
+		const needsPage = requiresPageSelection(params.platform) && !params.pageName;
+		return {
+			summary: `Tambah kanal ${platform}: ${params.displayName} (${params.handle})`,
+			impacts: needsPage
+				? ['Kanal berstatus Pilih Page sampai halaman bisnis dipilih; tanpa token OAuth nyata.']
+				: ['Kanal siap ditautkan ke jadwal posting internal; tanpa token OAuth nyata.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const needsPage = requiresPageSelection(params.platform) && !params.pageName;
+		const status = needsPage ? 'pilih_halaman' : 'aktif';
+		const inserted = await db
+			.insert(socialChannels)
+			.values({
+				workspaceId: context.workspaceId,
+				platform: params.platform,
+				displayName: params.displayName,
+				handle: params.handle,
+				pageName: params.pageName ?? null,
+				status,
+				note: params.note ?? null,
+				...provenance(context)
+			})
+			.onConflictDoNothing()
+			.returning({ id: socialChannels.id, version: socialChannels.version });
+		if (!inserted[0]) {
+			throw new ActionError('Kanal dengan platform dan handle ini sudah terdaftar');
+		}
+		return {
+			entityType: 'social_channel',
+			entityId: inserted[0].id,
+			before: null,
+			after: {
+				platform: params.platform,
+				displayName: params.displayName,
+				handle: params.handle,
+				pageName: params.pageName ?? null,
+				status
+			}
+		};
+	}
+});
+
+const socialChannelSelectPage = define({
+	type: 'social_channel.select_page',
+	risk: 'R1',
+	schema: z
+		.object({
+			channelId: z.uuid(),
+			pageName: text(120)
+		})
+		.strict(),
+	baseTargets: (params) => [{ table: 'social_channels', id: params.channelId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ displayName: socialChannels.displayName })
+			.from(socialChannels)
+			.where(eq(socialChannels.id, params.channelId));
+		return {
+			summary: `Pilih Page "${params.pageName}" untuk ${row?.displayName ?? 'kanal'}`,
+			impacts: ['Mengaktifkan kanal sehingga bisa dipilih sebagai target jadwal posting.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [existing] = await db
+			.select()
+			.from(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					eq(socialChannels.id, params.channelId)
+				)
+			)
+			.for('update');
+		if (!existing) throw new ActionError('Kanal tidak ditemukan');
+		if (!requiresPageSelection(existing.platform as (typeof socialPlatforms)[number])) {
+			throw new ActionError('Platform ini tidak memerlukan pemilihan Page');
+		}
+		if (existing.status !== 'pilih_halaman') {
+			throw new ActionError('Hanya kanal berstatus Pilih Page yang bisa memilih Page');
+		}
+
+		await db
+			.update(socialChannels)
+			.set({
+				pageName: params.pageName,
+				status: 'aktif',
+				version: sql`${socialChannels.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					eq(socialChannels.id, params.channelId)
+				)
+			);
+
+		return {
+			entityType: 'social_channel',
+			entityId: existing.id,
+			before: { status: existing.status, pageName: existing.pageName, version: existing.version },
+			after: { status: 'aktif', pageName: params.pageName, version: existing.version + 1 }
+		};
+	}
+});
+
+const socialChannelSetStatus = define({
+	type: 'social_channel.set_status',
+	risk: 'R1',
+	schema: z
+		.object({
+			channelId: z.uuid(),
+			status: z.enum(socialChannelSettableStatuses),
+			note: z.string().trim().max(300).nullable().optional()
+		})
+		.strict(),
+	baseTargets: (params) => [{ table: 'social_channels', id: params.channelId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ displayName: socialChannels.displayName })
+			.from(socialChannels)
+			.where(eq(socialChannels.id, params.channelId));
+		return {
+			summary: `Ubah status kanal ${row?.displayName ?? ''} ke ${socialChannelStatusLabels[params.status]}`,
+			impacts:
+				params.status === 'aktif'
+					? ['Kanal kembali aktif untuk penjadwalan posting internal.']
+					: ['Kanal tidak dapat dipakai untuk penjadwalan baru; usulan R2 terkait menjadi basi.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [existing] = await db
+			.select()
+			.from(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					eq(socialChannels.id, params.channelId)
+				)
+			)
+			.for('update');
+		if (!existing) throw new ActionError('Kanal tidak ditemukan');
+		if (existing.status === 'pilih_halaman' && !existing.pageName) {
+			throw new ActionError(
+				'Pilih Page Facebook/Instagram terlebih dahulu sebelum mengubah status'
+			);
+		}
+
+		const nextNote = params.note !== undefined ? (params.note ? params.note : null) : existing.note;
+
+		await db
+			.update(socialChannels)
+			.set({
+				status: params.status,
+				note: nextNote,
+				version: sql`${socialChannels.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					eq(socialChannels.id, params.channelId)
+				)
+			);
+
+		return {
+			entityType: 'social_channel',
+			entityId: existing.id,
+			before: { status: existing.status, note: existing.note, version: existing.version },
+			after: { status: params.status, note: nextNote, version: existing.version + 1 }
+		};
+	}
+});
+
+const socialPostCreateDraft = define({
+	type: 'social_post.create_draft',
+	risk: 'R1',
+	schema: z
+		.object({
+			title: text(120),
+			caption: text(2200),
+			channelIds: channelIdsSchema,
+			posterId: z.uuid().optional(),
+			scheduledAt: isoDatetime.optional()
+		})
+		.strict(),
+	resolveBaseTargets: (params) =>
+		Promise.resolve([
+			...params.channelIds.map((id) => ({ table: 'social_channels' as const, id })),
+			...(params.posterId ? [{ table: 'posters' as const, id: params.posterId }] : [])
+		]),
+	describe: (params) => ({
+		summary: `Buat draf posting "${params.title}"`,
+		impacts: [
+			`Menyimpan draf untuk ${params.channelIds.length} kanal target. Tidak memposting ke medsos.`
+		]
+	}),
+	execute: async (db, params, context) => {
+		const channels = await db
+			.select({ id: socialChannels.id })
+			.from(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					inArray(socialChannels.id, params.channelIds)
+				)
+			)
+			.orderBy(asc(socialChannels.id))
+			.for('update');
+		if (channels.length !== params.channelIds.length) {
+			throw new ActionError('Satu atau lebih kanal target tidak ditemukan');
+		}
+
+		if (params.posterId) {
+			const [poster] = await db
+				.select({ id: posters.id })
+				.from(posters)
+				.where(and(eq(posters.workspaceId, context.workspaceId), eq(posters.id, params.posterId)))
+				.for('update');
+			if (!poster) throw new ActionError('Poster Studio tidak ditemukan');
+		}
+
+		const [inserted] = await db
+			.insert(socialPosts)
+			.values({
+				workspaceId: context.workspaceId,
+				title: params.title,
+				caption: params.caption,
+				posterId: params.posterId ?? null,
+				scheduledAt: params.scheduledAt ? new Date(params.scheduledAt) : null,
+				status: 'draf',
+				...provenance(context)
+			})
+			.returning({ id: socialPosts.id, version: socialPosts.version });
+
+		await db.insert(socialPostTargets).values(
+			params.channelIds.map((channelId) => ({
+				workspaceId: context.workspaceId,
+				postId: inserted.id,
+				channelId
+			}))
+		);
+
+		return {
+			entityType: 'social_post',
+			entityId: inserted.id,
+			before: null,
+			after: {
+				title: params.title,
+				channelCount: params.channelIds.length,
+				posterId: params.posterId ?? null,
+				scheduledAt: params.scheduledAt ?? null,
+				status: 'draf'
+			}
+		};
+	}
+});
+
+const socialPostUpdateDraft = define({
+	type: 'social_post.update_draft',
+	risk: 'R1',
+	schema: z
+		.object({
+			postId: z.uuid(),
+			title: text(120).optional(),
+			caption: text(2200).optional(),
+			channelIds: channelIdsSchema.optional(),
+			posterId: z.uuid().nullable().optional(),
+			scheduledAt: isoDatetime.nullable().optional()
+		})
+		.strict()
+		.refine(
+			(p) =>
+				p.title !== undefined ||
+				p.caption !== undefined ||
+				p.channelIds !== undefined ||
+				p.posterId !== undefined ||
+				p.scheduledAt !== undefined,
+			{ message: 'Tidak ada perubahan yang dikirim' }
+		),
+	resolveBaseTargets: (params, db) =>
+		resolvePostTargets(db, params.postId, params.channelIds, params.posterId),
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ title: socialPosts.title })
+			.from(socialPosts)
+			.where(eq(socialPosts.id, params.postId));
+		return {
+			summary: `Ubah draf posting "${params.title ?? row?.title ?? ''}"`,
+			impacts: [
+				'Mengubah isi draf posting dan menaikkan versi; usulan jadwal terkait menjadi basi.'
+			]
+		};
+	},
+	execute: async (db, params, context) => {
+		const [existing] = await db
+			.select()
+			.from(socialPosts)
+			.where(
+				and(eq(socialPosts.workspaceId, context.workspaceId), eq(socialPosts.id, params.postId))
+			)
+			.for('update');
+		if (!existing) throw new ActionError('Posting tidak ditemukan');
+		if (existing.status !== 'draf') {
+			throw new ActionError('Hanya posting berstatus Draf yang bisa diubah');
+		}
+
+		const targetChannelIds = params.channelIds
+			? params.channelIds
+			: (
+					await db
+						.select({ channelId: socialPostTargets.channelId })
+						.from(socialPostTargets)
+						.where(
+							and(
+								eq(socialPostTargets.workspaceId, context.workspaceId),
+								eq(socialPostTargets.postId, params.postId)
+							)
+						)
+						.orderBy(asc(socialPostTargets.channelId))
+				).map((r) => r.channelId);
+
+		if (targetChannelIds.length > 0) {
+			const lockedChannels = await db
+				.select({ id: socialChannels.id })
+				.from(socialChannels)
+				.where(
+					and(
+						eq(socialChannels.workspaceId, context.workspaceId),
+						inArray(socialChannels.id, targetChannelIds)
+					)
+				)
+				.orderBy(asc(socialChannels.id))
+				.for('update');
+			if (params.channelIds && lockedChannels.length !== params.channelIds.length) {
+				throw new ActionError('Satu atau lebih kanal target tidak ditemukan');
+			}
+		}
+
+		const nextPosterId = params.posterId !== undefined ? params.posterId : existing.posterId;
+		if (nextPosterId) {
+			const [poster] = await db
+				.select({ id: posters.id })
+				.from(posters)
+				.where(and(eq(posters.workspaceId, context.workspaceId), eq(posters.id, nextPosterId)))
+				.for('update');
+			if (!poster) throw new ActionError('Poster Studio tidak ditemukan');
+		}
+
+		const nextTitle = params.title ?? existing.title;
+		const nextCaption = params.caption ?? existing.caption;
+		const nextScheduledAt =
+			params.scheduledAt !== undefined
+				? params.scheduledAt
+					? new Date(params.scheduledAt)
+					: null
+				: existing.scheduledAt;
+
+		await db
+			.update(socialPosts)
+			.set({
+				title: nextTitle,
+				caption: nextCaption,
+				posterId: nextPosterId,
+				scheduledAt: nextScheduledAt,
+				version: sql`${socialPosts.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(eq(socialPosts.workspaceId, context.workspaceId), eq(socialPosts.id, params.postId))
+			);
+
+		if (params.channelIds) {
+			await db
+				.delete(socialPostTargets)
+				.where(
+					and(
+						eq(socialPostTargets.workspaceId, context.workspaceId),
+						eq(socialPostTargets.postId, params.postId)
+					)
+				);
+			await db.insert(socialPostTargets).values(
+				params.channelIds.map((channelId) => ({
+					workspaceId: context.workspaceId,
+					postId: params.postId,
+					channelId
+				}))
+			);
+		}
+
+		return {
+			entityType: 'social_post',
+			entityId: existing.id,
+			before: {
+				title: existing.title,
+				posterId: existing.posterId,
+				scheduledAt: existing.scheduledAt?.toISOString() ?? null,
+				version: existing.version
+			},
+			after: {
+				title: nextTitle,
+				posterId: nextPosterId,
+				scheduledAt: nextScheduledAt?.toISOString() ?? null,
+				version: existing.version + 1
+			}
+		};
+	}
+});
+
+const socialPostSchedule = define({
+	type: 'social_post.schedule',
+	risk: 'R2',
+	schema: z
+		.object({
+			postId: z.uuid(),
+			scheduledAt: isoDatetime.optional()
+		})
+		.strict(),
+	resolveBaseTargets: (params, db) => resolvePostTargets(db, params.postId),
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ title: socialPosts.title, scheduledAt: socialPosts.scheduledAt })
+			.from(socialPosts)
+			.where(eq(socialPosts.id, params.postId));
+		return {
+			summary: `Jadwalkan posting "${row?.title ?? ''}"`,
+			impacts: [
+				'Menandai posting Terjadwal pada jadwal internal (tanpa posting keluar nyata pada MVP).',
+				'Mengikat isi, poster, kanal target, dan waktu tayang; tanpa persetujuan sebelum jam tayang, tidak dijadwalkan.'
+			]
+		};
+	},
+	execute: async (db, params, context) => {
+		const [existing] = await db
+			.select()
+			.from(socialPosts)
+			.where(
+				and(eq(socialPosts.workspaceId, context.workspaceId), eq(socialPosts.id, params.postId))
+			)
+			.for('update');
+		if (!existing) throw new ActionError('Posting tidak ditemukan');
+		if (existing.status !== 'draf') {
+			throw new ActionError('Hanya posting berstatus Draf yang bisa dijadwalkan');
+		}
+
+		const targetRows = await db
+			.select({ channelId: socialPostTargets.channelId })
+			.from(socialPostTargets)
+			.where(
+				and(
+					eq(socialPostTargets.workspaceId, context.workspaceId),
+					eq(socialPostTargets.postId, params.postId)
+				)
+			)
+			.orderBy(asc(socialPostTargets.channelId));
+		const channelIds = [...new Set(targetRows.map((r) => r.channelId))].sort();
+		if (channelIds.length === 0) {
+			throw new ActionError('Pilih minimal satu kanal target sebelum menjadwalkan');
+		}
+
+		const lockedChannels = await db
+			.select({ id: socialChannels.id, status: socialChannels.status })
+			.from(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					inArray(socialChannels.id, channelIds)
+				)
+			)
+			.orderBy(asc(socialChannels.id))
+			.for('update');
+		if (lockedChannels.length !== channelIds.length) {
+			throw new ActionError('Satu atau lebih kanal target tidak ditemukan');
+		}
+		if (lockedChannels.some((channel) => channel.status !== 'aktif')) {
+			throw new ActionError('Semua kanal target harus berstatus Aktif sebelum dijadwalkan');
+		}
+
+		if (existing.posterId) {
+			const [poster] = await db
+				.select({ id: posters.id, status: posters.status })
+				.from(posters)
+				.where(and(eq(posters.workspaceId, context.workspaceId), eq(posters.id, existing.posterId)))
+				.for('update');
+			if (!poster || poster.status !== 'disetujui') {
+				throw new ActionError(
+					'Poster Studio yang dilampirkan harus berstatus Disetujui sebelum dijadwalkan'
+				);
+			}
+		}
+
+		const effectiveIso = params.scheduledAt ?? existing.scheduledAt?.toISOString() ?? null;
+		if (!effectiveIso) {
+			throw new ActionError('Tentukan tanggal dan jam tayang sebelum menjadwalkan');
+		}
+		const timeCheck = await db.execute<{ future: boolean }>(
+			sql`SELECT (${effectiveIso}::timestamptz > now()) AS future`
+		);
+		if (!timeCheck.rows[0]?.future) {
+			throw new ActionError('Jadwal tayang sudah terlewat; pilih waktu di masa depan');
+		}
+
+		await db
+			.update(socialPosts)
+			.set({
+				status: 'terjadwal',
+				scheduledAt: new Date(effectiveIso),
+				approvedBy: context.actor.type === 'user' ? context.actor.id : null,
+				approvedAt: sql`now()`,
+				version: sql`${socialPosts.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(eq(socialPosts.workspaceId, context.workspaceId), eq(socialPosts.id, params.postId))
+			);
+
+		return {
+			entityType: 'social_post',
+			entityId: existing.id,
+			before: {
+				status: existing.status,
+				scheduledAt: existing.scheduledAt?.toISOString() ?? null,
+				version: existing.version
+			},
+			after: {
+				status: 'terjadwal',
+				scheduledAt: effectiveIso,
+				version: existing.version + 1
+			}
+		};
+	}
+});
+
+const socialPostCancel = define({
+	type: 'social_post.cancel',
+	risk: 'R2',
+	resolveRisk: async (params, db) => {
+		const [row] = await db
+			.select({ status: socialPosts.status })
+			.from(socialPosts)
+			.where(eq(socialPosts.id, params.postId));
+		return row?.status === 'draf' ? 'R1' : 'R2';
+	},
+	schema: z.object({ postId: z.uuid() }).strict(),
+	baseTargets: (params) => [{ table: 'social_posts', id: params.postId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ title: socialPosts.title, status: socialPosts.status })
+			.from(socialPosts)
+			.where(eq(socialPosts.id, params.postId));
+		return {
+			summary: `Batalkan posting "${row?.title ?? ''}"`,
+			impacts:
+				row?.status === 'terjadwal'
+					? ['Membatalkan jadwal posting yang sudah disetujui sebelum tayang.']
+					: ['Menandai draf posting sebagai Dibatalkan.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [existing] = await db
+			.select()
+			.from(socialPosts)
+			.where(
+				and(eq(socialPosts.workspaceId, context.workspaceId), eq(socialPosts.id, params.postId))
+			)
+			.for('update');
+		if (!existing) throw new ActionError('Posting tidak ditemukan');
+		if (existing.status !== 'draf' && existing.status !== 'terjadwal') {
+			throw new ActionError('Hanya posting Draf atau Terjadwal yang bisa dibatalkan');
+		}
+
+		await db
+			.update(socialPosts)
+			.set({
+				status: 'dibatalkan',
+				version: sql`${socialPosts.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(eq(socialPosts.workspaceId, context.workspaceId), eq(socialPosts.id, params.postId))
+			);
+
+		return {
+			entityType: 'social_post',
+			entityId: existing.id,
+			before: { status: existing.status, version: existing.version },
+			after: { status: 'dibatalkan', version: existing.version + 1 }
+		};
+	}
+});
+
+export const medsosActions: ActionDefinition[] = [
+	socialChannelCreate,
+	socialChannelSelectPage,
+	socialChannelSetStatus,
+	socialPostCreateDraft,
+	socialPostUpdateDraft,
+	socialPostSchedule,
+	socialPostCancel
+];

@@ -19,6 +19,8 @@ import {
 	salesOrders,
 	shiftAssignments,
 	shiftTypes,
+	socialChannels,
+	socialPosts,
 	staffMembers,
 	workspaceConnectors,
 	workspaces
@@ -74,7 +76,9 @@ const versionTables = {
 	cash_transactions: cashTransactions,
 	cash_import_batches: cashImportBatches,
 	cash_reconciliations: cashReconciliations,
-	workspace_connectors: workspaceConnectors
+	workspace_connectors: workspaceConnectors,
+	social_channels: socialChannels,
+	social_posts: socialPosts
 };
 
 function reject(code: RejectionCode, message: string, fields?: string[]): GatewayOutcome {
@@ -225,7 +229,9 @@ export async function submitProposal(
 	});
 	const described = await definition.describe(parsed.data, db);
 	const direct = input.mode === 'direct';
-	const risk = definition.riskFor?.(parsed.data) ?? definition.risk;
+	const risk = definition.resolveRisk
+		? await definition.resolveRisk(parsed.data, db)
+		: (definition.riskFor?.(parsed.data) ?? definition.risk);
 	const status: ProposalStatus = direct
 		? 'disetujui'
 		: risk === 'R1'

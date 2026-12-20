@@ -798,3 +798,57 @@ export const workspaceConnectors = pgTable(
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
 );
+
+export const socialChannels = pgTable(
+	'social_channels',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		platform: text('platform').notNull(),
+		displayName: text('display_name').notNull(),
+		handle: text('handle').notNull(),
+		pageName: text('page_name'),
+		status: text('status').notNull().default('aktif'),
+		note: text('note'),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const socialPosts = pgTable(
+	'social_posts',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		title: text('title').notNull(),
+		caption: text('caption').notNull(),
+		posterId: uuid('poster_id'),
+		scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
+		status: text('status').notNull().default('draf'),
+		errorReason: text('error_reason'),
+		approvedBy: uuid('approved_by'),
+		approvedAt: timestamp('approved_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const socialPostTargets = pgTable(
+	'social_post_targets',
+	{
+		workspaceId: uuid('workspace_id').notNull(),
+		postId: uuid('post_id').notNull(),
+		channelId: uuid('channel_id').notNull()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.postId, table.channelId] })]
+);

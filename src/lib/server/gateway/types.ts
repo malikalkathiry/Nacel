@@ -44,7 +44,9 @@ export type BaseTarget = {
 		| 'cash_transactions'
 		| 'cash_import_batches'
 		| 'cash_reconciliations'
-		| 'workspace_connectors';
+		| 'workspace_connectors'
+		| 'social_channels'
+		| 'social_posts';
 	id: string;
 };
 
@@ -53,6 +55,7 @@ export type ActionDefinition<Params = unknown> = {
 	risk: RiskClass;
 	userOnly?: boolean;
 	riskFor?: (params: Params) => RiskClass;
+	resolveRisk?: (params: Params, db: Database) => Promise<RiskClass>;
 	parse: (input: unknown) => { success: true; data: Params } | { success: false; fields: string[] };
 	describe: (
 		params: Params,

@@ -611,7 +611,14 @@ describe('paritas registri aksi', () => {
 			'cash_reconciliation.cancel',
 			'cash_reconciliation.complete',
 			'connector.configure_bank_email',
-			'connector.set_status'
+			'connector.set_status',
+			'social_channel.create',
+			'social_channel.select_page',
+			'social_channel.set_status',
+			'social_post.create_draft',
+			'social_post.update_draft',
+			'social_post.schedule',
+			'social_post.cancel'
 		];
 		expect(registeredActionTypes()).toEqual(expected);
 		for (const actionType of expected) {
