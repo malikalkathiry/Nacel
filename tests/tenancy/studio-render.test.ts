@@ -340,9 +340,47 @@ describe('worker/render.ts jalur scene DB dan perlindungan versi basi', () => {
 		await database.admin.query('UPDATE products SET sell_price_idr = 18500 WHERE id = $1', [
 			kopi.id
 		]);
+		await a.submit('studio.apply_ops', {
+			posterId,
+			expectedVersion: renderedPoster.version,
+			ops: [{ op: 'set_background', color: '#FFFFFF' }]
+		});
+		const invalidatedPoster = await a.run((db) => getPoster(db, posterId));
+		if (!invalidatedPoster) throw new Error('invalidatedPoster tidak ditemukan');
+		expect(invalidatedPoster.status).toBe('draf');
+		expect(invalidatedPoster.renderFileId).toBeNull();
+		const [clearedPrices] = await a.run((db) =>
+			db
+				.select({ renderedPrices: posters.renderedPrices })
+				.from(posters)
+				.where(eq(posters.id, posterId))
+		);
+		expect(clearedPrices?.renderedPrices).toBeNull();
+
+		const editApproveDenied = await a.submitRaw('poster.approve', {
+			posterId,
+			version: invalidatedPoster.version
+		});
+		expect(editApproveDenied.kind).toBe('failed');
+
+		await a.submit('studio.render', {
+			posterId,
+			expectedVersion: invalidatedPoster.version
+		});
+		const reRenderOutcome = await executeRender({
+			pool: database.worker,
+			posterId,
+			workerId: 'worker-konva-test-2',
+			figcraftBin: 'biner-figcraft-tidak-ada'
+		});
+		expect(reRenderOutcome).toBe('selesai');
+		const reRenderedPoster = await a.run((db) => getPoster(db, posterId));
+		if (!reRenderedPoster) throw new Error('reRenderedPoster tidak ditemukan');
+		expect(reRenderedPoster.status).toBe('siap');
+
 		const validApprove = await a.submitRaw('poster.approve', {
 			posterId,
-			version: renderedPoster.version
+			version: reRenderedPoster.version
 		});
 		expect(validApprove.kind).toBe('executed');
 	});

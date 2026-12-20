@@ -351,7 +351,7 @@ describe('studio editor gateway ops dan alat agen', () => {
 		expect(revision).toMatchObject({
 			title: 'Katalog Utama v2',
 			revisionOf: poster.id,
-			status: 'siap',
+			status: 'draf',
 			version: 1
 		});
 		const revDetail = await t.run((db) => getPoster(db, revision!.id));

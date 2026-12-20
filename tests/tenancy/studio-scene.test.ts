@@ -426,6 +426,13 @@ describe('migrasi 0033 posters.scene RLS, CHECK, dan perlindungan upload', () =>
 			)
 		);
 		expect(validUpdateRes.rows[0]?.version).toBe(2);
+		const afterDraftUpdate = await a.run((db) =>
+			db
+				.select({ status: posters.status, renderFileId: posters.renderFileId })
+				.from(posters)
+				.where(eq(posters.id, inserted.id))
+		);
+		expect(afterDraftUpdate[0]).toEqual({ status: 'draf', renderFileId: null });
 
 		const deletePosterErr = await failureCode(() =>
 			a.run((db) => db.delete(posters).where(eq(posters.id, inserted.id)))

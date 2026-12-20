@@ -399,7 +399,7 @@ const studioCreateDesign = define({
 				templateKey: params.templateKey,
 				slotValues: {},
 				scene,
-				status: 'siap',
+				status: 'draf',
 				...provenance(context)
 			})
 			.returning({ id: posters.id, title: posters.title, version: posters.version });
@@ -482,7 +482,7 @@ const studioApplyOps = define({
 					templateKey: row.templateKey,
 					slotValues: {},
 					scene: applied.scene,
-					status: 'siap',
+					status: 'draf',
 					revisionOf: row.id,
 					...provenance(context)
 				})
@@ -496,7 +496,7 @@ const studioApplyOps = define({
 					posterId: revision.id,
 					revisionOf: row.id,
 					title: revision.title,
-					status: 'siap',
+					status: 'draf',
 					version: revision.version
 				}
 			};
@@ -517,7 +517,7 @@ const studioApplyOps = define({
 			before: { version: row.version, status: row.status },
 			after: {
 				version: nextVersion,
-				status: 'siap',
+				status: 'draf',
 				layerCount: applied.scene.layers.length
 			}
 		};
