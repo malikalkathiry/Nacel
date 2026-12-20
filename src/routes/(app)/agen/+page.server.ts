@@ -1,5 +1,6 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
+import { attachFiles, validateAttachments } from '#lib/server/agent/attachments.js';
 import { enqueueRun, type EnqueueRefusal } from '#lib/server/agent/enqueue.js';
 import { promptMaxLength } from '#lib/server/agent/limits.js';
 import { chatState } from '#lib/server/agent/read.js';
@@ -36,9 +37,14 @@ export const actions: Actions = {
 		if (!config.agentEnabled) {
 			return fail(503, { message: 'Agen sedang dimatikan oleh pengelola layanan.' });
 		}
-		const form = Object.fromEntries(await request.formData());
+		const formData = await request.formData();
+		const form = Object.fromEntries(formData);
 		const parsed = message.safeParse({ ...form, threadId: form.threadId || undefined });
 		if (!parsed.success) return fail(400, { message: refusalMessages.invalid_prompt });
+		const attachments = await validateAttachments(
+			formData.getAll('files').filter((value): value is File => value instanceof File)
+		);
+		if (!attachments.ok) return fail(400, { message: attachments.message });
 
 		const session = locals.session!;
 		const limit = await auth.checkRateLimit({
@@ -51,16 +57,18 @@ export const actions: Actions = {
 			return fail(429, { message: `Terlalu cepat. Coba lagi dalam ${limit.retryAfter} detik.` });
 		}
 
-		const result = await locals.withWorkspace((db) =>
-			enqueueRun(db, {
+		const result = await locals.withWorkspace(async (db) => {
+			const enqueued = await enqueueRun(db, {
 				workspaceId: session.workspaceId,
 				userId: session.userId,
 				threadId: parsed.data.threadId ?? null,
 				prompt: parsed.data.prompt,
 				workspaceDailyLimit: config.agentDailyLimitWorkspace,
 				globalDailyLimit: config.agentDailyLimitGlobal
-			})
-		);
+			});
+			if (enqueued.ok) await attachFiles(db, enqueued.runId, attachments.items);
+			return enqueued;
+		});
 		if (!result.ok) return fail(409, { message: refusalMessages[result.reason] });
 		return { queued: true };
 	}

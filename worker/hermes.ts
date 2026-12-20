@@ -1,6 +1,12 @@
 // Diadaptasi dari ../HECTIC/web/src/lib/server/hermes.ts (kode milik pemilik yang sama): POST SSE ke API Hermes, header X-Hermes-Session-Id, baca sampai [DONE].
 // Perbedaan: teks dialirkan lewat callback, usage dibaca, token run dikirim sebagai id sesi.
-export type HermesMessage = { role: 'system' | 'user' | 'assistant'; content: string };
+export type HermesContentPart =
+	{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
+
+export type HermesMessage = {
+	role: 'system' | 'user' | 'assistant';
+	content: string | HermesContentPart[];
+};
 
 export type HermesConfig = { url: string; apiKey: string; portCookie?: string };
 

@@ -2,7 +2,7 @@ import type pg from 'pg';
 import { runTimeoutMs, runTokenTtlSeconds } from '../src/lib/server/agent/limits.ts';
 import { hashRunToken, newRunToken } from '../src/lib/server/agent/run-token.ts';
 import { HermesHttpError, type HermesClient } from './hermes.ts';
-import { buildMessages } from './prompt.ts';
+import { buildMessages, type RunAttachment } from './prompt.ts';
 
 export type RunTiming = {
 	timeoutMs: number;
@@ -45,6 +45,10 @@ export async function executeRun(input: {
 		'SELECT role, content FROM agent_run_history($1, 12)',
 		[runId]
 	);
+	const attachments = await pool.query<RunAttachment>(
+		'SELECT name, mime, bytes FROM agent_run_attachments($1)',
+		[runId]
+	);
 
 	const controller = new AbortController();
 	let abortReason: 'timeout' | 'cancelled' | null = null;
@@ -84,7 +88,7 @@ export async function executeRun(input: {
 	let tokensOut = 0;
 	try {
 		const result = await hermes({
-			messages: buildMessages(history.rows),
+			messages: buildMessages(history.rows, attachments.rows),
 			sessionToken: token,
 			signal: controller.signal,
 			onText: (chunk) => {

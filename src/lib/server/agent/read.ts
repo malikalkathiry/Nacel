@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
 import {
 	agentEvents,
@@ -25,13 +25,22 @@ export async function chatState(db: Database, userId: string) {
 		.limit(1);
 	const base = { agentPaused: workspace?.agentPaused ?? false, circuitSeconds };
 	if (!thread) {
-		return { ...base, threadId: null, messages: [], run: null, liveText: '', proposals: [] };
+		return {
+			...base,
+			threadId: null,
+			messages: [],
+			attachments: [],
+			run: null,
+			liveText: '',
+			proposals: []
+		};
 	}
 
 	const messages = (
 		await db
 			.select({
 				id: agentMessages.id,
+				runId: agentMessages.runId,
 				role: agentMessages.role,
 				content: agentMessages.content,
 				createdAt: agentMessages.createdAt
@@ -41,6 +50,14 @@ export async function chatState(db: Database, userId: string) {
 			.orderBy(desc(agentMessages.createdAt))
 			.limit(messageWindow)
 	).reverse();
+
+	const attachments = (
+		await db.execute<{ run_id: string; name: string; mime: string }>(
+			sql`SELECT run_id, name, mime FROM agent_attachments
+				WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ${thread.id})
+				ORDER BY created_at, id`
+		)
+	).rows.map((row) => ({ runId: row.run_id, name: row.name, mime: row.mime }));
 
 	const [run] = await db
 		.select({ id: agentRuns.id, status: agentRuns.status, errorCode: agentRuns.errorCode })
@@ -84,6 +101,7 @@ export async function chatState(db: Database, userId: string) {
 		...base,
 		threadId: thread.id,
 		messages,
+		attachments,
 		run,
 		liveText,
 		proposals: linked.map((row) => ({ ...row, impacts: row.impacts as string[] }))

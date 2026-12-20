@@ -4,3 +4,7 @@ export const maxR1WritesPerRun = 5;
 export const runTokenTtlSeconds = 180;
 export const runTimeoutMs = 120_000;
 export const pollIntervalMs = 1000;
+export const maxAttachmentsPerRun = 3;
+export const maxAttachmentBytes = 2_000_000;
+export const maxAttachmentsTotalBytes = 4_000_000;
+export const maxAttachmentTextChars = 20_000;

@@ -31,7 +31,13 @@ export type WorkerOptions = {
 
 export async function startWorker(options: WorkerOptions) {
 	const workerId = options.workerId ?? `${hostname()}-${process.pid}`;
-	const pool = new pg.Pool({ connectionString: options.databaseUrl, max: 3 });
+	const pool = new pg.Pool({
+		connectionString: options.databaseUrl,
+		max: 3,
+		idleTimeoutMillis: 10_000,
+		keepAlive: true
+	});
+	pool.on('error', (error) => console.error('pool', error.message));
 	const boss = new PgBoss({ connectionString: options.databaseUrl, max: 3, createSchema: false });
 	boss.on('error', (error) => console.error('pg-boss', error.message));
 	await boss.start();

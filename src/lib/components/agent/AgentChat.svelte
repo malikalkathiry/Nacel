@@ -2,8 +2,10 @@
 	import { deserialize } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 	import Send from '@lucide/svelte/icons/send';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import AttachmentPicker from './AttachmentPicker.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { actorLabels, formatDateTime, statusLabels } from '#lib/format.js';
 	import type { ChatData } from './chat.js';
@@ -16,6 +18,7 @@
 	let sending = $state(false);
 	let deciding = $state(false);
 	let draft = $derived(prefill);
+	let files = $state<File[]>([]);
 	let formError = $state<string | null>(null);
 	let decisionError = $state<string | null>(null);
 
@@ -40,7 +43,14 @@
 	);
 
 	type Entry =
-		| { kind: 'pesan'; at: number; id: string; role: string; content: string }
+		| {
+				kind: 'pesan';
+				at: number;
+				id: string;
+				role: string;
+				content: string;
+				files: string[];
+		  }
 		| { kind: 'usulan'; at: number; proposal: ChatData['proposals'][number] };
 
 	const timeline = $derived(
@@ -50,7 +60,11 @@
 				at: new Date(item.createdAt).getTime(),
 				id: item.id,
 				role: item.role,
-				content: item.content
+				content: item.content,
+				files:
+					item.role === 'user'
+						? data.attachments.filter((file) => file.runId === item.runId).map((file) => file.name)
+						: []
 			})),
 			...data.proposals.map((proposal): Entry => ({
 				kind: 'usulan',
@@ -82,10 +96,13 @@
 		const body = new FormData();
 		body.set('prompt', draft);
 		body.set('threadId', data.threadId ?? '');
+		for (const file of files) body.append('files', file);
 		try {
 			const result = await postAction(`${resolve('/(app)/agen')}?/send`, body);
-			if (result.type === 'success') draft = '';
-			else if (result.type === 'failure')
+			if (result.type === 'success') {
+				draft = '';
+				files = [];
+			} else if (result.type === 'failure')
 				formError = (result.data?.message as string | undefined) ?? 'Pesan gagal dikirim.';
 			else formError = 'Pesan gagal dikirim.';
 			await refresh();
@@ -94,6 +111,13 @@
 		} finally {
 			sending = false;
 		}
+	}
+
+	function sendOnEnter(event: KeyboardEvent) {
+		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+		event.preventDefault();
+		if (sending || runActive || blocked || !draft.trim()) return;
+		(event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
 	}
 
 	async function decide(proposal: ChatData['proposals'][number], decision: 'setuju' | 'tolak') {
@@ -160,6 +184,15 @@
 							: 'bg-muted'}"
 					>
 						{entry.content}
+						{#if entry.files.length > 0}
+							<span class="mt-1 flex flex-wrap gap-1 text-xs opacity-80">
+								{#each entry.files as name (name)}
+									<span class="inline-flex items-center gap-1 rounded bg-black/10 px-1.5 py-0.5">
+										<PaperclipIcon class="size-3" />{name}
+									</span>
+								{/each}
+							</span>
+						{/if}
 					</p>
 				</div>
 			{:else}
@@ -241,15 +274,23 @@
 		</p>
 	{/if}
 
-	<form onsubmit={send} class="flex items-end gap-2">
+	<form onsubmit={send} class="flex flex-wrap items-end gap-2">
+		<AttachmentPicker
+			bind:files
+			disabled={sending || runActive || blocked}
+			onReject={(message: string) => {
+				formError = message;
+			}}
+		/>
 		<label class="sr-only" for="prompt">Pesan untuk agen</label>
 		<textarea
 			id="prompt"
 			bind:value={draft}
+			onkeydown={sendOnEnter}
 			rows="2"
 			maxlength="2000"
 			required
-			placeholder="Tulis pesan untuk agen"
+			placeholder="Tulis pesan untuk agen (Enter kirim, Shift+Enter baris baru)"
 			class="min-h-12 flex-1 resize-none rounded-xl border bg-background px-4 py-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 		></textarea>
 		<Button type="submit" size="lg" disabled={sending || runActive || blocked}>

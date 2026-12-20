@@ -19,6 +19,9 @@ git archive HEAD | instabox exec "$BOX" --stdin --timeout 180 -- bash -c '
 	tar -x -C ~/nacel
 	cd ~/nacel
 	npm install --ignore-scripts --no-audit --no-fund
+	docker cp hermes/plugins/nacel-tools/. hermes:/opt/data/plugins/nacel-tools/
+	docker exec hermes chown -R hermes:hermes /opt/data/plugins/nacel-tools
+	docker restart hermes >/dev/null
 	systemctl --user restart nacel-worker
 	sleep 6
 	systemctl --user is-active nacel-worker

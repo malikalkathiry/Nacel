@@ -1,6 +1,6 @@
 # Deploy Nacel
 
-Web berjalan di Vercel (fungsi di Singapura). Worker dan Hermes berjalan di box instabox. Database Postgres di Neon. Adapter SvelteKit adalah `adapter-node` (`npm run build`, lalu `npm start`).
+Web berjalan di Vercel (fungsi di Singapura). Worker dan Hermes berjalan di box instabox. Database Postgres di Neon. Adapter SvelteKit adalah `@sveltejs/adapter-vercel` (`npm run build`).
 
 ## 1. Database (Neon)
 
@@ -26,11 +26,11 @@ Deploy produksi: `npx vercel deploy --prod`.
 
 ## 3. Worker (box instabox)
 
-Layanan systemd `nacel-worker` menjalankan `node worker/index.ts` dengan `~/nacel.env`: `WORKER_DATABASE_URL`, `SECRETS_KEY`, `SECRETS_KEY_VERSION`, `HERMES_API_URL` (`http://127.0.0.1:8642`), `HERMES_API_KEY`, `AGENT_GLOBAL_ENABLED`, `FIGCRAFT_BIN` (opsional).
+Layanan systemd `nacel-worker` menjalankan `node worker/index.ts` dengan `~/nacel.env`: `WORKER_DATABASE_URL`, `SECRETS_KEY`, `SECRETS_KEY_VERSION`, `HERMES_API_URL` (`http://127.0.0.1:8642/v1/chat/completions`, lengkap dengan jalurnya), `HERMES_API_KEY` (harus sama dengan `API_SERVER_KEY` di `/opt/data/.env` kontainer Hermes), `AGENT_GLOBAL_ENABLED`, `FIGCRAFT_BIN` (opsional).
 
 ## 4. Hermes memanggil Nacel
 
-Di env Hermes (kontainer `hermes`, bukan repositori) isi `NACEL_WEB_URL` (URL publik web) dan `NACEL_TOOL_KEY` (sama dengan `AGENT_TOOL_KEY`), lalu restart kontainer. Jangan menimpa env atau plugin HECTIC.
+Di env Hermes (kontainer `hermes`, bukan repositori) isi `NACEL_WEB_URL` (URL publik web) dan `NACEL_TOOL_KEY` (sama dengan `AGENT_TOOL_KEY`), lalu restart kontainer. Hermes membaca variabel dari `/opt/data/.env` di kontainer. Plugin `hermes/plugins/nacel-tools` disalin ke `/opt/data/plugins/nacel-tools` oleh `scripts/deploy-box.sh`, yang juga me-restart kontainer.
 
 ## 5. Deploy
 
