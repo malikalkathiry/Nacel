@@ -27,7 +27,7 @@ import {
 	staffMembers,
 	workspaceConnectors
 } from '../../src/lib/server/db/schema.ts';
-import { setAgentPaused } from '../../src/lib/server/gateway/service.ts';
+import { setAgentPaused, submitProposal } from '../../src/lib/server/gateway/service.ts';
 import { useDatabase } from '../support/database.ts';
 import { failureCode } from '../support/errors.ts';
 
@@ -1207,5 +1207,175 @@ describe('Tool API', () => {
 			}
 		});
 		expect(configureR2).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+	});
+
+	it('mengisolasi bacaan medsos, memangkas caption panjang, dan menahan R2 jadwal/batal terjadwal', async () => {
+		const a = await tenant('agent-medsos-a');
+		const b = await tenant('agent-medsos-b');
+		const runA = await a.enqueueOk('Cek jadwal posting medsos A');
+		const runB = await b.enqueueOk('Cek jadwal posting medsos B');
+		const [{ token: tokenA }, { token: tokenB }] = await Promise.all([
+			a.claim(runA.runId),
+			b.claim(runB.runId)
+		]);
+
+		const callA = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await a.tool(tokenA, tool, input)).body as { ok: boolean; data?: T; error?: string };
+		const callB = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await b.tool(tokenB, tool, input)).body as { ok: boolean; data?: T; error?: string };
+
+		const chA = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'social_channel.create',
+			params: {
+				platform: 'threads',
+				displayName: 'Threads A',
+				handle: '@tokoa',
+				note: 'catatan rahasia operator'
+			}
+		});
+		expect(chA).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const chB = await callB<{ status: string }>('submit_proposal', {
+			actionType: 'social_channel.create',
+			params: {
+				platform: 'tiktok',
+				displayName: 'TikTok B',
+				handle: '@tokob'
+			}
+		});
+		expect(chB).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const channelsA = await callA<Array<Record<string, unknown>>>('list_social_channels', {
+			platform: 'threads'
+		});
+		expect(channelsA.ok).toBe(true);
+		expect(channelsA.data).toHaveLength(1);
+		const channelAId = channelsA.data?.[0].id as string;
+		expect(channelAId).toBeTruthy();
+		expect(channelsA.data?.[0]).toMatchObject({
+			platform: 'threads',
+			displayName: 'Threads A',
+			handle: '@tokoa',
+			pageName: null,
+			status: 'aktif',
+			version: 1
+		});
+		expect(channelsA.data?.[0]).not.toHaveProperty('note');
+		expect(JSON.stringify(channelsA)).not.toContain('catatan rahasia');
+		expect(JSON.stringify(channelsA)).not.toContain('@tokob');
+
+		const channelsB = await callB<Array<{ id: string }>>('list_social_channels');
+		expect(channelsB.ok).toBe(true);
+		expect(channelsB.data).toHaveLength(1);
+		const channelBId = channelsB.data?.[0].id;
+		expect(channelBId).toBeTruthy();
+
+		const longCaption = 'K'.repeat(340);
+		const draftA = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'social_post.create_draft',
+			params: {
+				title: 'Promo Medsos A',
+				caption: longCaption,
+				channelIds: [channelAId],
+				scheduledAt: '2099-12-25T19:00:00+07:00'
+			}
+		});
+		expect(draftA).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const draftB = await callB<{ status: string }>('submit_proposal', {
+			actionType: 'social_post.create_draft',
+			params: {
+				title: 'Promo Medsos B',
+				caption: 'Rahasia B',
+				channelIds: [channelBId!]
+			}
+		});
+		expect(draftB).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const postsB = await callB<Array<{ id: string }>>('list_social_posts');
+		expect(postsB.ok).toBe(true);
+		expect(postsB.data).toHaveLength(1);
+		const postBId = postsB.data?.[0].id;
+		expect(postBId).toBeTruthy();
+
+		const postsA = await callA<
+			Array<{ id: string; caption: string; channels: Array<{ id: string }> }>
+		>('list_social_posts', { channelId: channelAId, search: 'Promo Medsos' });
+		expect(postsA.ok).toBe(true);
+		expect(postsA.data).toHaveLength(1);
+		const postAId = postsA.data?.[0].id as string;
+		expect(postAId).toBeTruthy();
+		expect(postsA.data?.[0].caption.length).toBe(301);
+		expect(postsA.data?.[0].caption.endsWith('…')).toBe(true);
+		expect(JSON.stringify(postsA)).not.toContain(postBId!);
+
+		const detailA = await callA<{ id: string; caption: string }>('get_social_post', {
+			postId: postAId
+		});
+		expect(detailA.ok).toBe(true);
+		expect(detailA.data?.caption.length).toBe(301);
+		expect(detailA.data?.caption.endsWith('…')).toBe(true);
+
+		const crossGet = await callA('get_social_post', { postId: postBId! });
+		expect(crossGet).toMatchObject({ ok: false, error: 'Posting tidak ditemukan.' });
+
+		const scheduleR2 = await callA<{ id: string; status: string; payloadHash: string }>(
+			'submit_proposal',
+			{
+				actionType: 'social_post.schedule',
+				params: { postId: postAId }
+			}
+		);
+		expect(scheduleR2).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+
+		const cancelDraftR1 = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'social_post.cancel',
+			params: { postId: postAId }
+		});
+		expect(cancelDraftR1).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const draftA2 = await a.run((db) =>
+			submitProposal(
+				db,
+				{ workspaceId: a.workspaceId, actor: { type: 'user', id: a.userId } },
+				{
+					actionType: 'social_post.create_draft',
+					params: {
+						title: 'Promo Terjadwal',
+						caption: 'Untuk pembatalan R2',
+						channelIds: [channelAId],
+						scheduledAt: '2099-12-26T10:00:00+07:00'
+					},
+					idempotencyKey: crypto.randomUUID(),
+					mode: 'direct'
+				}
+			)
+		);
+		expect(draftA2.kind).toBe('executed');
+		const postA2Id =
+			draftA2.kind === 'executed'
+				? ((draftA2.proposal.result as { entityId?: string } | null)?.entityId ?? '')
+				: '';
+		expect(postA2Id).toBeTruthy();
+
+		const scheduledDirect = await a.run((db) =>
+			submitProposal(
+				db,
+				{ workspaceId: a.workspaceId, actor: { type: 'user', id: a.userId } },
+				{
+					actionType: 'social_post.schedule',
+					params: { postId: postA2Id },
+					idempotencyKey: crypto.randomUUID(),
+					mode: 'direct'
+				}
+			)
+		);
+		expect(scheduledDirect.kind).toBe('executed');
+
+		const cancelSchedR2 = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'social_post.cancel',
+			params: { postId: postA2Id }
+		});
+		expect(cancelSchedR2).toMatchObject({ ok: true, data: { status: 'menunggu' } });
 	});
 });

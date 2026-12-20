@@ -135,6 +135,18 @@ _TOOLS = [
          "accountId": {"type": "string"},
          "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("list_connections", "Status kesehatan worker dan Hermes, aturan sumber email mutasi kas, serta ringkasan impor CSV terakhir (tanpa kredensial). Hanya baca.", _NO_PARAMS),
+    ("list_social_channels", "Daftar kanal media sosial workspace beserta platform, nama, handle, pageName, status, dan version. Hanya baca.",
+     {"type": "object", "properties": {
+         "platform": {"type": "string", "enum": ["facebook", "instagram", "threads", "tiktok"]},
+         "status": {"type": "string", "enum": ["aktif", "nonaktif", "perlu_sambung_ulang", "pilih_halaman"]}}, "additionalProperties": False}),
+    ("list_social_posts", "Daftar posting media sosial terbaru beserta jadwal, ringkasan caption, poster, status, dan kanal target. Hanya baca.",
+     {"type": "object", "properties": {
+         "channelId": {"type": "string"},
+         "status": {"type": "string", "enum": ["draf", "terjadwal", "terbit", "gagal", "kedaluwarsa", "dibatalkan"]},
+         "search": {"type": "string"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("get_social_post", "Detail satu posting media sosial beserta daftar kanal target, status poster tertaut, caption, dan version. Hanya baca.",
+     {"type": "object", "properties": {"postId": {"type": "string"}}, "required": ["postId"], "additionalProperties": False}),
     ("submit_proposal",
      "Satu-satunya cara mengubah data. Parameter per aksi: "
      "contact.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?, organizationId?}; "
@@ -194,8 +206,15 @@ _TOOLS = [
      "cash_reconciliation.cancel {reconciliationId}; "
      "cash_reconciliation.complete {reconciliationId}; "
      "connector.configure_bank_email {cashAccountId, senderFilter (@domain atau email resmi bank), mailboxHint? (minimal 3 karakter non-rahasia), effectiveFrom (YYYY-MM-DD)}; "
-     "connector.set_status {connectorId, status: menunggu_server|nonaktif}. "
-     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, mengirim/meretur/membatalkan/menyelesaikan/mengimpor pesanan penjualan, mencatat/mengkategorikan/mencocokkan/membatalkan/mengimpor transaksi kas dan menyelesaikan rekonsiliasi, mengatur/mengaktifkan konektor, menutup deal (menang atau kalah), dan merilis roster menunggu persetujuan operator. Jangan pernah menyatakan "
+     "connector.set_status {connectorId, status: menunggu_server|nonaktif}; "
+     "social_channel.create {platform (facebook|instagram|threads|tiktok), displayName, handle, pageName?, note?}; "
+     "social_channel.select_page {channelId, pageName}; "
+     "social_channel.set_status {channelId, status: aktif|nonaktif|perlu_sambung_ulang, note? (null mengosongkan)}; "
+     "social_post.create_draft {title, caption, channelIds (array uuid), posterId?, scheduledAt? (ISO datetime)}; "
+     "social_post.update_draft {postId, title?, caption?, channelIds?, posterId? (null mengosongkan), scheduledAt? (null mengosongkan)}; "
+     "social_post.schedule {postId, scheduledAt? (ISO datetime, waktu masa depan)}; "
+     "social_post.cancel {postId} (R1 saat draf, R2 saat terjadwal). "
+     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, mengirim/meretur/membatalkan/menyelesaikan/mengimpor pesanan penjualan, mencatat/mengkategorikan/mencocokkan/membatalkan/mengimpor transaksi kas dan menyelesaikan rekonsiliasi, mengatur/mengaktifkan konektor, menjadwalkan atau membatalkan posting medsos terjadwal, menutup deal (menang atau kalah), dan merilis roster menunggu persetujuan operator. Jangan pernah menyatakan "
      "perubahan sudah terjadi sebelum status usulan berhasil.",
      {"type": "object",
       "properties": {"actionType": {"type": "string"}, "params": {"type": "object"}},

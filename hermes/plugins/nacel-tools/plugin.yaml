@@ -28,4 +28,7 @@ provides_tools:
   - list_cash_categories
   - list_cash_reconciliations
   - list_connections
+  - list_social_channels
+  - list_social_posts
+  - get_social_post
   - submit_proposal

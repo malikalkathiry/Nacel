@@ -17,6 +17,7 @@ import {
 } from '../db/schema.js';
 import { cashCategoryKinds, cashTransactionStatuses } from '../../cash/ledger.js';
 import { dealStages } from '../../crm/deals.js';
+import { socialChannelStatuses, socialPlatforms, socialPostStatuses } from '../../medsos/posts.js';
 import { maskTail } from '../../sales/censor.js';
 import { salesChannels, salesOrderStatuses } from '../../sales/orders.js';
 import { clock, monthPattern } from '../../shift/times.js';
@@ -27,6 +28,7 @@ import {
 	listCashTransactions
 } from '../cash/read.js';
 import { listConnectionsOverview } from '../connections/read.js';
+import { getSocialPost, listSocialChannels, listSocialPosts } from '../medsos/read.js';
 import {
 	getSalesOrder,
 	listContactIdentities as listSalesContactIdentities,
@@ -121,6 +123,21 @@ const schemas = {
 		})
 		.strict(),
 	list_connections: z.object({}).strict(),
+	list_social_channels: z
+		.object({
+			platform: z.enum(socialPlatforms).optional(),
+			status: z.enum(socialChannelStatuses).optional()
+		})
+		.strict(),
+	list_social_posts: z
+		.object({
+			channelId: z.uuid().optional(),
+			status: z.enum(socialPostStatuses).optional(),
+			search,
+			limit
+		})
+		.strict(),
+	get_social_post: z.object({ postId: z.uuid() }).strict(),
 	submit_proposal: z
 		.object({
 			actionType: z.string().trim().min(1).max(60),
@@ -595,6 +612,76 @@ async function listConnectionsTool(db: Database) {
 	};
 }
 
+async function listSocialChannelsTool(
+	db: Database,
+	input: z.infer<typeof schemas.list_social_channels>
+) {
+	const rows = await listSocialChannels(db, {
+		platform: input.platform,
+		status: input.status
+	});
+	return rows.map((row) => ({
+		id: row.id,
+		platform: row.platform,
+		displayName: clip(row.displayName),
+		handle: clip(row.handle),
+		pageName: clip(row.pageName),
+		status: row.status,
+		version: row.version
+	}));
+}
+
+async function listSocialPostsTool(db: Database, input: z.infer<typeof schemas.list_social_posts>) {
+	const rows = await listSocialPosts(db, {
+		channelId: input.channelId,
+		status: input.status,
+		query: input.search,
+		limit: input.limit
+	});
+	return rows.map((row) => ({
+		id: row.id,
+		title: clip(row.title),
+		caption: clip(row.caption),
+		posterId: row.posterId,
+		posterTitle: clip(row.posterTitle),
+		posterStatus: row.posterStatus,
+		scheduledAt: row.scheduledAt,
+		status: row.status,
+		channels: row.channels.map((channel) => ({
+			id: channel.id,
+			platform: channel.platform,
+			displayName: clip(channel.displayName),
+			status: channel.status
+		})),
+		version: row.version
+	}));
+}
+
+async function getSocialPostTool(db: Database, input: z.infer<typeof schemas.get_social_post>) {
+	const row = await getSocialPost(db, input.postId);
+	if (!row) return null;
+	return {
+		id: row.id,
+		title: clip(row.title),
+		caption: clip(row.caption),
+		posterId: row.posterId,
+		posterTitle: clip(row.posterTitle),
+		posterStatus: row.posterStatus,
+		scheduledAt: row.scheduledAt,
+		status: row.status,
+		errorReason: clip(row.errorReason),
+		approvedAt: row.approvedAt,
+		channels: row.channels.map((channel) => ({
+			id: channel.id,
+			platform: channel.platform,
+			displayName: clip(channel.displayName),
+			handle: clip(channel.handle),
+			status: channel.status
+		})),
+		version: row.version
+	};
+}
+
 async function submit(
 	db: Database,
 	context: ToolContext,
@@ -710,6 +797,14 @@ export async function runTool(
 			return { ok: true, data: await listCashReconciliationsTool(db, input) };
 		case 'list_connections':
 			return { ok: true, data: await listConnectionsTool(db) };
+		case 'list_social_channels':
+			return { ok: true, data: await listSocialChannelsTool(db, input) };
+		case 'list_social_posts':
+			return { ok: true, data: await listSocialPostsTool(db, input) };
+		case 'get_social_post': {
+			const data = await getSocialPostTool(db, input);
+			return data ? { ok: true, data } : { ok: false, error: 'Posting tidak ditemukan.' };
+		}
 		case 'submit_proposal':
 			return submit(db, context, input);
 	}
