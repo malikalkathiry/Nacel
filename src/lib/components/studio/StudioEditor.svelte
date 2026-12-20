@@ -34,6 +34,7 @@
 		createHistoryState,
 		markOwnSave,
 		markOwnVersionBump,
+		markTitleDirty,
 		pushHistoryScene,
 		replaceTopHistoryScene,
 		stepRedo,
@@ -248,6 +249,7 @@
 		feedback = '';
 		try {
 			const sentVersion = poster.version;
+			const sentEditSeq = $state.snapshot(histState).editSeq;
 			const fd = new FormData();
 			fd.set('idempotencyKey', crypto.randomUUID());
 			fd.set('expectedVersion', String(sentVersion));
@@ -268,11 +270,19 @@
 				const data = result.data as
 					{ done?: string; revisionId?: string | null; version?: number } | undefined;
 				if (data?.revisionId) {
-					histState = markOwnSave(histState, data.version ?? sentVersion + 1);
+					histState = markOwnSave(
+						$state.snapshot(histState),
+						data.version ?? sentVersion + 1,
+						sentEditSeq
+					);
 					await goto(resolve('/(app)/studio/[id]', { id: data.revisionId }));
 					return true;
 				}
-				histState = markOwnSave(histState, data?.version ?? sentVersion + 1);
+				histState = markOwnSave(
+					$state.snapshot(histState),
+					data?.version ?? sentVersion + 1,
+					sentEditSeq
+				);
 				feedback = data?.done ?? 'Draf tersimpan.';
 				await invalidate('studio:detail');
 				return true;
@@ -310,7 +320,7 @@
 	async function triggerRender() {
 		if (dirty) {
 			const ok = await persistScene(scene);
-			if (!ok) return;
+			if (!ok || dirty) return;
 		}
 		rendering = true;
 		errorMsg = '';
@@ -328,7 +338,7 @@
 				return;
 			}
 			if (result.type === 'success') {
-				histState = markOwnVersionBump(histState, sentVersion + 1);
+				histState = markOwnVersionBump($state.snapshot(histState), sentVersion + 1);
 				feedback = 'Render PNG dimasukkan ke antrean worker.';
 				await invalidate('studio:detail');
 			}
@@ -574,7 +584,7 @@
 				maxlength={120}
 				bind:value={title}
 				oninput={() => {
-					histState = { ...histState, dirty: true };
+					histState = markTitleDirty($state.snapshot(histState));
 				}}
 			/>
 			<span

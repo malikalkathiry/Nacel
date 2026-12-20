@@ -9,6 +9,7 @@ export type StudioHistoryState = {
 	posterId: string;
 	syncedVersion: number;
 	ownVersion: number | null;
+	editSeq: number;
 };
 
 export function createHistoryState(
@@ -23,7 +24,8 @@ export function createHistoryState(
 		dirty: false,
 		posterId,
 		syncedVersion: version,
-		ownVersion: null
+		ownVersion: null,
+		editSeq: 0
 	};
 }
 
@@ -34,7 +36,13 @@ export function pushHistoryScene(
 	const snap = structuredClone(nextScene);
 	const entries = [...state.entries.slice(0, state.index + 1), snap].slice(-MAX_STUDIO_HISTORY);
 	return {
-		state: { ...state, entries, index: entries.length - 1, dirty: true },
+		state: {
+			...state,
+			entries,
+			index: entries.length - 1,
+			dirty: true,
+			editSeq: state.editSeq + 1
+		},
 		scene: structuredClone(snap)
 	};
 }
@@ -46,7 +54,13 @@ export function replaceTopHistoryScene(
 	const snap = structuredClone(nextScene);
 	const entries = [...state.entries.slice(0, state.index), snap];
 	return {
-		state: { ...state, entries, index: entries.length - 1, dirty: true },
+		state: {
+			...state,
+			entries,
+			index: entries.length - 1,
+			dirty: true,
+			editSeq: state.editSeq + 1
+		},
 		scene: structuredClone(snap)
 	};
 }
@@ -57,7 +71,7 @@ export function stepUndo(
 	if (state.index <= 0) return null;
 	const index = state.index - 1;
 	return {
-		state: { ...state, index, dirty: true },
+		state: { ...state, index, dirty: true, editSeq: state.editSeq + 1 },
 		scene: structuredClone(state.entries[index])
 	};
 }
@@ -68,13 +82,22 @@ export function stepRedo(
 	if (state.index >= state.entries.length - 1) return null;
 	const index = state.index + 1;
 	return {
-		state: { ...state, index, dirty: true },
+		state: { ...state, index, dirty: true, editSeq: state.editSeq + 1 },
 		scene: structuredClone(state.entries[index])
 	};
 }
 
-export function markOwnSave(state: StudioHistoryState, newVersion: number): StudioHistoryState {
-	return { ...state, dirty: false, ownVersion: newVersion };
+export function markTitleDirty(state: StudioHistoryState): StudioHistoryState {
+	return { ...state, dirty: true, editSeq: state.editSeq + 1 };
+}
+
+export function markOwnSave(
+	state: StudioHistoryState,
+	newVersion: number,
+	sentEditSeq?: number
+): StudioHistoryState {
+	const unchanged = sentEditSeq === undefined || state.editSeq === sentEditSeq;
+	return { ...state, dirty: unchanged ? false : true, ownVersion: newVersion };
 }
 
 export function markOwnVersionBump(

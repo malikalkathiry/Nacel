@@ -11,6 +11,7 @@ import {
 	createHistoryState,
 	markOwnSave,
 	markOwnVersionBump,
+	markTitleDirty,
 	MAX_STUDIO_HISTORY,
 	pushHistoryScene,
 	stepRedo,
@@ -410,5 +411,39 @@ describe('studio editor rute dan aksi browser', () => {
 		}
 		expect(capped.entries).toHaveLength(MAX_STUDIO_HISTORY);
 		expect(capped.index).toBe(MAX_STUDIO_HISTORY - 1);
+	});
+
+	it('tetap menandai belum tersimpan bila kanvas atau judul diubah saat permintaan Simpan draf berjalan', () => {
+		const initial = createStarterScene('canvas-v1');
+		let hist = createHistoryState('poster-race', 1, initial);
+		const first = pushHistoryScene(hist, {
+			...initial,
+			background: { color: '#223344' }
+		});
+		hist = first.state;
+		const sentEditSeq = hist.editSeq;
+
+		const midSave = pushHistoryScene(hist, {
+			...first.scene,
+			background: { color: '#556677' }
+		});
+		hist = midSave.state;
+		expect(hist.editSeq).toBeGreaterThan(sentEditSeq);
+
+		hist = markOwnSave(hist, 2, sentEditSeq);
+		expect(hist.dirty).toBe(true);
+		const synced = syncServerPoster(hist, 'poster-race', 2, first.scene);
+		expect(synced.kind).toBe('own_update');
+		expect(synced.state.dirty).toBe(true);
+		expect(synced.state.syncedVersion).toBe(2);
+		expect(synced.state.entries.at(-1)?.background.color).toBe('#556677');
+
+		const nextSeq = synced.state.editSeq;
+		const withTitleEdit = markTitleDirty(synced.state);
+		const savedWithTitleRace = markOwnSave(withTitleEdit, 3, nextSeq);
+		expect(savedWithTitleRace.dirty).toBe(true);
+
+		const cleanSave = markOwnSave(savedWithTitleRace, 4, savedWithTitleRace.editSeq);
+		expect(cleanSave.dirty).toBe(false);
 	});
 });
