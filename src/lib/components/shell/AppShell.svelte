@@ -8,6 +8,7 @@
 	import Logo from '#lib/components/brand/Logo.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
+	import AgentLauncher from './AgentLauncher.svelte';
 	import BottomTabs from './BottomTabs.svelte';
 	import SidebarNav from './SidebarNav.svelte';
 
@@ -61,6 +62,7 @@
 </div>
 
 <BottomTabs {pendingApprovals} onOpenMenu={() => (menuOpen = true)} />
+<AgentLauncher />
 
 <Sheet.Root bind:open={menuOpen}>
 	<Sheet.Content side="left" class="w-72 gap-0 bg-sidebar p-0 md:hidden">

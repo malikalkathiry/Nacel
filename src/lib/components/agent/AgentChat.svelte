@@ -1,0 +1,259 @@
+<script lang="ts">
+	import { deserialize } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import Send from '@lucide/svelte/icons/send';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { actorLabels, formatDateTime, statusLabels } from '#lib/format.js';
+	import type { ChatData } from './chat.js';
+
+	let {
+		data,
+		refresh,
+		prefill = ''
+	}: { data: ChatData; refresh: () => Promise<void>; prefill?: string } = $props();
+	let sending = $state(false);
+	let deciding = $state(false);
+	let draft = $derived(prefill);
+	let formError = $state<string | null>(null);
+	let decisionError = $state<string | null>(null);
+
+	const runActive = $derived(data.run?.status === 'antre' || data.run?.status === 'berjalan');
+	const blocked = $derived(data.agentPaused || data.circuitSeconds > 0);
+
+	const failureMessages: Record<string, string> = {
+		waktu_habis: 'Agen terlalu lama menjawab dan dihentikan. Coba pesan yang lebih singkat.',
+		penyedia_penuh:
+			'Batas pemakaian layanan AI sedang penuh. Stok, PO, Persetujuan, dan Audit tetap berfungsi.',
+		dihentikan: 'Pekerjaan agen dihentikan.',
+		agen_dijeda: 'Agen dijeda saat sedang bekerja.',
+		jawaban_kosong: 'Agen tidak memberi jawaban. Coba kirim ulang.',
+		worker_mati: 'Agen tidak aktif saat ini. Coba lagi sebentar lagi.',
+		antre_kedaluwarsa: 'Agen tidak aktif saat ini. Coba lagi sebentar lagi.',
+		hermes_gagal: 'Agen tidak dapat dihubungi saat ini. Coba lagi sebentar lagi.'
+	};
+	const failureText = $derived(
+		data.run && ['gagal', 'dihentikan'].includes(data.run.status)
+			? (failureMessages[data.run.errorCode ?? ''] ?? 'Agen gagal menyelesaikan pesan ini.')
+			: null
+	);
+
+	type Entry =
+		| { kind: 'pesan'; at: number; id: string; role: string; content: string }
+		| { kind: 'usulan'; at: number; proposal: ChatData['proposals'][number] };
+
+	const timeline = $derived(
+		[
+			...data.messages.map((item): Entry => ({
+				kind: 'pesan',
+				at: new Date(item.createdAt).getTime(),
+				id: item.id,
+				role: item.role,
+				content: item.content
+			})),
+			...data.proposals.map((proposal): Entry => ({
+				kind: 'usulan',
+				at: new Date(proposal.createdAt).getTime(),
+				proposal
+			}))
+		].sort((a, b) => a.at - b.at)
+	);
+
+	$effect(() => {
+		if (!runActive) return;
+		const timer = setInterval(() => void refresh(), 1500);
+		return () => clearInterval(timer);
+	});
+
+	async function postAction(path: string, body: FormData) {
+		const response = await fetch(path, {
+			method: 'POST',
+			body,
+			headers: { 'x-sveltekit-action': 'true' }
+		});
+		return deserialize(await response.text());
+	}
+
+	async function send(event: SubmitEvent) {
+		event.preventDefault();
+		sending = true;
+		formError = null;
+		const body = new FormData();
+		body.set('prompt', draft);
+		body.set('threadId', data.threadId ?? '');
+		try {
+			const result = await postAction(`${resolve('/(app)/agen')}?/send`, body);
+			if (result.type === 'success') draft = '';
+			else if (result.type === 'failure')
+				formError = (result.data?.message as string | undefined) ?? 'Pesan gagal dikirim.';
+			else formError = 'Pesan gagal dikirim.';
+			await refresh();
+		} catch {
+			formError = 'Pesan gagal dikirim. Periksa koneksi lalu coba lagi.';
+		} finally {
+			sending = false;
+		}
+	}
+
+	async function decide(proposal: ChatData['proposals'][number], decision: 'setuju' | 'tolak') {
+		deciding = true;
+		decisionError = null;
+		const body = new FormData();
+		body.set('proposalId', proposal.id);
+		body.set('payloadHash', proposal.payloadHash);
+		body.set('decision', decision);
+		try {
+			const result = await postAction(`${resolve('/(app)/persetujuan')}?/decide`, body);
+			if (result.type === 'failure')
+				decisionError = (result.data?.message as string | undefined) ?? 'Keputusan gagal.';
+			await Promise.all([refresh(), invalidateAll()]);
+		} catch {
+			decisionError = 'Keputusan gagal. Periksa koneksi lalu coba lagi.';
+		} finally {
+			deciding = false;
+		}
+	}
+
+	const isActionable = (proposal: ChatData['proposals'][number]) =>
+		proposal.status === 'menunggu' && new Date(proposal.expiresAt).getTime() > Date.now();
+</script>
+
+<div class="flex h-full min-h-0 flex-col gap-4">
+	{#if data.agentPaused}
+		<p class="rounded-lg border bg-muted px-4 py-3 text-sm" role="status">
+			Agen sedang dijeda. Lanjutkan agen di halaman Persetujuan untuk memakai chat.
+		</p>
+	{:else if data.circuitSeconds > 0}
+		<p class="rounded-lg border bg-muted px-4 py-3 text-sm" role="status">
+			Batas pemakaian layanan AI sedang penuh. Stok, PO, Persetujuan, dan Audit tetap berfungsi.
+			Coba lagi sekitar {data.circuitSeconds} detik lagi.
+		</p>
+	{/if}
+
+	<section
+		class="flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto rounded-xl border bg-card p-4"
+		aria-live="polite"
+		aria-label="Percakapan dengan agen"
+	>
+		{#if timeline.length === 0 && !runActive}
+			<div class="flex flex-1 flex-col items-center justify-center gap-3 py-10 text-center">
+				<span
+					class="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground"
+				>
+					<Sparkles class="size-6" />
+				</span>
+				<h2 class="text-base font-medium">Belum ada percakapan</h2>
+				<p class="max-w-sm text-sm text-muted-foreground">
+					Mulai dengan menanyakan stok sebuah produk atau meminta agen mencatat kontak baru.
+				</p>
+			</div>
+		{/if}
+
+		{#each timeline as entry (entry.kind === 'pesan' ? entry.id : entry.proposal.id)}
+			{#if entry.kind === 'pesan'}
+				<div class="flex {entry.role === 'user' ? 'justify-end' : 'justify-start'}">
+					<p
+						class="max-w-[85%] rounded-2xl px-4 py-2 text-sm break-words whitespace-pre-wrap {entry.role ===
+						'user'
+							? 'bg-primary text-primary-foreground'
+							: 'bg-muted'}"
+					>
+						{entry.content}
+					</p>
+				</div>
+			{:else}
+				{@const proposal = entry.proposal}
+				<article class="flex flex-col gap-3 rounded-xl border bg-background p-4">
+					<div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+						<span class="rounded-full bg-muted px-2 py-0.5 font-medium">{proposal.riskClass}</span>
+						<span>{actorLabels.agent} mengusulkan</span>
+						<span>·</span>
+						<span>{formatDateTime(proposal.createdAt)}</span>
+					</div>
+					<h2 class="text-sm font-medium">{proposal.summary}</h2>
+					{#if proposal.impacts.length > 0}
+						<ul class="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
+							{#each proposal.impacts as impact (impact)}
+								<li>{impact}</li>
+							{/each}
+						</ul>
+					{/if}
+					{#if isActionable(proposal)}
+						<div class="flex flex-wrap gap-2">
+							<Button disabled={deciding} onclick={() => decide(proposal, 'setuju')}>
+								Setujui
+							</Button>
+							<Button
+								variant="outline"
+								disabled={deciding}
+								onclick={() => decide(proposal, 'tolak')}
+							>
+								Tolak
+							</Button>
+						</div>
+					{:else}
+						<p class="text-xs text-muted-foreground">
+							{statusLabels[proposal.status] ?? proposal.status}
+							{#if proposal.error}· {proposal.error}{/if}
+						</p>
+					{/if}
+				</article>
+			{/if}
+		{/each}
+
+		{#if runActive}
+			<div class="flex justify-start">
+				<p
+					class="max-w-[85%] rounded-2xl bg-muted px-4 py-2 text-sm break-words whitespace-pre-wrap"
+				>
+					{data.liveText ||
+						(data.run?.status === 'antre' ? 'Menunggu giliran…' : 'Agen sedang bekerja…')}
+				</p>
+			</div>
+		{/if}
+
+		{#if failureText}
+			<p
+				class="rounded-lg border border-destructive/40 px-4 py-3 text-sm text-destructive"
+				role="alert"
+			>
+				{failureText}
+			</p>
+		{/if}
+
+		{#if decisionError}
+			<p
+				class="rounded-lg border border-destructive/40 px-4 py-3 text-sm text-destructive"
+				role="alert"
+			>
+				{decisionError}
+			</p>
+		{/if}
+	</section>
+
+	{#if formError}
+		<p
+			class="rounded-lg border border-destructive/40 px-4 py-3 text-sm text-destructive"
+			role="alert"
+		>
+			{formError}
+		</p>
+	{/if}
+
+	<form onsubmit={send} class="flex items-end gap-2">
+		<label class="sr-only" for="prompt">Pesan untuk agen</label>
+		<textarea
+			id="prompt"
+			bind:value={draft}
+			rows="2"
+			maxlength="2000"
+			required
+			placeholder="Tulis pesan untuk agen"
+			class="min-h-12 flex-1 resize-none rounded-xl border bg-background px-4 py-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+		></textarea>
+		<Button type="submit" size="lg" disabled={sending || runActive || blocked}>
+			<Send class="size-4" /> Kirim
+		</Button>
+	</form>
+</div>
