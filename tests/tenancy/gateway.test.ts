@@ -3,6 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
 import { pendingApprovalCount } from '../../src/lib/server/gateway/read.ts';
 import {
+	findAction,
+	forbiddenActions,
+	registeredActionTypes
+} from '../../src/lib/server/gateway/registry.ts';
+import {
 	cancelProposal,
 	decideAndExecute,
 	decideProposal,
@@ -541,5 +546,82 @@ describe('integritas tabel proposals', () => {
 			)
 		);
 		expect(reopen).toBeDefined();
+	});
+});
+
+describe('paritas registri aksi', () => {
+	it('mempertahankan daftar aksi dan API findAction/forbiddenActions', () => {
+		const expected = [
+			'organization.create',
+			'contact.create',
+			'contact.update',
+			'contact.archive',
+			'organization.update',
+			'organization.archive',
+			'lead.create',
+			'lead.set_status',
+			'lead.convert',
+			'deal.create',
+			'deal.move_stage',
+			'product.create',
+			'product.set_price',
+			'poster.create_draft',
+			'poster.update_slots',
+			'poster.approve',
+			'supplier.create',
+			'supplier_price.set',
+			'po.create_draft',
+			'po.place',
+			'po.receive',
+			'stock_location.create',
+			'stock.adjust',
+			'staff.create',
+			'staff.update',
+			'staff.archive',
+			'shift_type.create',
+			'shift_type.update',
+			'shift_type.archive',
+			'shift.assign',
+			'shift.remove',
+			'roster.release',
+			'sales_order.create',
+			'sales_order.set_status',
+			'sales_order.ship',
+			'sales_order.return',
+			'sales_import.create',
+			'sales_import.cancel',
+			'sales_import.commit',
+			'contact_identity.link',
+			'contact_identity.unlink',
+			'cash_account.create',
+			'cash_account.archive',
+			'cash_category.create',
+			'cash_category.archive',
+			'cash_transaction.create_draft',
+			'cash_transaction.record_in',
+			'cash_transaction.record_out',
+			'cash_transaction.categorize',
+			'cash_transaction.match',
+			'cash_transaction.void',
+			'cash_import.create',
+			'cash_import.cancel',
+			'cash_import.commit',
+			'cash_reconciliation.start',
+			'cash_reconciliation.toggle',
+			'cash_reconciliation.cancel',
+			'cash_reconciliation.complete'
+		];
+		expect(registeredActionTypes()).toEqual(expected);
+		for (const actionType of expected) {
+			expect(findAction(actionType)?.type).toBe(actionType);
+		}
+		expect(findAction('unknown.action')).toBeUndefined();
+		expect([...forbiddenActions]).toEqual([
+			'payment.transfer',
+			'payment.refund',
+			'payout.release',
+			'erp.restructure',
+			'data.purge'
+		]);
 	});
 });

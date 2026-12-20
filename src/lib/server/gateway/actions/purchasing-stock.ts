@@ -1,0 +1,494 @@
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Database } from '../../db/context.js';
+import {
+	products,
+	purchaseOrderLines,
+	purchaseOrders,
+	stockLocations,
+	stockMovements,
+	supplierPrices,
+	suppliers
+} from '../../db/schema.js';
+import { ActionError, type ActionDefinition } from '../types.js';
+import {
+	define,
+	optionalText,
+	orderTotal,
+	phoneE164,
+	priceIdr,
+	provenance,
+	quantity,
+	requireLocation,
+	rupiah,
+	signedQuantity,
+	text
+} from './shared.js';
+
+const supplierCreate = define({
+	type: 'supplier.create',
+	risk: 'R1',
+	schema: z
+		.object({
+			name: text(120),
+			phoneE164: phoneE164.optional(),
+			email: z.email().max(254).optional(),
+			address: optionalText(500),
+			leadTimeDays: z.number().int().min(0).max(365).optional(),
+			notes: optionalText(1000)
+		})
+		.strict(),
+	describe: (params) => ({
+		summary: `Tambah pemasok "${params.name}"`,
+		impacts: ['Membuat satu pemasok baru. Tidak ada pesanan yang dibuat.']
+	}),
+	execute: async (db, params, context) => {
+		const [row] = await db
+			.insert(suppliers)
+			.values({ workspaceId: context.workspaceId, ...params, ...provenance(context) })
+			.returning({ id: suppliers.id, name: suppliers.name, version: suppliers.version });
+		return { entityType: 'supplier', entityId: row.id, before: null, after: row };
+	}
+});
+
+const supplierPriceSet = define({
+	type: 'supplier_price.set',
+	risk: 'R1',
+	schema: z
+		.object({
+			supplierId: z.uuid(),
+			productId: z.uuid(),
+			unitPriceIdr: priceIdr,
+			minQty: quantity.refine((value) => Number(value) > 0).default('1')
+		})
+		.strict(),
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ supplier: suppliers.name, product: products.name })
+			.from(suppliers)
+			.innerJoin(products, eq(products.id, params.productId))
+			.where(eq(suppliers.id, params.supplierId));
+		return {
+			summary: `Atur harga ${row?.product ?? 'produk'} dari ${row?.supplier ?? 'pemasok'}: ${rupiah(params.unitPriceIdr)}`,
+			impacts: ['Menyimpan atau mengganti harga acuan. PO yang sudah ada tidak berubah.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [supplier] = await db
+			.select({ id: suppliers.id })
+			.from(suppliers)
+			.where(
+				and(
+					eq(suppliers.workspaceId, context.workspaceId),
+					eq(suppliers.id, params.supplierId),
+					sql`${suppliers.archivedAt} IS NULL`
+				)
+			);
+		const [product] = await db
+			.select({ id: products.id })
+			.from(products)
+			.where(
+				and(
+					eq(products.workspaceId, context.workspaceId),
+					eq(products.id, params.productId),
+					sql`${products.archivedAt} IS NULL`
+				)
+			);
+		if (!supplier || !product) throw new ActionError('Pemasok atau produk tidak ditemukan');
+		const [row] = await db
+			.insert(supplierPrices)
+			.values({ workspaceId: context.workspaceId, ...params, ...provenance(context) })
+			.onConflictDoUpdate({
+				target: [supplierPrices.workspaceId, supplierPrices.supplierId, supplierPrices.productId],
+				set: {
+					unitPriceIdr: params.unitPriceIdr,
+					minQty: params.minQty,
+					updatedAt: sql`now()`
+				}
+			})
+			.returning({ id: supplierPrices.id, unitPriceIdr: supplierPrices.unitPriceIdr });
+		return { entityType: 'supplier_price', entityId: row.id, before: null, after: row };
+	}
+});
+
+const purchaseLine = z
+	.object({
+		productId: z.uuid(),
+		qty: quantity.refine((value) => Number(value) > 0),
+		unitPriceIdr: priceIdr
+	})
+	.strict();
+
+const poCreateDraft = define({
+	type: 'po.create_draft',
+	risk: 'R1',
+	schema: z
+		.object({
+			supplierId: z.uuid(),
+			lines: z
+				.array(purchaseLine)
+				.min(1)
+				.max(50)
+				.refine((lines) => new Set(lines.map((line) => line.productId)).size === lines.length),
+			expectedOn: z.iso.date().optional(),
+			note: optionalText(500)
+		})
+		.strict(),
+	describe: async (params, db) => {
+		const [supplier] = await db
+			.select({ name: suppliers.name })
+			.from(suppliers)
+			.where(eq(suppliers.id, params.supplierId));
+		const total = await orderTotal(db, params.lines);
+		return {
+			summary: `Buat draf PO ke ${supplier?.name ?? 'pemasok'}: ${params.lines.length} barang, ${rupiah(total)}`,
+			impacts: [
+				'Membuat satu PO berstatus Draf. Stok tidak berubah dan tidak ada pesan terkirim.',
+				'Draf bisa dipesan atau dibatalkan nanti.'
+			]
+		};
+	},
+	execute: async (db, params, context) => {
+		const [supplier] = await db
+			.select({ id: suppliers.id, archivedAt: suppliers.archivedAt })
+			.from(suppliers)
+			.where(
+				and(eq(suppliers.workspaceId, context.workspaceId), eq(suppliers.id, params.supplierId))
+			);
+		if (!supplier || supplier.archivedAt)
+			throw new ActionError('Pemasok tidak ditemukan atau sudah diarsipkan');
+		const found = await db
+			.select({ id: products.id })
+			.from(products)
+			.where(
+				and(
+					eq(products.workspaceId, context.workspaceId),
+					inArray(
+						products.id,
+						params.lines.map((line) => line.productId)
+					),
+					sql`${products.archivedAt} IS NULL`
+				)
+			);
+		if (found.length !== params.lines.length)
+			throw new ActionError('Ada produk yang tidak ditemukan atau sudah diarsipkan');
+
+		await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`po:${context.workspaceId}`}))`);
+		const next = await db.execute<{ seq: number }>(sql`
+			SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM purchase_orders WHERE workspace_id = ${context.workspaceId}
+		`);
+		const seq = Number(next.rows[0].seq);
+		const total = await orderTotal(db, params.lines);
+		const [order] = await db
+			.insert(purchaseOrders)
+			.values({
+				workspaceId: context.workspaceId,
+				seq,
+				number: `PO-${String(seq).padStart(4, '0')}`,
+				supplierId: params.supplierId,
+				totalIdr: total,
+				expectedOn: params.expectedOn ?? null,
+				note: params.note ?? null,
+				...provenance(context)
+			})
+			.returning({ id: purchaseOrders.id, number: purchaseOrders.number });
+		await db.insert(purchaseOrderLines).values(
+			params.lines.map((line) => ({
+				workspaceId: context.workspaceId,
+				poId: order.id,
+				productId: line.productId,
+				qty: line.qty,
+				unitPriceIdr: line.unitPriceIdr
+			}))
+		);
+		return {
+			entityType: 'purchase_order',
+			entityId: order.id,
+			before: null,
+			after: { number: order.number, totalIdr: total, lines: params.lines.length, status: 'draf' }
+		};
+	}
+});
+
+async function lockOrder(db: Database, workspaceId: string, poId: string, status: string) {
+	const [order] = await db
+		.select({
+			id: purchaseOrders.id,
+			number: purchaseOrders.number,
+			status: purchaseOrders.status,
+			totalIdr: purchaseOrders.totalIdr
+		})
+		.from(purchaseOrders)
+		.where(and(eq(purchaseOrders.workspaceId, workspaceId), eq(purchaseOrders.id, poId)))
+		.for('update');
+	if (!order) throw new ActionError('PO tidak ditemukan');
+	if (order.status !== status) throw new ActionError(`PO harus berstatus ${status}`);
+	return order;
+}
+
+const poPlace = define({
+	type: 'po.place',
+	risk: 'R2',
+	schema: z.object({ poId: z.uuid() }).strict(),
+	describe: async (params, db) => {
+		const [order] = await db
+			.select({ number: purchaseOrders.number, total: purchaseOrders.totalIdr })
+			.from(purchaseOrders)
+			.where(eq(purchaseOrders.id, params.poId));
+		return {
+			summary: `Pesan ${order?.number ?? 'PO'}: ${rupiah(order?.total ?? 0)}`,
+			impacts: [
+				'Mengubah status PO dari Draf menjadi Dipesan.',
+				'Stok belum berubah sampai barang diterima.',
+				'Tidak ada pesan terkirim ke pemasok. Teks siap salin tersedia di halaman PO.'
+			]
+		};
+	},
+	baseTargets: (params) => [{ table: 'purchase_orders', id: params.poId }],
+	execute: async (db, params, context) => {
+		const order = await lockOrder(db, context.workspaceId, params.poId, 'draf');
+		await db
+			.update(purchaseOrders)
+			.set({
+				status: 'dipesan',
+				version: sql`${purchaseOrders.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(eq(purchaseOrders.workspaceId, context.workspaceId), eq(purchaseOrders.id, params.poId))
+			);
+		return {
+			entityType: 'purchase_order',
+			entityId: params.poId,
+			before: { status: 'draf' },
+			after: { status: 'dipesan', number: order.number }
+		};
+	}
+});
+
+const poReceive = define({
+	type: 'po.receive',
+	risk: 'R2',
+	schema: z
+		.object({
+			poId: z.uuid(),
+			lines: z
+				.array(
+					z
+						.object({
+							lineId: z.uuid(),
+							qty: quantity.refine((value) => Number(value) > 0),
+							locationId: z.uuid().optional(),
+							batch: optionalText(60),
+							expiresOn: z.iso.date().optional()
+						})
+						.strict()
+				)
+				.min(1)
+				.max(50)
+				.refine((lines) => new Set(lines.map((line) => line.lineId)).size === lines.length)
+		})
+		.strict(),
+	describe: async (params, db) => {
+		const [order] = await db
+			.select({ number: purchaseOrders.number })
+			.from(purchaseOrders)
+			.where(eq(purchaseOrders.id, params.poId));
+		return {
+			summary: `Terima barang ${order?.number ?? 'PO'}: ${params.lines.length} baris`,
+			impacts: [
+				'Menambah stok sesuai jumlah yang diterima, tercatat di buku stok.',
+				'PO selesai otomatis bila semua baris sudah diterima penuh.'
+			]
+		};
+	},
+	baseTargets: (params) => [{ table: 'purchase_orders', id: params.poId }],
+	execute: async (db, params, context) => {
+		const order = await lockOrder(db, context.workspaceId, params.poId, 'dipesan');
+		const lines = await db
+			.select()
+			.from(purchaseOrderLines)
+			.where(
+				and(
+					eq(purchaseOrderLines.workspaceId, context.workspaceId),
+					eq(purchaseOrderLines.poId, params.poId)
+				)
+			)
+			.for('update');
+		const byId = new Map(lines.map((line) => [line.id, line]));
+		const received = new Map<string, number>();
+
+		for (const entry of params.lines) {
+			const line = byId.get(entry.lineId);
+			if (!line) throw new ActionError('Baris PO tidak ditemukan');
+			const remaining = Number(line.qty) - Number(line.receivedQty);
+			if (Number(entry.qty) > remaining + 1e-9)
+				throw new ActionError('Jumlah diterima melebihi sisa pesanan');
+			await requireLocation(db, context.workspaceId, entry.locationId);
+			await db.insert(stockMovements).values({
+				workspaceId: context.workspaceId,
+				productId: line.productId,
+				qtyDelta: entry.qty,
+				reason: 'penerimaan',
+				sourceKey: `proposal:${context.proposalId}:${line.id}`,
+				poLineId: line.id,
+				locationId: entry.locationId ?? null,
+				batch: entry.batch ?? null,
+				expiresOn: entry.expiresOn ?? null,
+				...provenance(context)
+			});
+			await db
+				.update(purchaseOrderLines)
+				.set({ receivedQty: sql`${purchaseOrderLines.receivedQty} + ${entry.qty}::numeric` })
+				.where(
+					and(
+						eq(purchaseOrderLines.workspaceId, context.workspaceId),
+						eq(purchaseOrderLines.id, line.id)
+					)
+				);
+			received.set(line.id, Number(entry.qty));
+		}
+
+		const complete = lines.every(
+			(line) => Number(line.receivedQty) + (received.get(line.id) ?? 0) >= Number(line.qty) - 1e-9
+		);
+		const status = complete ? 'selesai' : 'dipesan';
+		await db
+			.update(purchaseOrders)
+			.set({ status, version: sql`${purchaseOrders.version} + 1`, updatedAt: sql`now()` })
+			.where(
+				and(eq(purchaseOrders.workspaceId, context.workspaceId), eq(purchaseOrders.id, params.poId))
+			);
+		return {
+			entityType: 'purchase_order',
+			entityId: params.poId,
+			before: { status: 'dipesan' },
+			after: { status, number: order.number, linesReceived: params.lines.length }
+		};
+	}
+});
+
+const stockLocationCreate = define({
+	type: 'stock_location.create',
+	risk: 'R1',
+	schema: z.object({ name: text(80), parentId: z.uuid().optional() }).strict(),
+	describe: (params) => ({
+		summary: `Tambah lokasi stok "${params.name}"`,
+		impacts: ['Membuat satu lokasi penyimpanan baru. Tidak mengubah angka stok.']
+	}),
+	execute: async (db, params, context) => {
+		if (params.parentId) {
+			const [parent] = await db
+				.select({ id: stockLocations.id })
+				.from(stockLocations)
+				.where(
+					and(
+						eq(stockLocations.workspaceId, context.workspaceId),
+						eq(stockLocations.id, params.parentId)
+					)
+				);
+			if (!parent) throw new ActionError('Lokasi induk tidak ditemukan');
+		}
+		const [row] = await db
+			.insert(stockLocations)
+			.values({ workspaceId: context.workspaceId, ...params, ...provenance(context) })
+			.returning({ id: stockLocations.id, name: stockLocations.name });
+		return { entityType: 'stock_location', entityId: row.id, before: null, after: row };
+	}
+});
+
+const stockAdjust = define({
+	type: 'stock.adjust',
+	risk: 'R2',
+	schema: z
+		.object({
+			productId: z.uuid(),
+			qtyDelta: signedQuantity,
+			reason: z.enum(['penyesuaian', 'rusak']),
+			note: optionalText(300),
+			locationId: z.uuid().optional(),
+			batch: optionalText(60),
+			expiresOn: z.iso.date().optional()
+		})
+		.strict()
+		.refine((value) => value.reason !== 'rusak' || value.qtyDelta.startsWith('-')),
+	describe: async (params, db) => {
+		const [product] = await db
+			.select({ name: products.name, unit: products.unit })
+			.from(products)
+			.where(eq(products.id, params.productId));
+		const label = params.reason === 'rusak' ? 'Catat barang rusak' : 'Sesuaikan stok';
+		const sign = params.qtyDelta.startsWith('-') ? '' : '+';
+		return {
+			summary:
+				`${label}: ${product?.name ?? 'produk'}, ${sign}${params.qtyDelta} ${product?.unit ?? ''}`.trim(),
+			impacts: [
+				'Mengubah angka stok produk ini.',
+				'Tercatat sebagai pergerakan baru di buku stok, bukan menimpa angka lama.'
+			]
+		};
+	},
+	baseTargets: (params) => [{ table: 'products', id: params.productId }],
+	execute: async (db, params, context) => {
+		const locked = await db
+			.select({ id: products.id, name: products.name, archivedAt: products.archivedAt })
+			.from(products)
+			.where(and(eq(products.workspaceId, context.workspaceId), eq(products.id, params.productId)))
+			.for('update');
+		const product = locked[0];
+		if (!product || product.archivedAt)
+			throw new ActionError('Produk tidak ditemukan atau sudah diarsipkan');
+
+		await requireLocation(db, context.workspaceId, params.locationId);
+
+		const balance = await db.execute<{ on_hand: string; bucket: string }>(sql`
+			SELECT COALESCE(SUM(qty_delta), 0) AS on_hand,
+				COALESCE(SUM(qty_delta) FILTER (WHERE location_id IS NOT DISTINCT FROM ${params.locationId ?? null}::uuid
+					AND batch IS NOT DISTINCT FROM ${params.batch ?? null}::text
+					AND expires_on IS NOT DISTINCT FROM ${params.expiresOn ?? null}::date), 0) AS bucket
+			FROM stock_movements
+			WHERE workspace_id = ${context.workspaceId} AND product_id = ${params.productId}
+		`);
+		const before = Number(balance.rows[0].on_hand);
+		const delta = Number(params.qtyDelta);
+		if (Number(balance.rows[0].bucket) + delta < 0)
+			throw new ActionError('Stok di lokasi dan batch ini tidak boleh menjadi negatif');
+		const after = before + delta;
+
+		const [movement] = await db
+			.insert(stockMovements)
+			.values({
+				workspaceId: context.workspaceId,
+				productId: params.productId,
+				qtyDelta: params.qtyDelta,
+				reason: params.reason,
+				sourceKey: `proposal:${context.proposalId}`,
+				note: params.note ?? null,
+				locationId: params.locationId ?? null,
+				batch: params.batch ?? null,
+				expiresOn: params.expiresOn ?? null,
+				...provenance(context)
+			})
+			.returning({ id: stockMovements.id });
+		await db
+			.update(products)
+			.set({ version: sql`${products.version} + 1`, updatedAt: sql`now()` })
+			.where(and(eq(products.workspaceId, context.workspaceId), eq(products.id, params.productId)));
+		return {
+			entityType: 'product',
+			entityId: params.productId,
+			before: { quantityOnHand: before },
+			after: { quantityOnHand: after, movementId: movement.id }
+		};
+	}
+});
+
+export const purchasingStockActions: ActionDefinition[] = [
+	supplierCreate,
+	supplierPriceSet,
+	poCreateDraft,
+	poPlace,
+	poReceive,
+	stockLocationCreate,
+	stockAdjust
+];

@@ -1,0 +1,70 @@
+import { and, eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Database } from '../../db/context.js';
+import { stockLocations } from '../../db/schema.js';
+import { ActionError, type ActionContext, type ActionDefinition } from '../types.js';
+
+export const rupiah = (value: number) => `Rp${new Intl.NumberFormat('id-ID').format(value)}`;
+
+export const text = (max: number) => z.string().trim().min(1).max(max);
+export const optionalText = (max: number) => z.string().trim().min(1).max(max).optional();
+export const nullableText = (max: number) => text(max).nullable().optional();
+export const quantity = z.string().regex(/^\d{1,11}(\.\d{1,3})?$/);
+export const priceIdr = z.number().int().min(0).max(1_000_000_000_000);
+export const signedQuantity = z
+	.string()
+	.regex(/^-?\d{1,11}(\.\d{1,3})?$/)
+	.refine((value) => Number(value) !== 0);
+export const phoneE164 = z.string().regex(/^\+[1-9]\d{6,14}$/);
+
+export function invalidFields(error: z.ZodError) {
+	return [...new Set(error.issues.map((issue) => String(issue.path[0] ?? '')).filter(Boolean))];
+}
+
+export function provenance(context: ActionContext) {
+	return {
+		createdByType: context.actor.type,
+		createdById: context.actor.type === 'system' ? null : context.actor.id,
+		createdByProposalId: context.proposalId
+	};
+}
+
+export function define<Params>(definition: {
+	type: string;
+	risk: 'R1' | 'R2';
+	userOnly?: boolean;
+	riskFor?: ActionDefinition<Params>['riskFor'];
+	schema: z.ZodType<Params>;
+	describe: ActionDefinition<Params>['describe'];
+	baseTargets?: ActionDefinition<Params>['baseTargets'];
+	resolveBaseTargets?: ActionDefinition<Params>['resolveBaseTargets'];
+	execute: ActionDefinition<Params>['execute'];
+}): ActionDefinition {
+	const { schema, ...rest } = definition;
+	return {
+		...rest,
+		parse: (input) => {
+			const parsed = schema.safeParse(input);
+			return parsed.success
+				? { success: true, data: parsed.data }
+				: { success: false, fields: invalidFields(parsed.error) };
+		}
+	} as ActionDefinition;
+}
+
+export async function requireLocation(db: Database, workspaceId: string, locationId?: string) {
+	if (!locationId) return;
+	const [location] = await db
+		.select({ id: stockLocations.id })
+		.from(stockLocations)
+		.where(and(eq(stockLocations.workspaceId, workspaceId), eq(stockLocations.id, locationId)));
+	if (!location) throw new ActionError('Lokasi stok tidak ditemukan');
+}
+
+export async function orderTotal(db: Database, lines: { qty: string; unitPriceIdr: number }[]) {
+	const result = await db.execute<{ total: string }>(sql`
+		SELECT COALESCE(SUM(ROUND((line->>'qty')::numeric * (line->>'unitPriceIdr')::bigint)), 0)::text AS total
+		FROM jsonb_array_elements(${JSON.stringify(lines)}::jsonb) AS line
+	`);
+	return Number(result.rows[0].total);
+}
