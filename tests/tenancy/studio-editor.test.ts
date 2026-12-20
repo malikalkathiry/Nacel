@@ -8,6 +8,16 @@ import {
 	STUDIO_FONT_CATEGORIES
 } from '../../src/lib/studio/agent-prompt.ts';
 import {
+	createHistoryState,
+	markOwnSave,
+	markOwnVersionBump,
+	MAX_STUDIO_HISTORY,
+	pushHistoryScene,
+	stepRedo,
+	stepUndo,
+	syncServerPoster
+} from '../../src/lib/studio/history.ts';
+import {
 	createStarterScene,
 	STUDIO_FONT_NAMES,
 	STUDIO_PALETTES,
@@ -295,5 +305,110 @@ describe('studio editor rute dan aksi browser', () => {
 		});
 		expect(capped.length).toBe(STUDIO_AGENT_PROMPT_MAX);
 		expect(capped).toContain('posterId=poster-9 v1');
+	});
+
+	it('menjaga tumpukan riwayat urungkan/ulangi lintas Simpan draf dan hanya mereset saat versi berubah dari luar', () => {
+		const initial = createStarterScene('canvas-v1');
+		let hist = createHistoryState('poster-a', 1, initial);
+		let currentScene = structuredClone(initial);
+
+		for (let i = 1; i <= 3; i += 1) {
+			const next: StudioScene = {
+				...currentScene,
+				layers: [
+					...currentScene.layers,
+					{
+						id: crypto.randomUUID(),
+						type: 'shape',
+						shape: 'rect',
+						x: 40 * i,
+						y: 40 * i,
+						width: 160,
+						height: 160,
+						rotation: 0,
+						opacity: 1,
+						locked: false,
+						visible: true,
+						fill: '#B3261E',
+						stroke: null,
+						strokeWidth: 0,
+						cornerRadius: 0
+					}
+				]
+			};
+			const pushed = pushHistoryScene(hist, next);
+			hist = pushed.state;
+			currentScene = pushed.scene;
+		}
+
+		expect(hist.entries).toHaveLength(4);
+		expect(hist.index).toBe(3);
+		expect(hist.dirty).toBe(true);
+		expect(currentScene.layers).toHaveLength(3);
+
+		hist = markOwnSave(hist, 2);
+		expect(hist.dirty).toBe(false);
+		const syncOwn = syncServerPoster(hist, 'poster-a', 2, currentScene);
+		expect(syncOwn.kind).toBe('own_update');
+		hist = syncOwn.state;
+		expect(hist.entries).toHaveLength(4);
+		expect(hist.index).toBe(3);
+		expect(hist.syncedVersion).toBe(2);
+
+		hist = markOwnVersionBump(hist, 3);
+		const syncRender = syncServerPoster(hist, 'poster-a', 3, currentScene);
+		expect(syncRender.kind).toBe('own_update');
+		hist = syncRender.state;
+		expect(hist.entries).toHaveLength(4);
+
+		for (const expectedLayers of [2, 1, 0]) {
+			const u = stepUndo(hist);
+			expect(u).not.toBeNull();
+			hist = u!.state;
+			expect(u!.scene.layers).toHaveLength(expectedLayers);
+			expect(hist.dirty).toBe(true);
+		}
+		expect(stepUndo(hist)).toBeNull();
+		expect(hist.syncedVersion).toBe(3);
+
+		for (const expectedLayers of [1, 2, 3]) {
+			const r = stepRedo(hist);
+			expect(r).not.toBeNull();
+			hist = r!.state;
+			expect(r!.scene.layers).toHaveLength(expectedLayers);
+			expect(hist.dirty).toBe(true);
+		}
+		expect(stepRedo(hist)).toBeNull();
+
+		const backOne = stepUndo(hist)!;
+		hist = backOne.state;
+		const branchPushed = pushHistoryScene(hist, {
+			...backOne.scene,
+			background: { color: '#112233' }
+		});
+		hist = branchPushed.state;
+		expect(hist.entries).toHaveLength(4);
+		expect(stepRedo(hist)).toBeNull();
+
+		const externalScene: StudioScene = {
+			...createStarterScene('canvas-v1'),
+			background: { color: '#ABCDEF' }
+		};
+		const ext = syncServerPoster(hist, 'poster-a', 4, externalScene);
+		expect(ext.kind).toBe('external_change');
+		expect(ext.state.entries).toHaveLength(1);
+		expect(ext.state.index).toBe(0);
+		expect(ext.state.dirty).toBe(false);
+		expect(ext.scene?.background.color).toBe('#ABCDEF');
+
+		let capped = createHistoryState('poster-cap', 1, initial);
+		for (let i = 0; i < MAX_STUDIO_HISTORY + 10; i += 1) {
+			capped = pushHistoryScene(capped, {
+				...initial,
+				background: { color: `#${String(i).padStart(6, '0')}` }
+			}).state;
+		}
+		expect(capped.entries).toHaveLength(MAX_STUDIO_HISTORY);
+		expect(capped.index).toBe(MAX_STUDIO_HISTORY - 1);
 	});
 });
