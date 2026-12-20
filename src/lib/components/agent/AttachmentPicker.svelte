@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Diadaptasi dari SikandarJODD/ai-elements (MIT, Copyright (c) 2026 Sikandar Bhide), https://github.com/SikandarJODD/ai-elements: prompt-input/action-menu dan prompt-input/attachments. Perbedaan: tanpa konteks prompt-input, bits-ui langsung, input berkas bawaan.
 	import { DropdownMenu } from 'bits-ui';
+	import ClipboardPasteIcon from '@lucide/svelte/icons/clipboard-paste';
 	import ImageIcon from '@lucide/svelte/icons/image';
 	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 	import PlusIcon from '@lucide/svelte/icons/plus';
@@ -29,7 +30,7 @@
 		return () => urls.forEach((url) => url && URL.revokeObjectURL(url));
 	});
 
-	function addFiles(picked: FileList | null) {
+	export function addFiles(picked: Iterable<File> | null) {
 		if (!picked) return;
 		const next = [...files];
 		for (const file of picked) {
@@ -53,6 +54,22 @@
 		}
 		files = next;
 		if (input) input.value = '';
+	}
+
+	async function pasteFromClipboard() {
+		try {
+			const items = await navigator.clipboard.read();
+			const pasted: File[] = [];
+			for (const item of items) {
+				const type = item.types.find((candidate) => candidate.startsWith('image/'));
+				if (type)
+					pasted.push(new File([await item.getType(type)], `clipboard.${type.slice(6)}`, { type }));
+			}
+			if (pasted.length === 0) onReject('Clipboard tidak berisi gambar.');
+			else addFiles(pasted);
+		} catch {
+			onReject('Clipboard tidak bisa dibaca. Tekan Ctrl+V di kolom pesan.');
+		}
 	}
 
 	const remove = (index: number) => (files = files.filter((_, position) => position !== index));
@@ -96,13 +113,19 @@
 			>
 				<ImageIcon class="size-4" /> Foto atau berkas
 			</DropdownMenu.Item>
+			<DropdownMenu.Item
+				class="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm outline-none data-highlighted:bg-accent"
+				onSelect={pasteFromClipboard}
+			>
+				<ClipboardPasteIcon class="size-4" /> Tempel dari clipboard
+			</DropdownMenu.Item>
 		</DropdownMenu.Content>
 	</DropdownMenu.Portal>
 </DropdownMenu.Root>
 
 {#if files.length > 0}
 	<ul class="order-first flex w-full flex-wrap gap-2" aria-label="Lampiran">
-		{#each files as file, index (file.name + index)}
+		{#each files as file, index (index)}
 			<li
 				class="group relative flex items-center gap-2 rounded-md border bg-background {previews[
 					index

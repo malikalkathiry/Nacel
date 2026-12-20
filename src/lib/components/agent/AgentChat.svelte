@@ -2,6 +2,7 @@
 	import { deserialize } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 	import Send from '@lucide/svelte/icons/send';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
@@ -16,6 +17,9 @@
 		prefill = ''
 	}: { data: ChatData; refresh: () => Promise<void>; prefill?: string } = $props();
 	let scroller = $state<HTMLElement>();
+	let picker = $state<{ addFiles: (files: Iterable<File> | null) => void }>();
+	let atBottom = $state(true);
+	let dragging = $state(false);
 	let sending = $state(false);
 	let deciding = $state(false);
 	let draft = $derived(prefill);
@@ -77,8 +81,31 @@
 
 	$effect(() => {
 		void [timeline.length, data.liveText, runActive, failureText];
-		scroller?.scrollTo({ top: scroller.scrollHeight });
+		if (atBottom) scroller?.scrollTo({ top: scroller.scrollHeight });
 	});
+
+	function trackScroll() {
+		if (!scroller) return;
+		atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
+	}
+
+	function jumpToLatest() {
+		atBottom = true;
+		scroller?.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+	}
+
+	function dropFiles(event: DragEvent) {
+		event.preventDefault();
+		dragging = false;
+		if (!(sending || runActive || blocked)) picker?.addFiles(event.dataTransfer?.files ?? null);
+	}
+
+	function pasteFiles(event: ClipboardEvent) {
+		const pasted = event.clipboardData?.files;
+		if (!pasted || pasted.length === 0) return;
+		event.preventDefault();
+		picker?.addFiles(pasted);
+	}
 
 	$effect(() => {
 		if (!runActive) return;
@@ -163,7 +190,16 @@
 
 	<section
 		bind:this={scroller}
-		class="flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto rounded-xl border bg-card p-4"
+		onscroll={trackScroll}
+		ondragover={(event) => {
+			event.preventDefault();
+			dragging = true;
+		}}
+		ondragleave={() => (dragging = false)}
+		ondrop={dropFiles}
+		class="relative flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto rounded-xl border bg-card p-4 {dragging
+			? 'border-primary ring-2 ring-ring'
+			: ''}"
 		aria-live="polite"
 		aria-label="Percakapan dengan agen"
 	>
@@ -193,7 +229,7 @@
 						{entry.content}
 						{#if entry.files.length > 0}
 							<span class="mt-1 flex flex-wrap gap-1 text-xs opacity-80">
-								{#each entry.files as name (name)}
+								{#each entry.files as name, position (position)}
 									<span class="inline-flex items-center gap-1 rounded bg-black/10 px-1.5 py-0.5">
 										<PaperclipIcon class="size-3" />{name}
 									</span>
@@ -281,8 +317,15 @@
 		</p>
 	{/if}
 
+	{#if !atBottom}
+		<Button type="button" variant="outline" size="sm" class="self-center" onclick={jumpToLatest}>
+			<ArrowDown class="size-4" /> Ke pesan terbaru
+		</Button>
+	{/if}
+
 	<form onsubmit={send} class="flex flex-wrap items-end gap-2">
 		<AttachmentPicker
+			bind:this={picker}
 			bind:files
 			disabled={sending || runActive || blocked}
 			onReject={(message: string) => {
@@ -294,6 +337,7 @@
 			id="prompt"
 			bind:value={draft}
 			onkeydown={sendOnEnter}
+			onpaste={pasteFiles}
 			rows="2"
 			maxlength="2000"
 			required
