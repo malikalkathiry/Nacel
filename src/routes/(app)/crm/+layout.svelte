@@ -8,7 +8,8 @@
 	const tabs = [
 		{ href: resolve('/(app)/crm'), label: 'Kontak' },
 		{ href: resolve('/(app)/crm/organisasi'), label: 'Organisasi' },
-		{ href: resolve('/(app)/crm/lead'), label: 'Lead' }
+		{ href: resolve('/(app)/crm/lead'), label: 'Lead' },
+		{ href: resolve('/(app)/crm/deal'), label: 'Deal' }
 	];
 	const isCurrent = (href: string) =>
 		href === tabs[0].href ? page.url.pathname === href : page.url.pathname.startsWith(href);

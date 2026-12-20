@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	contacts,
+	deals,
 	leads,
 	organizations,
 	posterFiles,
@@ -15,6 +16,7 @@ import {
 	suppliers
 } from '../db/schema.js';
 import type { Database } from '../db/context.js';
+import { dealStages } from '../../crm/deals.js';
 import { leadStatuses } from '../../crm/leads.js';
 import { findTemplate, invalidSlotKeys, type SlotValues } from '../../studio/templates.js';
 import { ActionError, type ActionContext, type ActionDefinition } from './types.js';
@@ -419,18 +421,129 @@ const leadSetStatus = define({
 	}
 });
 
+const closeDate = z
+	.string()
+	.regex(/^\d{4}-\d{2}-\d{2}$/)
+	.refine((value) => !Number.isNaN(Date.parse(value)));
+
+const dealFields = {
+	valueIdr: z.number().int().min(0).max(1_000_000_000_000).optional(),
+	expectedCloseDate: closeDate.optional()
+};
+
+const dealCreate = define({
+	type: 'deal.create',
+	risk: 'R1',
+	schema: z
+		.object({
+			title: text(120),
+			contactId: z.uuid().optional(),
+			organizationId: z.uuid().optional(),
+			...dealFields
+		})
+		.strict(),
+	baseTargets: (params) => [
+		...(params.contactId ? [{ table: 'contacts' as const, id: params.contactId }] : []),
+		...(params.organizationId
+			? [{ table: 'organizations' as const, id: params.organizationId }]
+			: [])
+	],
+	describe: (params) => ({
+		summary: `Tambah deal "${params.title}"${params.valueIdr === undefined ? '' : ` senilai ${rupiah(params.valueIdr)}`}`,
+		impacts: ['Membuat satu deal baru di tahap Kualifikasi.']
+	}),
+	execute: async (db, params, context) => {
+		const [row] = await db
+			.insert(deals)
+			.values({ workspaceId: context.workspaceId, ...params, ...provenance(context) })
+			.returning({ id: deals.id, title: deals.title, version: deals.version });
+		return { entityType: 'deal', entityId: row.id, before: null, after: row };
+	}
+});
+
+const dealMoveStage = define({
+	type: 'deal.move_stage',
+	risk: 'R1',
+	schema: z
+		.object({
+			dealId: z.uuid(),
+			version: z.number().int().min(1),
+			stage: z.enum(dealStages),
+			lostReason: optionalText(300)
+		})
+		.strict()
+		.superRefine((params, ctx) => {
+			if (params.stage === 'kalah' && !params.lostReason)
+				ctx.addIssue({ code: 'custom', path: ['lostReason'], message: 'Alasan wajib' });
+			if (params.stage !== 'kalah' && params.lostReason)
+				ctx.addIssue({ code: 'custom', path: ['lostReason'], message: 'Alasan hanya untuk kalah' });
+		}),
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ title: deals.title })
+			.from(deals)
+			.where(eq(deals.id, params.dealId));
+		return {
+			summary: `Pindahkan deal "${row?.title ?? ''}" ke tahap ${params.stage}`,
+			impacts: ['Hanya mengubah tahap deal. Bisa dipindah lagi.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [before] = await db
+			.select({ stage: deals.stage, version: deals.version })
+			.from(deals)
+			.where(and(eq(deals.workspaceId, context.workspaceId), eq(deals.id, params.dealId)))
+			.for('update');
+		if (!before) throw new ActionError('Deal tidak ditemukan');
+		if (before.version !== params.version)
+			throw new ActionError('Deal sudah berubah. Muat ulang lalu coba lagi.');
+		if (before.stage === params.stage) throw new ActionError('Deal sudah berada di tahap itu');
+		await db
+			.update(deals)
+			.set({
+				stage: params.stage,
+				lostReason: params.lostReason ?? null,
+				version: sql`${deals.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(and(eq(deals.workspaceId, context.workspaceId), eq(deals.id, params.dealId)));
+		return {
+			entityType: 'deal',
+			entityId: params.dealId,
+			before: { stage: before.stage, version: before.version },
+			after: { stage: params.stage, version: before.version + 1 }
+		};
+	}
+});
+
 const leadConvert = define({
 	type: 'lead.convert',
 	risk: 'R1',
-	schema: z.object({ leadId: z.uuid(), version: z.number().int().min(1) }).strict(),
+	schema: z
+		.object({
+			leadId: z.uuid(),
+			version: z.number().int().min(1),
+			dealTitle: optionalText(120),
+			...dealFields
+		})
+		.strict()
+		.superRefine((params, ctx) => {
+			const hasDealDetail = params.valueIdr !== undefined || params.expectedCloseDate;
+			if (hasDealDetail && !params.dealTitle)
+				ctx.addIssue({ code: 'custom', path: ['dealTitle'], message: 'Judul deal wajib' });
+		}),
 	describe: async (params, db) => {
 		const [row] = await db
 			.select({ name: leads.name })
 			.from(leads)
 			.where(eq(leads.id, params.leadId));
 		return {
-			summary: `Jadikan lead "${row?.name ?? ''}" sebagai kontak`,
-			impacts: ['Membuat satu kontak dari data lead. Lead keluar dari daftar lead.']
+			summary: `Jadikan lead "${row?.name ?? ''}" sebagai kontak${params.dealTitle ? ` dan deal "${params.dealTitle}"` : ''}`,
+			impacts: [
+				params.dealTitle
+					? 'Membuat satu kontak dan satu deal dari data lead. Lead keluar dari daftar lead.'
+					: 'Membuat satu kontak dari data lead. Lead keluar dari daftar lead.'
+			]
 		};
 	},
 	execute: async (db, params, context) => {
@@ -448,10 +561,24 @@ const leadConvert = define({
 				...provenance(context)
 			})
 			.returning({ id: contacts.id });
+		const [deal] = params.dealTitle
+			? await db
+					.insert(deals)
+					.values({
+						workspaceId: context.workspaceId,
+						title: params.dealTitle,
+						contactId: contact.id,
+						valueIdr: params.valueIdr,
+						expectedCloseDate: params.expectedCloseDate,
+						...provenance(context)
+					})
+					.returning({ id: deals.id })
+			: [];
 		await db
 			.update(leads)
 			.set({
 				convertedContactId: contact.id,
+				convertedDealId: deal?.id ?? null,
 				version: sql`${leads.version} + 1`,
 				updatedAt: sql`now()`
 			})
@@ -460,7 +587,11 @@ const leadConvert = define({
 			entityType: 'lead',
 			entityId: params.leadId,
 			before: { version: lead.version, convertedContactId: null },
-			after: { version: lead.version + 1, convertedContactId: contact.id }
+			after: {
+				version: lead.version + 1,
+				convertedContactId: contact.id,
+				convertedDealId: deal?.id ?? null
+			}
 		};
 	}
 });
@@ -1237,6 +1368,8 @@ const registry = new Map<string, ActionDefinition>(
 		leadCreate,
 		leadSetStatus,
 		leadConvert,
+		dealCreate,
+		dealMoveStage,
 		productCreate,
 		productSetPrice,
 		posterCreateDraft,

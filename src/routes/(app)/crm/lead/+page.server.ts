@@ -24,8 +24,16 @@ export const actions: Actions = {
 			status
 		})),
 	convertLead: (event) =>
-		handleUserForm(event, 'lead.convert', ({ leadId, version }) => ({
-			leadId,
-			version: Number(version)
-		}))
+		handleUserForm(
+			event,
+			'lead.convert',
+			({ leadId, version, dealTitle, dealValueIdr, dealExpectedCloseDate }) => ({
+				leadId,
+				version: Number(version),
+				...(dealTitle ? { dealTitle } : {}),
+				...(dealValueIdr ? { valueIdr: Number(dealValueIdr.replace(/\D/g, '')) } : {}),
+				...(dealExpectedCloseDate ? { expectedCloseDate: dealExpectedCloseDate } : {})
+			}),
+			{ valueIdr: 'dealValueIdr', expectedCloseDate: 'dealExpectedCloseDate' }
+		)
 };

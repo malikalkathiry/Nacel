@@ -134,13 +134,22 @@
 		variant="ghost"
 		size="sm"
 		title={`Jadikan ${lead.name} kontak?`}
-		description="Data lead disalin menjadi kontak baru. Lead ini keluar dari daftar. Tercatat di Audit."
+		description="Data lead disalin menjadi kontak baru. Lead ini keluar dari daftar. Isi judul deal bila ingin sekalian membuat deal."
 		action="?/convertLead"
 		submitLabel="Jadikan kontak"
 	>
 		{#snippet fields()}
 			<input type="hidden" name="leadId" value={lead.id} />
 			<input type="hidden" name="version" value={lead.version} />
+			<Field label="Judul deal (opsional)" id={`deal-judul-${lead.id}`}>
+				<Input id={`deal-judul-${lead.id}`} name="dealTitle" maxlength={120} />
+			</Field>
+			<Field label="Nilai deal, Rp (opsional)" id={`deal-nilai-${lead.id}`}>
+				<Input id={`deal-nilai-${lead.id}`} name="dealValueIdr" inputmode="numeric" />
+			</Field>
+			<Field label="Perkiraan tutup (opsional)" id={`deal-tutup-${lead.id}`}>
+				<Input id={`deal-tutup-${lead.id}`} name="dealExpectedCloseDate" type="date" />
+			</Field>
 		{/snippet}
 	</ActionSheet>
 {/snippet}

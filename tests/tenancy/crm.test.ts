@@ -1,8 +1,16 @@
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { listContacts, listLeads, listOrganizations } from '../../src/lib/server/catalog/read.ts';
+import {
+	listContacts,
+	listDeals,
+	listLeads,
+	listOrganizations
+} from '../../src/lib/server/catalog/read.ts';
+import { leads } from '../../src/lib/server/db/schema.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
 import { actions as crmActions } from '../../src/routes/(app)/crm/+page.server.ts';
+import { actions as dealActions } from '../../src/routes/(app)/crm/deal/+page.server.ts';
 import { actions as leadActions } from '../../src/routes/(app)/crm/lead/+page.server.ts';
 import { actions as organizationActions } from '../../src/routes/(app)/crm/organisasi/+page.server.ts';
 import { useDatabase } from '../support/database.ts';
@@ -308,5 +316,98 @@ describe('lead', () => {
 		);
 		expect(await other.run(listContacts)).toHaveLength(0);
 		expect(await t.run(listLeads)).toHaveLength(1);
+	});
+});
+
+describe('deal', () => {
+	it('dibuat di tahap kualifikasi dengan nilai rupiah dan terhubung ke kontak', async () => {
+		const { t, contact } = await withContact('deal-buat');
+		const result = await t.submit(dealActions.createDeal, {
+			title: 'Katering kantor',
+			contactId: contact.id,
+			valueIdr: 'Rp 2.500.000',
+			expectedCloseDate: '2027-01-15'
+		});
+		expect(result.done).toContain('Katering kantor');
+		const [deal] = await t.run(listDeals);
+		expect(deal).toMatchObject({
+			title: 'Katering kantor',
+			stage: 'kualifikasi',
+			valueIdr: 2500000,
+			expectedCloseDate: '2027-01-15',
+			contactName: 'Sari',
+			version: 1
+		});
+		const invalid = await t.submit(dealActions.createDeal, {
+			title: 'Salah',
+			expectedCloseDate: '2027-13-45'
+		});
+		expect(invalid.status).toBe(400);
+		expect(invalid.data?.fields).toContain('expectedCloseDate');
+	});
+
+	it('menolak kontak milik tenant lain', async () => {
+		const { contact } = await withContact('deal-kontak-a');
+		const other = await tenant('deal-kontak-b');
+		const result = await other.submit(dealActions.createDeal, {
+			title: 'Curang',
+			contactId: contact.id
+		});
+		expect(result.status).toBe(409);
+		expect(await other.run(listDeals)).toHaveLength(0);
+	});
+
+	it('pindah tahap dengan cek version, alasan wajib saat kalah, dan alasan dihapus saat dibuka lagi', async () => {
+		const t = await tenant('deal-tahap');
+		await t.submit(dealActions.createDeal, { title: 'Pesanan seragam' });
+		const [deal] = await t.run(listDeals);
+		const move = (version: number, fields: Record<string, string>) =>
+			t.submit(dealActions.moveStage, { dealId: deal.id, version: String(version), ...fields });
+
+		expect((await move(1, { stage: 'penawaran' })).done).toContain('Pesanan seragam');
+		expect((await move(1, { stage: 'negosiasi' })).status).toBe(422);
+		expect((await move(2, { stage: 'penawaran' })).status).toBe(422);
+		expect((await move(2, { stage: 'tidak-ada' })).status).toBe(400);
+
+		const noReason = await move(2, { stage: 'kalah' });
+		expect(noReason.status).toBe(400);
+		expect(noReason.data?.fields).toContain('lostReason');
+		await move(2, { stage: 'kalah', lostReason: 'Harga terlalu tinggi' });
+		expect(await t.run(listDeals)).toMatchObject([
+			{ stage: 'kalah', lostReason: 'Harga terlalu tinggi', version: 3 }
+		]);
+
+		await move(3, { stage: 'negosiasi', lostReason: 'Sisa isian lama' });
+		expect(await t.run(listDeals)).toMatchObject([
+			{ stage: 'negosiasi', lostReason: null, version: 4 }
+		]);
+		expect(await t.run(verifyAuditChain)).toMatchObject({ valid: true });
+	});
+
+	it('konversi lead bisa sekaligus membuat deal untuk kontak barunya', async () => {
+		const { t, lead } = await withLead('deal-konversi');
+		const missingTitle = await t.submit(leadActions.convertLead, {
+			leadId: lead.id,
+			version: String(lead.version),
+			dealValueIdr: '1000000'
+		});
+		expect(missingTitle.status).toBe(400);
+		expect(missingTitle.data?.fields).toContain('dealTitle');
+		expect(await t.run(listContacts)).toHaveLength(0);
+
+		const converted = await t.submit(leadActions.convertLead, {
+			leadId: lead.id,
+			version: String(lead.version),
+			dealTitle: 'Katering Dewi',
+			dealValueIdr: '1.000.000'
+		});
+		expect(converted.done).toContain('deal');
+		expect(await t.run(listDeals)).toMatchObject([
+			{ title: 'Katering Dewi', stage: 'kualifikasi', valueIdr: 1000000, contactName: 'Dewi' }
+		]);
+		const [row] = await t.run((db) =>
+			db.select({ dealId: leads.convertedDealId }).from(leads).where(eq(leads.id, lead.id))
+		);
+		expect(row.dealId).toBe((await t.run(listDeals))[0].id);
 	});
 });

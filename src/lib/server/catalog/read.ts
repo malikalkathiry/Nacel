@@ -2,6 +2,7 @@ import { and, asc, desc, eq, ilike, isNotNull, isNull, or, sql } from 'drizzle-o
 import type { Database } from '../db/context.js';
 import {
 	contacts,
+	deals,
 	leads,
 	organizations,
 	posters,
@@ -120,6 +121,34 @@ export async function listLeads(db: Database) {
 		.from(leads)
 		.where(isNull(leads.convertedContactId))
 		.orderBy(desc(leads.createdAt));
+}
+
+export async function listDeals(db: Database) {
+	return db
+		.select({
+			id: deals.id,
+			title: deals.title,
+			stage: deals.stage,
+			valueIdr: deals.valueIdr,
+			lostReason: deals.lostReason,
+			expectedCloseDate: deals.expectedCloseDate,
+			contactName: contacts.name,
+			organizationName: organizations.name,
+			version: deals.version
+		})
+		.from(deals)
+		.leftJoin(
+			contacts,
+			and(eq(contacts.workspaceId, deals.workspaceId), eq(contacts.id, deals.contactId))
+		)
+		.leftJoin(
+			organizations,
+			and(
+				eq(organizations.workspaceId, deals.workspaceId),
+				eq(organizations.id, deals.organizationId)
+			)
+		)
+		.orderBy(desc(deals.createdAt));
 }
 
 export async function listLocations(db: Database) {
