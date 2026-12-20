@@ -62,7 +62,7 @@ class NacelToolsTest(unittest.TestCase):
 
     def test_registers_only_read_tools_and_submit_proposal(self):
         self.assertEqual(sorted(self.ctx.tools), sorted(
-            ["get_agent_context", "list_products", "get_stock", "list_suppliers", "list_purchase_orders", "list_posters", "list_contacts", "get_contact", "list_leads", "get_lead", "list_deals", "get_deal", "list_staff", "list_shift_types", "list_shifts", "list_sales_orders", "get_sales_order", "list_sales_imports", "list_contact_identities", "list_cash_accounts", "list_cash_transactions", "list_cash_categories", "list_cash_reconciliations", "list_connections", "list_social_channels", "list_social_posts", "get_social_post", "submit_proposal"]))
+            ["get_agent_context", "list_products", "get_stock", "list_suppliers", "list_purchase_orders", "list_posters", "list_contacts", "get_contact", "list_leads", "get_lead", "list_deals", "get_deal", "list_staff", "list_shift_types", "list_shifts", "list_sales_orders", "get_sales_order", "list_sales_imports", "list_contact_identities", "list_cash_accounts", "list_cash_transactions", "list_cash_categories", "list_cash_reconciliations", "list_connections", "list_social_channels", "list_social_posts", "get_social_post", "studio_get_design", "studio_list_assets", "studio_create_design", "studio_apply_ops", "studio_render", "submit_proposal"]))
         submit_desc = self.ctx.tools["submit_proposal"][1]["description"]
         self.assertNotIn("cash_import.create", submit_desc)
         self.assertNotIn("sales_import.create", submit_desc)

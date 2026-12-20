@@ -15,6 +15,7 @@ import {
 	timestamp,
 	uuid
 } from 'drizzle-orm/pg-core';
+import type { StudioScene } from '../../studio/scene.js';
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
 	dataType() {
@@ -492,12 +493,14 @@ export const posters = pgTable(
 		title: text('title').notNull(),
 		templateKey: text('template_key').notNull(),
 		slotValues: jsonb('slot_values').$type<Record<string, unknown>>().notNull(),
+		scene: jsonb('scene').$type<StudioScene | null>(),
 		status: text('status').notNull().default('antre'),
 		renderFileId: uuid('render_file_id'),
 		renderedPrices: jsonb('rendered_prices').$type<Record<string, number>>(),
 		errorCode: text('error_code'),
 		workerId: text('worker_id'),
 		startedAt: timestamp('started_at', { withTimezone: true }),
+		revisionOf: uuid('revision_of'),
 		approvedBy: uuid('approved_by'),
 		approvedAt: timestamp('approved_at', { withTimezone: true }),
 		version: integer('version').notNull().default(1),

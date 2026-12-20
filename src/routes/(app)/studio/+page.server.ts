@@ -8,8 +8,13 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 	return {
 		posters: posters.map((poster) => ({
 			...poster,
-			templateName: findTemplate(poster.templateKey)?.name ?? poster.templateKey,
-			aspect: aspectOf(poster.templateKey)
+			templateName: poster.sceneWidth
+				? `Kanvas ${poster.sceneWidth}×${poster.sceneHeight}`
+				: (findTemplate(poster.templateKey)?.name ?? poster.templateKey),
+			aspect:
+				poster.sceneWidth && poster.sceneHeight
+					? `${poster.sceneWidth} / ${poster.sceneHeight}`
+					: aspectOf(poster.templateKey)
 		}))
 	};
 };

@@ -75,6 +75,7 @@ export const poStatusClasses: Record<string, string> = {
 };
 
 export const posterStatusLabels: Record<string, string> = {
+	draf: 'Draf',
 	antre: 'Antre',
 	merender: 'Merender',
 	siap: 'Siap ditinjau',
@@ -83,6 +84,7 @@ export const posterStatusLabels: Record<string, string> = {
 };
 
 export const posterStatusClasses: Record<string, string> = {
+	draf: 'bg-status-neutral text-status-neutral-foreground',
 	antre: 'bg-muted text-muted-foreground',
 	merender: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
 	siap: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
@@ -96,6 +98,16 @@ export const posterErrorLabels: Record<string, string> = {
 	template_hilang: 'Template tidak ditemukan.',
 	resep_gagal: 'Susunan poster gagal dibuat.',
 	figcraft_gagal: 'Mesin render gagal atau kehabisan waktu.',
+	scene_tidak_valid: 'Susunan kanvas tidak valid.',
+	konva_timeout: 'Render kanvas kehabisan waktu.',
+	konva_memori: 'Render kanvas melebihi batas memori.',
+	konva_gagal: 'Proses render kanvas berhenti sebelum selesai.',
+	gambar_tidak_valid: 'Format gambar kanvas tidak valid.',
+	gambar_melebihi_batas: 'Ukuran gambar kanvas melebihi batas.',
+	gambar_terlalu_besar: 'Dimensi atau total piksel gambar terlalu besar.',
+	gambar_rusak: 'Gambar kanvas tidak bisa dibaca.',
+	font_hilang: 'Berkas font render tidak ditemukan.',
+	font_gagal: 'Font render gagal dimuat.',
 	worker_mati: 'Mesin render tidak menjawab. Coba render ulang.',
 	antre_kedaluwarsa: 'Render tidak dimulai. Pastikan worker menyala, lalu render ulang.',
 	tak_terduga: 'Terjadi kesalahan tak terduga.'

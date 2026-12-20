@@ -1,5 +1,18 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import {
+	applyStudioOps,
+	collectSceneFileIds,
+	collectSceneProductIds,
+	createStarterScene,
+	hexColorSchema,
+	STUDIO_LIMITS,
+	studioOpsBatchSchema,
+	validateSceneImageTotals,
+	validateStudioScene,
+	type StudioScene
+} from '../../../studio/scene.js';
+import { convertLegacyPosterToScene } from '../../../studio/convert.js';
 import { findTemplate, invalidSlotKeys, type SlotValues } from '../../../studio/templates.js';
 import type { Database } from '../../db/context.js';
 import { posterFiles, posters, products } from '../../db/schema.js';
@@ -137,6 +150,42 @@ async function requireSlotReferences(db: Database, workspaceId: string, values: 
 	}
 }
 
+async function validateSceneAssetsInDb(db: Database, workspaceId: string, scene: StudioScene) {
+	const fileIds = collectSceneFileIds(scene);
+	if (fileIds.length > 0) {
+		const rows = await db
+			.select({ id: posterFiles.id, sizeBytes: posterFiles.sizeBytes, mime: posterFiles.mime })
+			.from(posterFiles)
+			.where(
+				and(
+					eq(posterFiles.workspaceId, workspaceId),
+					eq(posterFiles.kind, 'upload'),
+					inArray(posterFiles.id, fileIds)
+				)
+			);
+		const byId = new Map(rows.map((r) => [r.id, { sizeBytes: r.sizeBytes, mime: r.mime }]));
+		const check = validateSceneImageTotals(scene, byId);
+		if (!check.ok) throw new ActionError(check.error);
+	}
+	const productIds = collectSceneProductIds(scene);
+	if (productIds.length > 0) {
+		const rows = await db
+			.select({ id: products.id, sellPriceIdr: products.sellPriceIdr })
+			.from(products)
+			.where(
+				and(
+					eq(products.workspaceId, workspaceId),
+					inArray(products.id, productIds),
+					sql`${products.archivedAt} IS NULL`
+				)
+			);
+		if (rows.length !== productIds.length) throw new ActionError('Produk tidak ditemukan');
+		if (rows.some((row) => row.sellPriceIdr === null)) {
+			throw new ActionError('Harga jual produk belum diisi. Isi dulu di menu Stok.');
+		}
+	}
+}
+
 const posterCreateDraft = define({
 	type: 'poster.create_draft',
 	risk: 'R1',
@@ -241,26 +290,56 @@ const posterApprove = define({
 		if (row.status !== 'siap')
 			throw new ActionError('Hanya poster berstatus siap yang bisa disetujui');
 		const rendered = row.renderedPrices ?? {};
-		const slotEntries = Object.entries(row.slotValues as SlotValues);
-		const productIds = slotEntries.flatMap(([, v]) =>
-			typeof v === 'object' && 'productId' in v ? [v.productId] : []
-		);
-		const current =
-			productIds.length > 0
-				? await db
-						.select({ id: products.id, sellPriceIdr: products.sellPriceIdr })
-						.from(products)
-						.where(
-							and(eq(products.workspaceId, context.workspaceId), inArray(products.id, productIds))
-						)
-				: [];
-		const priceOf = new Map(current.map((product) => [product.id, product.sellPriceIdr]));
-		for (const [key, value] of slotEntries) {
-			if (typeof value !== 'object' || !('productId' in value)) continue;
-			if (priceOf.get(value.productId) !== rendered[key])
-				throw new ActionError(
-					'Harga jual berubah sejak poster dirender. Ubah isi untuk render ulang.'
-				);
+		if (row.scene) {
+			if (!row.renderFileId) {
+				throw new ActionError('Poster belum dirender. Jalankan render terlebih dahulu.');
+			}
+			const sceneCheck = validateStudioScene(row.scene);
+			if (!sceneCheck.ok) throw new ActionError(sceneCheck.error);
+			const sceneProductIds = collectSceneProductIds(sceneCheck.scene);
+			const current =
+				sceneProductIds.length > 0
+					? await db
+							.select({ id: products.id, sellPriceIdr: products.sellPriceIdr })
+							.from(products)
+							.where(
+								and(
+									eq(products.workspaceId, context.workspaceId),
+									inArray(products.id, sceneProductIds)
+								)
+							)
+					: [];
+			const priceOf = new Map(current.map((product) => [product.id, product.sellPriceIdr]));
+			for (const layer of sceneCheck.scene.layers) {
+				if (layer.type !== 'text' || !layer.productId) continue;
+				if (priceOf.get(layer.productId) !== rendered[layer.id]) {
+					throw new ActionError(
+						'Harga jual berubah sejak poster dirender. Render ulang sebelum menyetujui.'
+					);
+				}
+			}
+		} else {
+			const slotEntries = Object.entries(row.slotValues as SlotValues);
+			const productIds = slotEntries.flatMap(([, v]) =>
+				typeof v === 'object' && 'productId' in v ? [v.productId] : []
+			);
+			const current =
+				productIds.length > 0
+					? await db
+							.select({ id: products.id, sellPriceIdr: products.sellPriceIdr })
+							.from(products)
+							.where(
+								and(eq(products.workspaceId, context.workspaceId), inArray(products.id, productIds))
+							)
+					: [];
+			const priceOf = new Map(current.map((product) => [product.id, product.sellPriceIdr]));
+			for (const [key, value] of slotEntries) {
+				if (typeof value !== 'object' || !('productId' in value)) continue;
+				if (priceOf.get(value.productId) !== rendered[key])
+					throw new ActionError(
+						'Harga jual berubah sejak poster dirender. Ubah isi untuk render ulang.'
+					);
+			}
 		}
 		await db
 			.update(posters)
@@ -281,10 +360,359 @@ const posterApprove = define({
 	}
 });
 
+const studioCreateDesign = define({
+	type: 'studio.create_design',
+	risk: 'R1',
+	schema: z
+		.object({
+			title: text(120),
+			width: z.number().int().min(STUDIO_LIMITS.minWidth).max(STUDIO_LIMITS.maxWidth).default(1080),
+			height: z
+				.number()
+				.int()
+				.min(STUDIO_LIMITS.minHeight)
+				.max(STUDIO_LIMITS.maxHeight)
+				.default(1350),
+			backgroundColor: hexColorSchema.default('#F6F1E7'),
+			templateKey: z.enum(['canvas-v1', 'promo-feed', 'promo-story']).default('canvas-v1')
+		})
+		.strict()
+		.refine((p) => p.width * p.height <= STUDIO_LIMITS.maxTotalPixels, {
+			path: ['width'],
+			message: `Total piksel melebihi ${STUDIO_LIMITS.maxTotalPixels}`
+		}),
+	describe: (params) => ({
+		summary: `Buat desain kanvas Studio "${params.title}" (${params.width}x${params.height})`,
+		impacts: ['Menyimpan draf desain kanvas baru di Studio. Tidak memposting ke medsos.']
+	}),
+	execute: async (db, params, context) => {
+		const scene = createStarterScene(params.templateKey, {
+			width: params.width,
+			height: params.height,
+			backgroundColor: params.backgroundColor,
+			title: params.title
+		});
+		const [row] = await db
+			.insert(posters)
+			.values({
+				workspaceId: context.workspaceId,
+				title: params.title,
+				templateKey: params.templateKey,
+				slotValues: {},
+				scene,
+				status: 'draf',
+				...provenance(context)
+			})
+			.returning({ id: posters.id, title: posters.title, version: posters.version });
+		return {
+			entityType: 'poster',
+			entityId: row.id,
+			before: null,
+			after: {
+				title: row.title,
+				version: row.version,
+				width: scene.width,
+				height: scene.height
+			}
+		};
+	}
+});
+
+const studioApplyOps = define({
+	type: 'studio.apply_ops',
+	risk: 'R1',
+	resolveRisk: async (params, db) => {
+		const [row] = await db
+			.select({ status: posters.status })
+			.from(posters)
+			.where(eq(posters.id, params.posterId));
+		return row?.status === 'disetujui' ? 'R2' : 'R1';
+	},
+	schema: z
+		.object({
+			posterId: z.uuid(),
+			expectedVersion: z.number().int().min(1),
+			ops: studioOpsBatchSchema,
+			title: text(120).optional()
+		})
+		.strict(),
+	baseTargets: (params) => [{ table: 'posters', id: params.posterId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ title: posters.title, status: posters.status })
+			.from(posters)
+			.where(eq(posters.id, params.posterId));
+		const isApproved = row?.status === 'disetujui';
+		return {
+			summary: isApproved
+				? `Buat revisi desain "${row?.title ?? 'poster'}" (${params.ops.length} operasi)`
+				: `Ubah desain "${row?.title ?? 'poster'}" (${params.ops.length} operasi)`,
+			impacts: isApproved
+				? ['Membuat baris revisi draf baru dari poster yang sudah disetujui tanpa menimpa aslinya.']
+				: ['Memperbarui scene kanvas secara atomik dan menaikkan versi desain.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [row] = await db
+			.select()
+			.from(posters)
+			.where(and(eq(posters.workspaceId, context.workspaceId), eq(posters.id, params.posterId)))
+			.for('update');
+		if (!row) throw new ActionError('Poster tidak ditemukan');
+		if (row.version !== params.expectedVersion) {
+			throw new ActionError('Versi desain sudah berubah. Muat ulang versi terbaru.');
+		}
+		if (row.status === 'merender') {
+			throw new ActionError('Poster sedang dirender. Tunggu sampai selesai sebelum menyunting.');
+		}
+		if (!row.scene) {
+			throw new ActionError('Poster ini belum memakai format scene kanvas.');
+		}
+
+		const applied = applyStudioOps(row.scene, params.ops);
+		if (!applied.ok) throw new ActionError(applied.error);
+		await validateSceneAssetsInDb(db, context.workspaceId, applied.scene);
+
+		if (row.status === 'disetujui') {
+			const nextTitle = params.title ?? row.title;
+			const [revision] = await db
+				.insert(posters)
+				.values({
+					workspaceId: context.workspaceId,
+					title: nextTitle,
+					templateKey: row.templateKey,
+					slotValues: {},
+					scene: applied.scene,
+					status: 'draf',
+					revisionOf: row.id,
+					...provenance(context)
+				})
+				.returning({ id: posters.id, version: posters.version, title: posters.title });
+
+			return {
+				entityType: 'poster',
+				entityId: revision.id,
+				before: { sourcePosterId: row.id, status: 'disetujui', version: row.version },
+				after: {
+					posterId: revision.id,
+					revisionOf: row.id,
+					title: revision.title,
+					status: 'draf',
+					version: revision.version
+				}
+			};
+		}
+
+		const updated = await db.execute<{ version: number | null }>(
+			sql`SELECT update_poster_scene_draft(${row.id}, ${params.expectedVersion}, ${JSON.stringify(applied.scene)}::jsonb, ${params.title ?? null}) AS version`
+		);
+		const nextVersion = updated.rows[0]?.version;
+
+		if (nextVersion == null) {
+			throw new ActionError('Konflik versi desain. Muat ulang versi terbaru.');
+		}
+
+		return {
+			entityType: 'poster',
+			entityId: row.id,
+			before: { version: row.version, status: row.status },
+			after: {
+				version: nextVersion,
+				status: 'draf',
+				layerCount: applied.scene.layers.length
+			}
+		};
+	}
+});
+
+const studioRender = define({
+	type: 'studio.render',
+	risk: 'R1',
+	schema: z
+		.object({
+			posterId: z.uuid(),
+			expectedVersion: z.number().int().min(1)
+		})
+		.strict(),
+	baseTargets: (params) => [{ table: 'posters', id: params.posterId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ title: posters.title })
+			.from(posters)
+			.where(eq(posters.id, params.posterId));
+		return {
+			summary: `Antrekan render PNG untuk "${row?.title ?? 'poster'}"`,
+			impacts: ['Memasukkan desain kanvas ke antrean render PNG di worker.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [row] = await db
+			.select()
+			.from(posters)
+			.where(and(eq(posters.workspaceId, context.workspaceId), eq(posters.id, params.posterId)))
+			.for('update');
+		if (!row) throw new ActionError('Poster tidak ditemukan');
+		if (row.version !== params.expectedVersion) {
+			throw new ActionError('Versi desain sudah berubah. Muat ulang versi terbaru.');
+		}
+		if (row.status === 'merender') {
+			throw new ActionError('Poster sedang dirender.');
+		}
+		if (!row.scene) {
+			throw new ActionError('Poster ini belum memakai format scene kanvas.');
+		}
+
+		const checked = validateStudioScene(row.scene);
+		if (!checked.ok) throw new ActionError(checked.error);
+		await validateSceneAssetsInDb(db, context.workspaceId, checked.scene);
+
+		const updated = await db
+			.update(posters)
+			.set({
+				status: 'antre',
+				errorCode: null,
+				version: sql`${posters.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(
+					eq(posters.workspaceId, context.workspaceId),
+					eq(posters.id, params.posterId),
+					eq(posters.version, params.expectedVersion)
+				)
+			)
+			.returning({ version: posters.version });
+
+		if (updated.length !== 1) {
+			throw new ActionError('Konflik versi desain. Muat ulang versi terbaru.');
+		}
+
+		return {
+			entityType: 'poster',
+			entityId: row.id,
+			before: { status: row.status, version: row.version },
+			after: { status: 'antre', version: updated[0].version }
+		};
+	}
+});
+
+const studioFromLegacy = define({
+	type: 'studio.from_legacy',
+	risk: 'R1',
+	schema: z
+		.object({
+			posterId: z.uuid(),
+			title: optionalText(120)
+		})
+		.strict(),
+	baseTargets: (params) => [{ table: 'posters', id: params.posterId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ title: posters.title })
+			.from(posters)
+			.where(eq(posters.id, params.posterId));
+		return {
+			summary: `Salin poster template "${row?.title ?? 'poster'}" ke editor kanvas`,
+			impacts: ['Membuat draf kanvas baru tanpa mengubah atau merusak poster template lama.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [row] = await db
+			.select()
+			.from(posters)
+			.where(and(eq(posters.workspaceId, context.workspaceId), eq(posters.id, params.posterId)));
+		if (!row) throw new ActionError('Poster tidak ditemukan');
+		if (row.scene) {
+			throw new ActionError('Poster ini sudah memakai format scene kanvas.');
+		}
+		const template = findTemplate(row.templateKey);
+		if (!template) throw new ActionError('Template poster lama tidak dikenal.');
+
+		const slotValues = row.slotValues as SlotValues;
+		const hargaVal = slotValues.harga;
+		const productId =
+			hargaVal && typeof hargaVal === 'object' && 'productId' in hargaVal
+				? hargaVal.productId
+				: undefined;
+		let priceIdr: number | null =
+			typeof row.renderedPrices?.harga === 'number' ? row.renderedPrices.harga : null;
+		let includeProductLink = false;
+		if (productId) {
+			const [prod] = await db
+				.select({ sellPriceIdr: products.sellPriceIdr, archivedAt: products.archivedAt })
+				.from(products)
+				.where(and(eq(products.workspaceId, context.workspaceId), eq(products.id, productId)));
+			if (prod && !prod.archivedAt && prod.sellPriceIdr !== null) {
+				priceIdr = prod.sellPriceIdr;
+				includeProductLink = true;
+			}
+		}
+
+		const fotoVal = slotValues.foto;
+		const fileId =
+			fotoVal && typeof fotoVal === 'object' && 'fileId' in fotoVal ? fotoVal.fileId : undefined;
+		let includeFile = false;
+		if (fileId) {
+			const [fileRow] = await db
+				.select({ id: posterFiles.id })
+				.from(posterFiles)
+				.where(
+					and(
+						eq(posterFiles.workspaceId, context.workspaceId),
+						eq(posterFiles.kind, 'upload'),
+						eq(posterFiles.id, fileId)
+					)
+				);
+			includeFile = Boolean(fileRow);
+		}
+
+		const candidate = convertLegacyPosterToScene(template, slotValues, {
+			priceIdr,
+			includeFile,
+			includeProductLink
+		});
+		const checked = validateStudioScene(candidate);
+		if (!checked.ok) throw new ActionError(checked.error);
+		await validateSceneAssetsInDb(db, context.workspaceId, checked.scene);
+
+		const copyTitle = params.title ?? `${row.title} (Kanvas)`.slice(0, 120);
+		const [created] = await db
+			.insert(posters)
+			.values({
+				workspaceId: context.workspaceId,
+				title: copyTitle,
+				templateKey: row.templateKey,
+				slotValues: {},
+				scene: checked.scene,
+				status: 'draf',
+				revisionOf: row.id,
+				...provenance(context)
+			})
+			.returning({ id: posters.id, title: posters.title, version: posters.version });
+
+		return {
+			entityType: 'poster',
+			entityId: created.id,
+			before: null,
+			after: {
+				title: created.title,
+				version: created.version,
+				revisionOf: row.id,
+				width: checked.scene.width,
+				height: checked.scene.height
+			}
+		};
+	}
+});
+
 export const catalogStudioActions: ActionDefinition[] = [
 	productCreate,
 	productSetPrice,
 	posterCreateDraft,
 	posterUpdateSlots,
-	posterApprove
+	posterApprove,
+	studioCreateDesign,
+	studioApplyOps,
+	studioRender,
+	studioFromLegacy
 ];

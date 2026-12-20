@@ -5,6 +5,7 @@ import {
 	deals,
 	leads,
 	organizations,
+	posterFiles,
 	posters,
 	products,
 	purchaseOrderLines,
@@ -329,11 +330,33 @@ export async function listPosters(db: Database) {
 			templateKey: posters.templateKey,
 			status: posters.status,
 			renderFileId: posters.renderFileId,
+			revisionOf: posters.revisionOf,
 			version: posters.version,
-			updatedAt: posters.updatedAt
+			updatedAt: posters.updatedAt,
+			sceneWidth: sql<
+				number | null
+			>`CASE WHEN ${posters.scene} IS NULL THEN NULL ELSE (${posters.scene}->>'width')::int END`,
+			sceneHeight: sql<
+				number | null
+			>`CASE WHEN ${posters.scene} IS NULL THEN NULL ELSE (${posters.scene}->>'height')::int END`
 		})
 		.from(posters)
 		.orderBy(desc(posters.createdAt));
+}
+
+export async function listPosterUploads(db: Database, limit = 30) {
+	return db
+		.select({
+			id: posterFiles.id,
+			name: posterFiles.name,
+			mime: posterFiles.mime,
+			sizeBytes: posterFiles.sizeBytes,
+			createdAt: posterFiles.createdAt
+		})
+		.from(posterFiles)
+		.where(eq(posterFiles.kind, 'upload'))
+		.orderBy(desc(posterFiles.createdAt))
+		.limit(limit);
 }
 
 export async function getPoster(db: Database, posterId: string) {
@@ -343,8 +366,10 @@ export async function getPoster(db: Database, posterId: string) {
 			title: posters.title,
 			templateKey: posters.templateKey,
 			slotValues: posters.slotValues,
+			scene: posters.scene,
 			status: posters.status,
 			renderFileId: posters.renderFileId,
+			revisionOf: posters.revisionOf,
 			errorCode: posters.errorCode,
 			version: posters.version,
 			approvedAt: posters.approvedAt,

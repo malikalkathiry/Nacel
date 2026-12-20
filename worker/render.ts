@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type pg from 'pg';
+import { collectSceneFileIds, validateStudioScene } from '../src/lib/studio/scene.ts';
 import {
 	buildCreateCommand,
 	buildFinishCommands,
@@ -11,6 +12,11 @@ import {
 	readCreatedIds,
 	type SlotValues
 } from '../src/lib/studio/templates.ts';
+import {
+	KonvaRenderError,
+	renderIsolatedSceneToPng,
+	type SceneImageAsset
+} from './konva-render.ts';
 
 const run = promisify(execFile);
 
@@ -59,9 +65,20 @@ export type RenderInput = {
 	posterId: string;
 	workerId: string;
 	figcraftBin: string;
+	timeoutMs?: number;
+	konvaChildScript?: string;
+	konvaMaxRssMb?: number;
 };
 
-export async function executeRender({ pool, posterId, workerId, figcraftBin }: RenderInput) {
+export async function executeRender({
+	pool,
+	posterId,
+	workerId,
+	figcraftBin,
+	timeoutMs = renderTimeoutMs,
+	konvaChildScript,
+	konvaMaxRssMb
+}: RenderInput) {
 	const claimed = await pool.query<{
 		template_key: string;
 		slot_values: SlotValues;
@@ -71,8 +88,50 @@ export async function executeRender({ pool, posterId, workerId, figcraftBin }: R
 	const claim = claimed.rows[0];
 	if (!claim) return 'skipped';
 
-	const dir = await mkdtemp(join(tmpdir(), 'nacel-poster-'));
+	let dir: string | null = null;
 	try {
+		const sceneResult = await pool.query<{
+			scene: unknown;
+			prices: Record<string, number | null>;
+		}>('SELECT * FROM read_poster_scene($1, $2, $3)', [posterId, claim.version, workerId]);
+		const sceneRow = sceneResult.rows[0];
+
+		if (sceneRow) {
+			const checked = validateStudioScene(sceneRow.scene);
+			if (!checked.ok) throw new RenderFailure('scene_tidak_valid');
+
+			const scenePrices: Record<string, number> = {};
+			for (const layer of checked.scene.layers) {
+				if (layer.type !== 'text' || !layer.productId) continue;
+				const price = sceneRow.prices[layer.id];
+				if (price == null) throw new RenderFailure('harga_kosong');
+				scenePrices[layer.id] = Number(price);
+			}
+
+			const images = new Map<string, SceneImageAsset>();
+			for (const fileId of collectSceneFileIds(checked.scene)) {
+				const file = await pool.query<{ mime: string; bytes: Buffer }>(
+					'SELECT * FROM poster_upload_bytes($1, $2)',
+					[posterId, fileId]
+				);
+				if (!file.rows[0]) throw new RenderFailure('foto_hilang');
+				images.set(fileId, file.rows[0]);
+			}
+
+			const png = await renderIsolatedSceneToPng(checked.scene, {
+				images,
+				timeoutMs,
+				childScript: konvaChildScript,
+				maxRssMb: konvaMaxRssMb
+			});
+			const stored = await pool.query<{ ok: boolean }>(
+				'SELECT finish_poster_render($1, $2, $3, $4, $5) AS ok',
+				[posterId, claim.version, workerId, png, JSON.stringify(scenePrices)]
+			);
+			return stored.rows[0].ok ? 'selesai' : 'basi';
+		}
+
+		dir = await mkdtemp(join(tmpdir(), 'nacel-poster-'));
 		const template = findTemplate(claim.template_key);
 		if (!template) throw new RenderFailure('template_hilang');
 		const prices: Record<string, number> = {};
@@ -135,7 +194,10 @@ export async function executeRender({ pool, posterId, workerId, figcraftBin }: R
 		);
 		return stored.rows[0].ok ? 'selesai' : 'basi';
 	} catch (error) {
-		const code = error instanceof RenderFailure ? error.code : 'tak_terduga';
+		const code =
+			error instanceof RenderFailure || error instanceof KonvaRenderError
+				? error.code
+				: 'tak_terduga';
 		await pool.query('SELECT fail_poster_render($1, $2, $3, $4)', [
 			posterId,
 			claim.version,
@@ -144,6 +206,6 @@ export async function executeRender({ pool, posterId, workerId, figcraftBin }: R
 		]);
 		return 'gagal';
 	} finally {
-		await rm(dir, { recursive: true, force: true });
+		if (dir) await rm(dir, { recursive: true, force: true });
 	}
 }
