@@ -329,6 +329,7 @@ export async function listPosters(db: Database) {
 			templateKey: posters.templateKey,
 			status: posters.status,
 			renderFileId: posters.renderFileId,
+			revisionOf: posters.revisionOf,
 			version: posters.version,
 			updatedAt: posters.updatedAt
 		})
@@ -343,8 +344,10 @@ export async function getPoster(db: Database, posterId: string) {
 			title: posters.title,
 			templateKey: posters.templateKey,
 			slotValues: posters.slotValues,
+			scene: posters.scene,
 			status: posters.status,
 			renderFileId: posters.renderFileId,
+			revisionOf: posters.revisionOf,
 			errorCode: posters.errorCode,
 			version: posters.version,
 			approvedAt: posters.approvedAt,

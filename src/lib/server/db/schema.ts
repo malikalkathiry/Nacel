@@ -500,6 +500,7 @@ export const posters = pgTable(
 		errorCode: text('error_code'),
 		workerId: text('worker_id'),
 		startedAt: timestamp('started_at', { withTimezone: true }),
+		revisionOf: uuid('revision_of'),
 		approvedBy: uuid('approved_by'),
 		approvedAt: timestamp('approved_at', { withTimezone: true }),
 		version: integer('version').notNull().default(1),

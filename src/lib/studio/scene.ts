@@ -293,6 +293,12 @@ export const studioOpSchema = z.discriminatedUnion('op', [
 				.min(0)
 				.max(STUDIO_LIMITS.maxLayers - 1)
 		})
+		.strict(),
+	z
+		.object({
+			op: z.literal('replace_scene'),
+			scene: studioSceneSchema
+		})
 		.strict()
 ]);
 
@@ -312,6 +318,85 @@ export function createDefaultScene(
 		height: options.height ?? 1350,
 		background: { color: options.backgroundColor ?? '#F6F1E7' },
 		layers: []
+	});
+}
+
+export function createStarterScene(
+	templateKey: 'canvas-v1' | 'promo-feed' | 'promo-story',
+	options: {
+		width?: number;
+		height?: number;
+		backgroundColor?: string;
+		title?: string;
+	} = {}
+): StudioScene {
+	if (templateKey === 'canvas-v1') {
+		return createDefaultScene(options);
+	}
+	const width = options.width ?? 1080;
+	const height = options.height ?? (templateKey === 'promo-story' ? 1920 : 1350);
+	const backgroundColor = options.backgroundColor ?? '#F6F1E7';
+	const headerHeight = Math.round(height * 0.48);
+	const titleY = headerHeight + 48;
+	const subtitleY = titleY + Math.round(height * 0.12);
+	const margin = 80;
+	const innerWidth = Math.max(200, width - margin * 2);
+
+	return studioSceneSchema.parse({
+		schemaVersion: 1,
+		width,
+		height,
+		background: { color: backgroundColor },
+		layers: [
+			{
+				id: crypto.randomUUID(),
+				name: 'Area media',
+				type: 'shape',
+				shape: 'rect',
+				x: 0,
+				y: 0,
+				width,
+				height: headerHeight,
+				fill: '#B3261E',
+				stroke: null,
+				strokeWidth: 0,
+				cornerRadius: 0
+			},
+			{
+				id: crypto.randomUUID(),
+				name: 'Judul',
+				type: 'text',
+				x: margin,
+				y: titleY,
+				width: innerWidth,
+				height: 160,
+				text: options.title?.trim() || 'Promo Spesial',
+				fontFamily: 'Plus Jakarta Sans',
+				fontSize: 72,
+				fontWeight: 700,
+				fill: '#1B1B1B',
+				align: 'left',
+				lineHeight: 1.15,
+				letterSpacing: 0
+			},
+			{
+				id: crypto.randomUUID(),
+				name: 'Keterangan',
+				type: 'text',
+				x: margin,
+				y: subtitleY,
+				width: innerWidth,
+				height: 120,
+				text: 'Tulis keterangan promo di sini',
+				fontFamily: 'Inter',
+				fontSize: 36,
+				fontWeight: 400,
+				fill: '#4A4A4A',
+				align: 'left',
+				lineHeight: 1.25,
+				letterSpacing: 0
+			}
+		]
 	});
 }
 
@@ -337,10 +422,14 @@ export function applyStudioOps(
 		return { ok: false, error: opsParsed.error.issues[0]?.message ?? 'Operasi tidak valid' };
 	}
 
-	const draft: StudioScene = structuredClone(base.scene);
+	let draft: StudioScene = structuredClone(base.scene);
 
 	for (const op of opsParsed.data) {
 		switch (op.op) {
+			case 'replace_scene': {
+				draft = structuredClone(op.scene);
+				break;
+			}
 			case 'set_canvas': {
 				if (op.width * op.height > STUDIO_LIMITS.maxTotalPixels) {
 					return { ok: false, error: 'Total piksel kanvas melebihi batas' };

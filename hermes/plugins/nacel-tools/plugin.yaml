@@ -32,4 +32,9 @@ provides_tools:
   - list_social_channels
   - list_social_posts
   - get_social_post
+  - studio_get_design
+  - studio_list_assets
+  - studio_create_design
+  - studio_apply_ops
+  - studio_render
   - submit_proposal
