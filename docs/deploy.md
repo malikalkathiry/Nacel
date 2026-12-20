@@ -1,6 +1,6 @@
 # Deploy Nacel
 
-Web berjalan di Railway (Singapura). Worker dan Hermes berjalan di box instabox. Database Postgres di Neon. Adapter SvelteKit adalah `adapter-node` (`npm run build`, lalu `npm start`).
+Web berjalan di Vercel (fungsi di Singapura). Worker dan Hermes berjalan di box instabox. Database Postgres di Neon. Adapter SvelteKit adalah `adapter-node` (`npm run build`, lalu `npm start`).
 
 ## 1. Database (Neon)
 
@@ -9,21 +9,20 @@ Web berjalan di Railway (Singapura). Worker dan Hermes berjalan di box instabox.
    - `npm run db:migrate` (butuh `MIGRATOR_DATABASE_URL`)
 2. Web memakai URL pooled (`DATABASE_URL`, peran `nacel_app`). Worker memakai URL langsung (`WORKER_DATABASE_URL`, peran `nacel_worker`).
 
-## 2. Web (Railway)
+## 2. Web (Vercel)
 
-Proyek Railway `nacel`, layanan `web`, region Singapura, sumber repo GitHub cabang `main` (deploy otomatis tiap push). Start `npm start`, health check `/masuk`.
+Proyek Vercel `nacel`, adapter `@sveltejs/adapter-vercel` dengan fungsi di region `sin1` (dekat Neon). Variabel diisi oleh `vercel-env-push.sh` dari berkas lokal rahasia, tanpa menampilkan nilainya.
 
-| Variabel                                                  | Isi                                          |
-| --------------------------------------------------------- | -------------------------------------------- |
-| `DATABASE_URL`                                            | URL pooled Neon, peran `nacel_app`           |
-| `RATE_LIMIT_PEPPER`                                       | string acak panjang                          |
-| `AGENT_TOOL_KEY`                                          | sama dengan `NACEL_TOOL_KEY` di Hermes       |
-| `SECRETS_KEY`, `SECRETS_KEY_VERSION`                      | `openssl rand -base64 32`, dan `1`           |
-| `DEMO_LOGIN_ENABLED`, `AGENT_GLOBAL_ENABLED`              | `true`                                       |
-| `AGENT_DAILY_LIMIT_WORKSPACE`, `AGENT_DAILY_LIMIT_GLOBAL` | opsional, bawaan 40 dan 300                  |
-| `PORT`, `HOST`, `ORIGIN`                                  | `8080`, `0.0.0.0`, alamat publik tanpa slash |
+| Variabel                                                  | Isi                                    |
+| --------------------------------------------------------- | -------------------------------------- |
+| `DATABASE_URL`                                            | URL pooled Neon, peran `nacel_app`     |
+| `RATE_LIMIT_PEPPER`                                       | string acak panjang                    |
+| `AGENT_TOOL_KEY`                                          | sama dengan `NACEL_TOOL_KEY` di Hermes |
+| `SECRETS_KEY`, `SECRETS_KEY_VERSION`                      | `openssl rand -base64 32`, dan `1`     |
+| `DEMO_LOGIN_ENABLED`, `AGENT_GLOBAL_ENABLED`              | `true`                                 |
+| `AGENT_DAILY_LIMIT_WORKSPACE`, `AGENT_DAILY_LIMIT_GLOBAL` | opsional, bawaan 40 dan 300            |
 
-Raw Editor Railway mengganti seluruh daftar variabel, jadi tempel semua variabel sekaligus, bukan sebagian.
+Deploy produksi: `npx vercel deploy --prod`.
 
 ## 3. Worker (box instabox)
 
@@ -35,7 +34,7 @@ Di env Hermes (kontainer `hermes`, bukan repositori) isi `NACEL_WEB_URL` (URL pu
 
 ## 5. Deploy
 
-Web: push ke `main`. Worker: `./scripts/deploy-box.sh` (tambahkan `--migrate` bila ada migrasi baru untuk Neon produksi).
+Web: `npx vercel deploy --prod`. Worker: `./scripts/deploy-box.sh` (tambahkan `--migrate` bila ada migrasi baru untuk Neon produksi).
 
 ## Aturan kunci
 
