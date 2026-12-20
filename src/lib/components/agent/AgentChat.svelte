@@ -14,8 +14,14 @@
 	let {
 		data,
 		refresh,
-		prefill = ''
-	}: { data: ChatData; refresh: () => Promise<void>; prefill?: string } = $props();
+		prefill = '',
+		portalTo = null
+	}: {
+		data: ChatData;
+		refresh: () => Promise<void>;
+		prefill?: string;
+		portalTo?: HTMLElement | null;
+	} = $props();
 	let scroller = $state<HTMLElement>();
 	let picker = $state<{ addFiles: (files: Iterable<File> | null) => void }>();
 	let atBottom = $state(true);
@@ -327,6 +333,7 @@
 		<AttachmentPicker
 			bind:this={picker}
 			bind:files
+			{portalTo}
 			disabled={sending || runActive || blocked}
 			onReject={(message: string) => {
 				formError = message;

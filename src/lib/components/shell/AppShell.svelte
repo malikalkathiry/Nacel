@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import Moon from '@lucide/svelte/icons/moon';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Sun from '@lucide/svelte/icons/sun';
@@ -8,6 +9,7 @@
 	import Logo from '#lib/components/brand/Logo.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
+	import AgentPanel from './AgentPanel.svelte';
 	import BottomTabs from './BottomTabs.svelte';
 	import SidebarNav from './SidebarNav.svelte';
 
@@ -19,6 +21,8 @@
 		children
 	}: { account: Account; pendingApprovals: number; children: Snippet } = $props();
 	let menuOpen = $state(false);
+	let agentOpen = $state(false);
+	const onAgentPage = $derived(page.url.pathname === resolve('/(app)/agen'));
 </script>
 
 <div class="flex min-h-dvh">
@@ -40,10 +44,17 @@
 			{#if account.isDemo}
 				<span class="rounded-full border px-2.5 py-1 text-xs font-medium">Mode Demo</span>
 			{/if}
-			<Button variant="outline" href={resolve('/(app)/agen')} class="hidden h-11 md:inline-flex">
-				<Sparkles class="size-4" />
-				Tanya agen
-			</Button>
+			{#if !onAgentPage}
+				<Button
+					variant="outline"
+					class="hidden h-11 md:inline-flex"
+					aria-expanded={agentOpen}
+					onclick={() => (agentOpen = !agentOpen)}
+				>
+					<Sparkles class="size-4" />
+					Tanya agen
+				</Button>
+			{/if}
 			<Button variant="ghost" size="icon" class="size-11" onclick={toggleMode}>
 				<Sun class="size-5 dark:hidden" />
 				<Moon class="hidden size-5 dark:block" />
@@ -61,6 +72,9 @@
 </div>
 
 <BottomTabs {pendingApprovals} onOpenMenu={() => (menuOpen = true)} />
+{#if !onAgentPage}
+	<AgentPanel bind:open={agentOpen} />
+{/if}
 
 <Sheet.Root bind:open={menuOpen}>
 	<Sheet.Content side="left" class="w-72 gap-0 bg-sidebar p-0 md:hidden">

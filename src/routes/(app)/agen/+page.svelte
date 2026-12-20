@@ -11,7 +11,9 @@
 	<title>Agen · Nacel</title>
 </svelte:head>
 
-<div class="mx-auto flex h-full w-full max-w-3xl flex-col gap-4 p-4 md:p-8">
+<div
+	class="mx-auto flex h-[calc(100dvh-9.5rem-env(safe-area-inset-bottom))] min-h-0 w-full max-w-3xl flex-col gap-4 p-4 md:h-[calc(100dvh-3.5rem)] md:p-8"
+>
 	<header class="flex flex-col gap-1">
 		<h1 class="text-2xl font-semibold tracking-tight">Agen</h1>
 		<p class="text-sm text-muted-foreground">

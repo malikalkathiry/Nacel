@@ -11,8 +11,14 @@
 	let {
 		files = $bindable([]),
 		disabled = false,
+		portalTo = null,
 		onReject
-	}: { files: File[]; disabled?: boolean; onReject: (message: string) => void } = $props();
+	}: {
+		files: File[];
+		disabled?: boolean;
+		portalTo?: HTMLElement | null;
+		onReject: (message: string) => void;
+	} = $props();
 
 	const maxFiles = 3;
 	const maxFileBytes = 2_000_000;
@@ -100,7 +106,7 @@
 			</Button>
 		{/snippet}
 	</DropdownMenu.Trigger>
-	<DropdownMenu.Portal>
+	<DropdownMenu.Portal to={portalTo ?? undefined}>
 		<DropdownMenu.Content
 			side="top"
 			align="start"
