@@ -16,8 +16,8 @@ import {
 	suppliers
 } from '../db/schema.js';
 import type { Database } from '../db/context.js';
-import { dealStages } from '../../crm/deals.js';
-import { leadStatuses } from '../../crm/leads.js';
+import { dealStageLabels, dealStages } from '../../crm/deals.js';
+import { leadStatusLabels, leadStatuses } from '../../crm/leads.js';
 import { findTemplate, invalidSlotKeys, type SlotValues } from '../../studio/templates.js';
 import { ActionError, type ActionContext, type ActionDefinition } from './types.js';
 
@@ -399,7 +399,7 @@ const leadSetStatus = define({
 			.from(leads)
 			.where(eq(leads.id, params.leadId));
 		return {
-			summary: `Ubah status lead "${row?.name ?? ''}" menjadi ${params.status}`,
+			summary: `Ubah status lead "${row?.name ?? ''}" menjadi ${leadStatusLabels[params.status]}`,
 			impacts: ['Hanya mengubah status lead. Bisa diubah lagi.']
 		};
 	},
@@ -487,7 +487,7 @@ const dealMoveStage = define({
 			.from(deals)
 			.where(eq(deals.id, params.dealId));
 		return {
-			summary: `Pindahkan deal "${row?.title ?? ''}" ke tahap ${params.stage}`,
+			summary: `Pindahkan deal "${row?.title ?? ''}" ke tahap ${dealStageLabels[params.stage]}`,
 			impacts: ['Hanya mengubah tahap deal. Bisa dipindah lagi.']
 		};
 	},
