@@ -17,12 +17,10 @@ Aplikasi web berjalan di Vercel (`@sveltejs/adapter-vercel` sudah diatur di `vit
 | Variabel                                                  | Isi                                            |
 | --------------------------------------------------------- | ---------------------------------------------- |
 | `DATABASE_URL`                                            | URL pooled, peran `nacel_app`                  |
-| `ADMIN_DATABASE_URL`                                      | URL peran admin aplikasi                       |
 | `RATE_LIMIT_PEPPER`                                       | string acak panjang                            |
 | `SECRETS_KEY`                                             | `openssl rand -base64 32` (sama dengan worker) |
 | `SECRETS_KEY_VERSION`                                     | `1`                                            |
 | `AGENT_TOOL_KEY`                                          | string acak, sama dengan yang dipakai Hermes   |
-| `HERMES_API_URL`, `HERMES_API_KEY`                        | alamat dan kunci Hermes                        |
 | `AGENT_GLOBAL_ENABLED`                                    | `true`                                         |
 | `AGENT_DAILY_LIMIT_WORKSPACE`, `AGENT_DAILY_LIMIT_GLOBAL` | batas harian                                   |
 | `DEMO_LOGIN_ENABLED`                                      | `true` selama penjurian lomba                  |
@@ -36,6 +34,10 @@ Perintah: `npm run worker`. Variabel yang dibaca worker:
 `WORKER_DATABASE_URL`, `SECRETS_KEY`, `SECRETS_KEY_VERSION`, `HERMES_API_URL`, `HERMES_API_KEY`, `HERMES_PORT_COOKIE`, `AGENT_GLOBAL_ENABLED`, `FIGCRAFT_BIN`.
 
 Simpan di berkas lingkungan di box (di luar repositori) dan jalankan worker sebagai layanan terpisah dari kontainer `hermes`.
+
+## 4. Hermes memanggil Nacel
+
+Di env Hermes (kontainer `hermes`, bukan repositori) isi `NACEL_WEB_URL` (alamat publik Vercel, tanpa garis miring akhir) dan `NACEL_TOOL_KEY` (sama dengan `AGENT_TOOL_KEY` di Vercel), lalu restart kontainer. Jangan menimpa env atau plugin HECTIC.
 
 ## Aturan kunci
 
