@@ -242,6 +242,30 @@ describe('jenis shift: tambah dan ubah', () => {
 		expect(await t.run(verifyAuditChain)).toMatchObject({ valid: true });
 	});
 
+	it('menolak nama jenis shift yang sudah dipakai tanpa membedakan huruf besar', async () => {
+		const { t, shiftType } = await withShiftType('jenis-nama-ganda');
+		const duplicate = await t.submit(shiftTypeActions.createShiftType, {
+			name: '  pagi ',
+			startTime: '09:00',
+			endTime: '17:00'
+		});
+		expect(duplicate.status).toBe(422);
+		expect(duplicate.data?.message).toContain('sudah dipakai');
+		await t.submit(shiftTypeActions.createShiftType, {
+			name: 'Siang',
+			startTime: '12:00',
+			endTime: '20:00'
+		});
+		const rename = await t.submit(shiftTypeActions.updateShiftType, {
+			shiftTypeId: shiftType.id,
+			version: String(shiftType.version),
+			name: 'SIANG'
+		});
+		expect(rename.status).toBe(422);
+		expect(rename.data?.message).toContain('sudah dipakai');
+		expect(await t.run(listShiftTypes)).toHaveLength(2);
+	});
+
 	it('menolak version usang dan jenis shift milik workspace lain', async () => {
 		const { t, shiftType } = await withShiftType('jenis-usang');
 		const other = await tenant('jenis-asing');

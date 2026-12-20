@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	clock,
@@ -136,6 +136,27 @@ const staffArchive = define({
 
 const clockTime = z.string().regex(clockPattern);
 
+async function requireFreeShiftTypeName(
+	db: Parameters<ActionDefinition['execute']>[0],
+	workspaceId: string,
+	name: string,
+	exceptId?: string
+) {
+	const [taken] = await db
+		.select({ id: shiftTypes.id })
+		.from(shiftTypes)
+		.where(
+			and(
+				eq(shiftTypes.workspaceId, workspaceId),
+				isNull(shiftTypes.archivedAt),
+				sql`lower(btrim(${shiftTypes.name})) = lower(btrim(${name}))`,
+				exceptId ? ne(shiftTypes.id, exceptId) : undefined
+			)
+		)
+		.limit(1);
+	if (taken) throw new ActionError('Nama jenis shift sudah dipakai');
+}
+
 const shiftTypeCreate = define({
 	type: 'shift_type.create',
 	risk: 'R1',
@@ -151,6 +172,7 @@ const shiftTypeCreate = define({
 		impacts: ['Membuat satu jenis shift baru. Bisa diarsipkan lagi.']
 	}),
 	execute: async (db, params, context) => {
+		await requireFreeShiftTypeName(db, context.workspaceId, params.name);
 		const [row] = await db
 			.insert(shiftTypes)
 			.values({ workspaceId: context.workspaceId, ...params, ...provenance(context) })
@@ -203,6 +225,8 @@ const shiftTypeUpdate = define({
 			(changes.startTime ?? clock(before.startTime)) === (changes.endTime ?? clock(before.endTime))
 		)
 			throw new ActionError('Jam selesai harus berbeda dari jam mulai');
+		if (changes.name)
+			await requireFreeShiftTypeName(db, context.workspaceId, changes.name, shiftTypeId);
 		const patch = Object.fromEntries(
 			Object.entries(changes).filter(([, value]) => value !== undefined)
 		);
