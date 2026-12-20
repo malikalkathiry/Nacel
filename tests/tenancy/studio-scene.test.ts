@@ -349,12 +349,46 @@ describe('migrasi 0033 posters.scene RLS, CHECK, dan perlindungan upload', () =>
 		);
 		expect(filesAfterReap).toHaveLength(1);
 
+		const directUpdateErr = await failureCode(() =>
+			a.run((db) =>
+				db.execute(
+					sql`UPDATE posters SET scene = ${JSON.stringify(sceneRes.scene)}::jsonb WHERE id = ${inserted.id}`
+				)
+			)
+		);
+		expect(directUpdateErr).toBe('42501');
+
+		const whileRenderingRes = await a.run((db) =>
+			db.execute<{ version: number | null }>(
+				sql`SELECT update_poster_scene_draft(${inserted.id}, 1, ${JSON.stringify(sceneRes.scene)}::jsonb, NULL) AS version`
+			)
+		);
+		expect(whileRenderingRes.rows[0]?.version).toBeNull();
+
+		await database.admin.query("UPDATE posters SET status = 'siap' WHERE id = $1", [inserted.id]);
+
 		const badArrayCheck = await failureCode(() =>
 			a.run((db) =>
-				db.execute(sql`UPDATE posters SET scene = '[]'::jsonb WHERE id = ${inserted.id}`)
+				db.execute(sql`SELECT update_poster_scene_draft(${inserted.id}, 1, '[]'::jsonb, NULL)`)
 			)
 		);
 		expect(badArrayCheck).toBe('23514');
+
+		const badLayersObj = JSON.stringify({
+			schemaVersion: 1,
+			width: 1080,
+			height: 1350,
+			background: { color: '#FFFFFF' },
+			layers: { broken: true }
+		});
+		const badLayersCheck = await failureCode(() =>
+			a.run((db) =>
+				db.execute(
+					sql`SELECT update_poster_scene_draft(${inserted.id}, 1, ${badLayersObj}::jsonb, NULL)`
+				)
+			)
+		);
+		expect(badLayersCheck).toBe('23514');
 
 		const oversized = JSON.stringify({
 			schemaVersion: 1,
@@ -365,10 +399,33 @@ describe('migrasi 0033 posters.scene RLS, CHECK, dan perlindungan upload', () =>
 		});
 		const oversizedErr = await failureCode(() =>
 			a.run((db) =>
-				db.execute(sql`UPDATE posters SET scene = ${oversized}::jsonb WHERE id = ${inserted.id}`)
+				db.execute(
+					sql`SELECT update_poster_scene_draft(${inserted.id}, 1, ${oversized}::jsonb, NULL)`
+				)
 			)
 		);
 		expect(oversizedErr).toBe('23514');
+
+		const staleVersionRes = await a.run((db) =>
+			db.execute<{ version: number | null }>(
+				sql`SELECT update_poster_scene_draft(${inserted.id}, 99, ${JSON.stringify(sceneRes.scene)}::jsonb, NULL) AS version`
+			)
+		);
+		expect(staleVersionRes.rows[0]?.version).toBeNull();
+
+		const crossTenantRes = await b.run((db) =>
+			db.execute<{ version: number | null }>(
+				sql`SELECT update_poster_scene_draft(${inserted.id}, 1, ${JSON.stringify(sceneRes.scene)}::jsonb, NULL) AS version`
+			)
+		);
+		expect(crossTenantRes.rows[0]?.version).toBeNull();
+
+		const validUpdateRes = await a.run((db) =>
+			db.execute<{ version: number | null }>(
+				sql`SELECT update_poster_scene_draft(${inserted.id}, 1, ${JSON.stringify(sceneRes.scene)}::jsonb, 'Judul Baru') AS version`
+			)
+		);
+		expect(validUpdateRes.rows[0]?.version).toBe(2);
 
 		const deletePosterErr = await failureCode(() =>
 			a.run((db) => db.delete(posters).where(eq(posters.id, inserted.id)))

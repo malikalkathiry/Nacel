@@ -502,28 +502,12 @@ const studioApplyOps = define({
 			};
 		}
 
-		const updated = await db
-			.update(posters)
-			.set({
-				scene: applied.scene,
-				...(params.title ? { title: params.title } : {}),
-				status: 'siap',
-				errorCode: null,
-				approvedBy: null,
-				approvedAt: null,
-				version: sql`${posters.version} + 1`,
-				updatedAt: sql`now()`
-			})
-			.where(
-				and(
-					eq(posters.workspaceId, context.workspaceId),
-					eq(posters.id, params.posterId),
-					eq(posters.version, params.expectedVersion)
-				)
-			)
-			.returning({ version: posters.version });
+		const updated = await db.execute<{ version: number | null }>(
+			sql`SELECT update_poster_scene_draft(${row.id}, ${params.expectedVersion}, ${JSON.stringify(applied.scene)}::jsonb, ${params.title ?? null}) AS version`
+		);
+		const nextVersion = updated.rows[0]?.version;
 
-		if (updated.length !== 1) {
+		if (nextVersion == null) {
 			throw new ActionError('Konflik versi desain. Muat ulang versi terbaru.');
 		}
 
@@ -532,7 +516,7 @@ const studioApplyOps = define({
 			entityId: row.id,
 			before: { version: row.version, status: row.status },
 			after: {
-				version: updated[0].version,
+				version: nextVersion,
 				status: 'siap',
 				layerCount: applied.scene.layers.length
 			}

@@ -1,8 +1,13 @@
 ALTER TABLE posters
   ADD COLUMN scene jsonb
-  CHECK (scene IS NULL OR (octet_length(scene::text) <= 524288 AND jsonb_typeof(scene) = 'object'));
-
-GRANT UPDATE (scene) ON posters TO nacel_app;
+  CHECK (
+    scene IS NULL
+    OR (
+      octet_length(scene::text) <= 524288
+      AND jsonb_typeof(scene) = 'object'
+      AND jsonb_typeof(scene->'layers') = 'array'
+    )
+  );
 
 CREATE OR REPLACE FUNCTION store_poster_upload(p_name text, p_mime text, p_bytes bytea, p_max_files integer)
 RETURNS uuid
@@ -44,12 +49,14 @@ BEGIN
       WHERE p.workspace_id = v_workspace AND jsonb_typeof(e.value) = 'object' AND e.value->>'fileId' = f.id::text
     )
     AND NOT EXISTS (
-      SELECT 1 FROM posters p, jsonb_array_elements(p.scene->'layers') l
+      SELECT 1 FROM posters p
       WHERE p.workspace_id = v_workspace
         AND p.scene IS NOT NULL
         AND jsonb_typeof(p.scene->'layers') = 'array'
-        AND jsonb_typeof(l) = 'object'
-        AND l->>'fileId' = f.id::text
+        AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements(p.scene->'layers') l
+          WHERE jsonb_typeof(l) = 'object' AND l->>'fileId' = f.id::text
+        )
     );
   IF (SELECT count(*) FROM poster_files f WHERE f.workspace_id = v_workspace AND f.kind = 'upload') >= p_max_files THEN
     RAISE EXCEPTION 'batas unggahan tercapai' USING ERRCODE = 'NA303';
@@ -109,12 +116,14 @@ BEGIN
       WHERE p.workspace_id = f.workspace_id AND jsonb_typeof(e.value) = 'object' AND e.value->>'fileId' = f.id::text
     )
     AND NOT EXISTS (
-      SELECT 1 FROM posters p, jsonb_array_elements(p.scene->'layers') l
+      SELECT 1 FROM posters p
       WHERE p.workspace_id = f.workspace_id
         AND p.scene IS NOT NULL
         AND jsonb_typeof(p.scene->'layers') = 'array'
-        AND jsonb_typeof(l) = 'object'
-        AND l->>'fileId' = f.id::text
+        AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements(p.scene->'layers') l
+          WHERE jsonb_typeof(l) = 'object' AND l->>'fileId' = f.id::text
+        )
     );
   RETURN v_count;
 END
@@ -131,3 +140,45 @@ GRANT EXECUTE ON FUNCTION poster_upload_bytes(uuid, uuid) TO nacel_worker;
 ALTER FUNCTION reap_stale_posters() OWNER TO nacel_gate;
 REVOKE ALL ON FUNCTION reap_stale_posters() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION reap_stale_posters() TO nacel_worker;
+
+CREATE FUNCTION update_poster_scene_draft(
+  p_poster uuid,
+  p_expected_version integer,
+  p_scene jsonb,
+  p_title text DEFAULT NULL
+)
+RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+#variable_conflict use_column
+DECLARE
+  v_workspace uuid := current_workspace_id();
+  v_version integer;
+BEGIN
+  IF v_workspace IS NULL THEN
+    RAISE EXCEPTION 'konteks workspace kosong';
+  END IF;
+  UPDATE posters
+  SET
+    scene = p_scene,
+    title = COALESCE(NULLIF(btrim(p_title), ''), title),
+    status = 'siap',
+    error_code = NULL,
+    approved_by = NULL,
+    approved_at = NULL,
+    version = version + 1,
+    updated_at = now()
+  WHERE workspace_id = v_workspace
+    AND id = p_poster
+    AND version = p_expected_version
+    AND status NOT IN ('disetujui', 'merender')
+    AND scene IS NOT NULL
+  RETURNING version INTO v_version;
+  RETURN v_version;
+END
+$$;
+
+ALTER FUNCTION update_poster_scene_draft(uuid, integer, jsonb, text) OWNER TO nacel_gate;
+REVOKE ALL ON FUNCTION update_poster_scene_draft(uuid, integer, jsonb, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION update_poster_scene_draft(uuid, integer, jsonb, text) TO nacel_app;
