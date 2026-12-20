@@ -609,7 +609,9 @@ describe('paritas registri aksi', () => {
 			'cash_reconciliation.start',
 			'cash_reconciliation.toggle',
 			'cash_reconciliation.cancel',
-			'cash_reconciliation.complete'
+			'cash_reconciliation.complete',
+			'connector.configure_bank_email',
+			'connector.set_status'
 		];
 		expect(registeredActionTypes()).toEqual(expected);
 		for (const actionType of expected) {

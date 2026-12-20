@@ -1,5 +1,6 @@
 import { cashActions } from './actions/cash.js';
 import { catalogStudioActions } from './actions/catalog-studio.js';
+import { connectionActions } from './actions/connections.js';
 import { crmActions } from './actions/crm.js';
 import { purchasingStockActions } from './actions/purchasing-stock.js';
 import { salesActions } from './actions/sales.js';
@@ -21,7 +22,8 @@ const registry = new Map<string, ActionDefinition>(
 		...purchasingStockActions,
 		...shiftActions,
 		...salesActions,
-		...cashActions
+		...cashActions,
+		...connectionActions
 	].map((definition) => [definition.type, definition])
 );
 

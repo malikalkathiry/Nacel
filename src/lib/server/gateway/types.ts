@@ -43,7 +43,8 @@ export type BaseTarget = {
 		| 'cash_categories'
 		| 'cash_transactions'
 		| 'cash_import_batches'
-		| 'cash_reconciliations';
+		| 'cash_reconciliations'
+		| 'workspace_connectors';
 	id: string;
 };
 

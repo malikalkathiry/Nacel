@@ -214,6 +214,17 @@ Saldo tiap rekening dihitung lewat view `cash_account_balances` (`security_invok
 
 Acuan fitur: bigcapitalhq/bigcapital (AGPL-3.0; hanya pola `CashFlowAccounts`, `AccountTransactions`, `cashflowOptions`, `BankingCategorize`, `BankingMatching`, `Reconciliation`, dan `Import` non-EE; tanpa salin kode dan tanpa folder `ee/`).
 
+### 5.8 Koneksi dan status sistem
+
+Halaman Koneksi menyatukan status kesehatan layanan agen, jalur impor/aturan mutasi kas, status marketplace, dan status media sosial secara jujur tanpa menyimpan kredensial IMAP, app-password, atau token OAuth di basis data maupun UI.
+
+| Tabel                  | Kolom penting                                                                                                                                                                                         |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `worker_heartbeats`    | worker_id (PK), hermes_ok, last_error_code, last_seen_at, hermes_checked_at (non-tenant, `gate_only`, ditulis `nacel_worker` via `SECURITY DEFINER`)                                                  |
+| `workspace_connectors` | id, workspace_id, domain (`kas`), connector_key (`kas_email_notifikasi`), cash_account_id (FK gabungan), mailbox_hint, sender_filter, effective_from, status (`menunggu_server`, `nonaktif`), version |
+
+Aturan: `nacel_app` hanya membaca detak jantung terbaru lewat fungsi `latest_worker_heartbeat()`; hanya `nacel_worker` yang dapat memanggil `record_worker_heartbeat(...)`. Pengubahan aturan email mutasi (`connector.configure_bank_email`, R2) dan reaktivasi (`connector.set_status` ke `menunggu_server`, R2) wajib persetujuan operator bila diajukan agen, dan aturan hanya berfungsi sebagai preferensi non-rahasia (`status = 'menunggu_server'`) hingga pembaca IMAP terenkripsi disetujui di tahap berikutnya.
+
 ## 6. Gerbang aksi (proposal, persetujuan, eksekusi, audit)
 
 Satu-satunya jalur agen menulis data. Pengguna yang bekerja langsung di UI juga memakai handler aksi yang sama (tanpa langkah persetujuan bila pengguna sendiri yang menekan tombol), sehingga logika bisnis dan audit tidak terbagi dua.

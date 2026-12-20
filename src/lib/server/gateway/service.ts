@@ -20,6 +20,7 @@ import {
 	shiftAssignments,
 	shiftTypes,
 	staffMembers,
+	workspaceConnectors,
 	workspaces
 } from '../db/schema.js';
 import { cancelWorkspaceRuns } from '../agent/enqueue.js';
@@ -72,7 +73,8 @@ const versionTables = {
 	cash_categories: cashCategories,
 	cash_transactions: cashTransactions,
 	cash_import_batches: cashImportBatches,
-	cash_reconciliations: cashReconciliations
+	cash_reconciliations: cashReconciliations,
+	workspace_connectors: workspaceConnectors
 };
 
 function reject(code: RejectionCode, message: string, fields?: string[]): GatewayOutcome {

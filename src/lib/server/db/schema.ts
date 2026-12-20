@@ -776,3 +776,25 @@ export const cashReconciliationItems = pgTable(
 		primaryKey({ columns: [table.workspaceId, table.reconciliationId, table.transactionId] })
 	]
 );
+
+export const workspaceConnectors = pgTable(
+	'workspace_connectors',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		domain: text('domain').notNull().default('kas'),
+		connectorKey: text('connector_key').notNull().default('kas_email_notifikasi'),
+		cashAccountId: uuid('cash_account_id').notNull(),
+		mailboxHint: text('mailbox_hint'),
+		senderFilter: text('sender_filter').notNull(),
+		effectiveFrom: date('effective_from').notNull(),
+		status: text('status').notNull().default('menunggu_server'),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);

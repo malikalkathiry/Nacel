@@ -28,18 +28,39 @@ export async function startWorker(options: WorkerOptions) {
 	await boss.start();
 	await boss.createQueue(queue, { policy: 'short' });
 
+	let stopped = false;
+	let hermesOk = false;
+	let lastErrorCode: string | null = 'belum_dicek';
+	const recordHeartbeat = async () => {
+		if (stopped) return;
+		await pool.query('SELECT record_worker_heartbeat($1, $2, $3)', [
+			workerId,
+			hermesOk,
+			lastErrorCode
+		]);
+	};
+
 	await boss.work<{ runId: string }>(
 		queue,
 		{ localConcurrency: options.concurrency ?? 2, pollingIntervalSeconds: 1 },
 		async ([job]) => {
 			if (!options.enabled()) return;
-			await executeRun({
+			const outcome = await executeRun({
 				pool,
 				hermes: options.hermes,
 				runId: job.data.runId,
 				workerId,
 				timing: options.timing ?? defaultTiming
 			});
+			if (outcome === 'selesai') {
+				hermesOk = true;
+				lastErrorCode = null;
+				await recordHeartbeat().catch(() => undefined);
+			} else if (outcome === 'gagal') {
+				hermesOk = false;
+				lastErrorCode = 'hermes_gagal';
+				await recordHeartbeat().catch(() => undefined);
+			}
 		}
 	);
 
@@ -90,7 +111,9 @@ export async function startWorker(options: WorkerOptions) {
 	const reap = async () => {
 		await pool.query('SELECT reap_stale_agent_runs()');
 		await pool.query('SELECT reap_stale_posters()');
+		await recordHeartbeat();
 	};
+	await recordHeartbeat().catch(() => undefined);
 
 	const dispatcher = setInterval(
 		() => void dispatch().catch((e: Error) => console.error('dispatch', e.message)),
@@ -107,6 +130,7 @@ export async function startWorker(options: WorkerOptions) {
 
 	return {
 		async stop() {
+			stopped = true;
 			clearInterval(dispatcher);
 			clearInterval(posterDispatcher);
 			clearInterval(reaper);
