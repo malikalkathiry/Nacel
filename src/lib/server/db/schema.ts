@@ -675,6 +675,8 @@ export const cashTransactions = pgTable(
 		matchedTransactionId: uuid('matched_transaction_id'),
 		salesOrderId: uuid('sales_order_id'),
 		purchaseOrderId: uuid('purchase_order_id'),
+		importBatchId: uuid('import_batch_id'),
+		dedupKey: text('dedup_key'),
 		version: integer('version').notNull().default(1),
 		createdByType: text('created_by_type'),
 		createdById: uuid('created_by_id'),
@@ -694,3 +696,46 @@ export const cashAccountBalances = pgView('cash_account_balances', {
 	balanceIdr: bigint('balance_idr', { mode: 'number' }).notNull(),
 	uncategorizedCount: integer('uncategorized_count').notNull()
 }).existing();
+
+export const cashImportBatches = pgTable(
+	'cash_import_batches',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		accountId: uuid('account_id').notNull(),
+		fileName: text('file_name').notNull(),
+		fileSha256: text('file_sha256').notNull(),
+		status: text('status').notNull().default('draf'),
+		totalRows: integer('total_rows').notNull().default(0),
+		validRows: integer('valid_rows').notNull().default(0),
+		skippedRows: integer('skipped_rows').notNull().default(0),
+		errorRows: integer('error_rows').notNull().default(0),
+		importedCount: integer('imported_count').notNull().default(0),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const cashImportRows = pgTable(
+	'cash_import_rows',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		batchId: uuid('batch_id').notNull(),
+		rowNo: integer('row_no').notNull(),
+		trxDate: date('trx_date'),
+		direction: text('direction'),
+		amountIdr: bigint('amount_idr', { mode: 'number' }),
+		externalRef: text('external_ref'),
+		description: text('description'),
+		dedupKey: text('dedup_key'),
+		rowStatus: text('row_status').notNull(),
+		errorReason: text('error_reason')
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);

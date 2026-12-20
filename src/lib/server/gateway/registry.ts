@@ -1,8 +1,11 @@
+import { createHash } from 'node:crypto';
 import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	cashAccounts,
 	cashCategories,
+	cashImportBatches,
+	cashImportRows,
 	cashTransactions,
 	contactIdentities,
 	contacts,
@@ -38,6 +41,7 @@ import {
 	cashOutKinds,
 	cashTransactionKindLabels
 } from '../../cash/ledger.js';
+import { classifyCashImportRows } from '../../cash/import.js';
 import { hasCensoredBuyer, maskTail, normalizeChannelHandle } from '../../sales/censor.js';
 import {
 	MAX_IMPORT_ROWS,
@@ -4146,6 +4150,388 @@ const cashTransactionVoid = define({
 	}
 });
 
+const cashImportRowInputSchema = z
+	.object({
+		rowNo: z.number().int().min(1),
+		trxDateRaw: z.string().max(40).nullable().optional(),
+		description: z.string().max(400).nullable().optional(),
+		externalRef: z.string().max(150).nullable().optional(),
+		amountRaw: z.string().max(60).nullable().optional(),
+		creditInRaw: z.string().max(60).nullable().optional(),
+		debitOutRaw: z.string().max(60).nullable().optional()
+	})
+	.strict();
+
+const cashImportCreate = define({
+	type: 'cash_import.create',
+	risk: 'R1',
+	userOnly: true,
+	schema: z
+		.object({
+			accountId: z.uuid(),
+			fileName: text(200),
+			fileSha256: z.string().regex(/^[0-9a-f]{64}$/),
+			rows: z.array(cashImportRowInputSchema).min(1).max(MAX_IMPORT_ROWS)
+		})
+		.strict(),
+	describe: async (params, db) => {
+		const [acc] = await db
+			.select({ name: cashAccounts.name })
+			.from(cashAccounts)
+			.where(eq(cashAccounts.id, params.accountId));
+		return {
+			summary: `Unggah mutasi ${acc?.name ?? 'rekening'}: ${params.fileName} (${params.rows.length} baris)`,
+			impacts: [
+				'Menyimpan draf pratinjau impor dan memeriksa duplikasi terhadap mutasi yang sudah tercatat.',
+				'Saldo rekening belum berubah.'
+			]
+		};
+	},
+	baseTargets: (params) => [{ table: 'cash_accounts', id: params.accountId }],
+	execute: async (db, params, context) => {
+		const [account] = await db
+			.select({ id: cashAccounts.id, archivedAt: cashAccounts.archivedAt })
+			.from(cashAccounts)
+			.where(
+				and(
+					eq(cashAccounts.workspaceId, context.workspaceId),
+					eq(cashAccounts.id, params.accountId)
+				)
+			)
+			.for('update');
+		if (!account || account.archivedAt)
+			throw new ActionError('Rekening kas tidak ditemukan atau sudah diarsipkan');
+
+		const classified = classifyCashImportRows(params.rows, { accountId: params.accountId });
+		const withHash = classified.map((row) => ({
+			...row,
+			dedupKey: row.dedupBase
+				? createHash('sha256').update(row.dedupBase, 'utf8').digest('hex')
+				: null
+		}));
+
+		const keys = [
+			...new Set(withHash.map((r) => r.dedupKey).filter((k): k is string => Boolean(k)))
+		];
+		const existingSet = new Set<string>();
+		if (keys.length > 0) {
+			const existingRows = await db
+				.select({ dedupKey: cashTransactions.dedupKey })
+				.from(cashTransactions)
+				.where(
+					and(
+						eq(cashTransactions.workspaceId, context.workspaceId),
+						eq(cashTransactions.accountId, params.accountId),
+						sql`${cashTransactions.status} <> 'dibatalkan'`,
+						inArray(cashTransactions.dedupKey, keys)
+					)
+				);
+			for (const r of existingRows) {
+				if (r.dedupKey) existingSet.add(r.dedupKey);
+			}
+		}
+
+		const finalRows = withHash.map((row) => {
+			if (row.rowStatus === 'siap' && row.dedupKey && existingSet.has(row.dedupKey)) {
+				return {
+					...row,
+					rowStatus: 'duplikat' as const,
+					errorReason: 'Transaksi sudah pernah diimpor'
+				};
+			}
+			return row;
+		});
+
+		const validRows = finalRows.filter((r) => r.rowStatus === 'siap').length;
+		const skippedRows = finalRows.filter((r) => r.rowStatus === 'duplikat').length;
+		const errorRows = finalRows.filter((r) => r.rowStatus === 'galat').length;
+		const prov = provenance(context);
+
+		const insertedBatch = await db.execute<{ id: string }>(sql`
+			INSERT INTO cash_import_batches (
+				workspace_id, account_id, file_name, file_sha256,
+				total_rows, valid_rows, skipped_rows, error_rows,
+				created_by_type, created_by_id, created_by_proposal_id
+			) VALUES (
+				${context.workspaceId},
+				${params.accountId},
+				${params.fileName},
+				${params.fileSha256},
+				${finalRows.length},
+				${validRows},
+				${skippedRows},
+				${errorRows},
+				${prov.createdByType},
+				${prov.createdById},
+				${prov.createdByProposalId}
+			)
+			ON CONFLICT (workspace_id, account_id, file_sha256)
+			WHERE status <> 'dibatalkan'
+			DO NOTHING
+			RETURNING id
+		`);
+		const batch = insertedBatch.rows[0];
+		if (!batch) throw new ActionError('Berkas mutasi ini sudah pernah diunggah untuk rekening ini');
+
+		await db.insert(cashImportRows).values(
+			finalRows.map((row) => ({
+				workspaceId: context.workspaceId,
+				batchId: batch.id,
+				rowNo: row.rowNo,
+				trxDate: row.trxDate,
+				direction: row.direction,
+				amountIdr: row.amountIdr,
+				externalRef: row.externalRef,
+				description: row.description,
+				dedupKey: row.dedupKey,
+				rowStatus: row.rowStatus,
+				errorReason: row.errorReason
+			}))
+		);
+
+		return {
+			entityType: 'cash_import_batch',
+			entityId: batch.id,
+			before: null,
+			after: {
+				accountId: params.accountId,
+				fileName: params.fileName,
+				totalRows: finalRows.length,
+				validRows,
+				skippedRows,
+				errorRows
+			}
+		};
+	}
+});
+
+const cashImportCancel = define({
+	type: 'cash_import.cancel',
+	risk: 'R1',
+	schema: z.object({ batchId: z.uuid() }).strict(),
+	describe: async (params, db) => {
+		const [batch] = await db
+			.select({ fileName: cashImportBatches.fileName })
+			.from(cashImportBatches)
+			.where(eq(cashImportBatches.id, params.batchId));
+		return {
+			summary: `Batalkan draf impor mutasi ${batch?.fileName ?? ''}`.trim(),
+			impacts: ['Menandai draf impor dibatalkan agar berkas bisa diunggah ulang bila perlu.']
+		};
+	},
+	baseTargets: (params) => [{ table: 'cash_import_batches', id: params.batchId }],
+	execute: async (db, params, context) => {
+		const [batch] = await db
+			.select({ id: cashImportBatches.id, status: cashImportBatches.status })
+			.from(cashImportBatches)
+			.where(
+				and(
+					eq(cashImportBatches.workspaceId, context.workspaceId),
+					eq(cashImportBatches.id, params.batchId)
+				)
+			)
+			.for('update');
+		if (!batch) throw new ActionError('Batch impor mutasi tidak ditemukan');
+		if (batch.status !== 'draf') throw new ActionError('Hanya draf impor yang dapat dibatalkan');
+
+		await db
+			.update(cashImportBatches)
+			.set({
+				status: 'dibatalkan',
+				version: sql`${cashImportBatches.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(
+					eq(cashImportBatches.workspaceId, context.workspaceId),
+					eq(cashImportBatches.id, params.batchId)
+				)
+			);
+
+		return {
+			entityType: 'cash_import_batch',
+			entityId: params.batchId,
+			before: { status: 'draf' },
+			after: { status: 'dibatalkan' }
+		};
+	}
+});
+
+const cashImportCommit = define({
+	type: 'cash_import.commit',
+	risk: 'R2',
+	schema: z.object({ batchId: z.uuid() }).strict(),
+	describe: async (params, db) => {
+		const [batch] = await db
+			.select({ fileName: cashImportBatches.fileName, validRows: cashImportBatches.validRows })
+			.from(cashImportBatches)
+			.where(eq(cashImportBatches.id, params.batchId));
+		return {
+			summary: `Impor mutasi ${batch?.fileName ?? 'CSV'} (${batch?.validRows ?? 0} baris siap) ke Belum dikategorikan`,
+			impacts: [
+				'Menyimpan baris siap ke tab Belum dikategorikan sebagai draf.',
+				'Saldo rekening belum berubah sampai transaksi dikategorikan atau dicocokkan.'
+			]
+		};
+	},
+	resolveBaseTargets: async (params, db) => {
+		const [batch] = await db
+			.select({ accountId: cashImportBatches.accountId })
+			.from(cashImportBatches)
+			.where(eq(cashImportBatches.id, params.batchId));
+		return [
+			...(batch ? [{ table: 'cash_accounts' as const, id: batch.accountId }] : []),
+			{ table: 'cash_import_batches' as const, id: params.batchId }
+		];
+	},
+	execute: async (db, params, context) => {
+		const [batchMeta] = await db
+			.select({ accountId: cashImportBatches.accountId })
+			.from(cashImportBatches)
+			.where(
+				and(
+					eq(cashImportBatches.workspaceId, context.workspaceId),
+					eq(cashImportBatches.id, params.batchId)
+				)
+			);
+		if (!batchMeta) throw new ActionError('Batch impor mutasi tidak ditemukan');
+
+		const [account] = await db
+			.select({ id: cashAccounts.id, archivedAt: cashAccounts.archivedAt })
+			.from(cashAccounts)
+			.where(
+				and(
+					eq(cashAccounts.workspaceId, context.workspaceId),
+					eq(cashAccounts.id, batchMeta.accountId)
+				)
+			)
+			.for('update');
+		if (!account || account.archivedAt)
+			throw new ActionError('Rekening kas tidak ditemukan atau sudah diarsipkan');
+
+		const [batch] = await db
+			.select()
+			.from(cashImportBatches)
+			.where(
+				and(
+					eq(cashImportBatches.workspaceId, context.workspaceId),
+					eq(cashImportBatches.id, params.batchId)
+				)
+			)
+			.for('update');
+		if (!batch) throw new ActionError('Batch impor mutasi tidak ditemukan');
+		if (batch.status !== 'draf') throw new ActionError('Batch impor sudah diproses');
+
+		const rows = await db
+			.select()
+			.from(cashImportRows)
+			.where(
+				and(
+					eq(cashImportRows.workspaceId, context.workspaceId),
+					eq(cashImportRows.batchId, params.batchId)
+				)
+			)
+			.orderBy(cashImportRows.rowNo)
+			.for('update');
+
+		const readyRows = rows.filter(
+			(r) => r.rowStatus === 'siap' && r.trxDate && r.direction && r.amountIdr && r.description
+		);
+		if (readyRows.length === 0)
+			throw new ActionError('Tidak ada baris berstatus Siap untuk diimpor');
+
+		await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`kas:${context.workspaceId}`}))`);
+		const seqRow = await db.execute<{ seq: number }>(sql`
+			SELECT COALESCE(MAX(seq), 0) AS seq FROM cash_transactions WHERE workspace_id = ${context.workspaceId}
+		`);
+		let currentSeq = Number(seqRow.rows[0].seq);
+		const prov = provenance(context);
+
+		let importedCount = 0;
+		let duplicateSkipped = 0;
+
+		for (const row of readyRows) {
+			const nextSeq = currentSeq + 1;
+			const number = `KAS-${String(nextSeq).padStart(4, '0')}`;
+			const inserted = await db.execute<{ id: string }>(sql`
+				INSERT INTO cash_transactions (
+					workspace_id, seq, number, account_id, direction, trx_kind,
+					amount_idr, trx_date, external_ref, description, status,
+					import_batch_id, dedup_key,
+					created_by_type, created_by_id, created_by_proposal_id
+				) VALUES (
+					${context.workspaceId},
+					${nextSeq},
+					${number},
+					${batch.accountId},
+					${row.direction},
+					'impor_mutasi',
+					${row.amountIdr},
+					${row.trxDate}::date,
+					${row.externalRef},
+					${row.description},
+					'draf',
+					${batch.id},
+					${row.dedupKey},
+					${prov.createdByType},
+					${prov.createdById},
+					${prov.createdByProposalId}
+				)
+				ON CONFLICT (workspace_id, account_id, dedup_key)
+				WHERE dedup_key IS NOT NULL AND status <> 'dibatalkan'
+				DO NOTHING
+				RETURNING id
+			`);
+			if (inserted.rows[0]) {
+				currentSeq = nextSeq;
+				importedCount += 1;
+				await db
+					.update(cashImportRows)
+					.set({ rowStatus: 'diimpor', errorReason: null })
+					.where(
+						and(eq(cashImportRows.workspaceId, context.workspaceId), eq(cashImportRows.id, row.id))
+					);
+			} else {
+				duplicateSkipped += 1;
+				await db
+					.update(cashImportRows)
+					.set({ rowStatus: 'duplikat', errorReason: 'Transaksi sudah pernah diimpor' })
+					.where(
+						and(eq(cashImportRows.workspaceId, context.workspaceId), eq(cashImportRows.id, row.id))
+					);
+			}
+		}
+
+		if (importedCount > 0) {
+			await bumpCashAccountVersion(db, context.workspaceId, batch.accountId);
+		}
+
+		await db
+			.update(cashImportBatches)
+			.set({
+				status: 'selesai',
+				validRows: importedCount,
+				skippedRows: batch.skippedRows + duplicateSkipped,
+				importedCount,
+				version: sql`${cashImportBatches.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(
+					eq(cashImportBatches.workspaceId, context.workspaceId),
+					eq(cashImportBatches.id, batch.id)
+				)
+			);
+
+		return {
+			entityType: 'cash_import_batch',
+			entityId: batch.id,
+			before: { status: 'draf', importedCount: 0 },
+			after: { status: 'selesai', importedCount, skippedDuplicates: duplicateSkipped }
+		};
+	}
+});
+
 export const forbiddenActions = new Set([
 	'payment.transfer',
 	'payment.refund',
@@ -4206,7 +4592,10 @@ const registry = new Map<string, ActionDefinition>(
 		cashTransactionRecordOut,
 		cashTransactionCategorize,
 		cashTransactionMatch,
-		cashTransactionVoid
+		cashTransactionVoid,
+		cashImportCreate,
+		cashImportCancel,
+		cashImportCommit
 	].map((definition) => [definition.type, definition])
 );
 

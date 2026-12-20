@@ -4,6 +4,8 @@ import {
 	cashAccountBalances,
 	cashAccounts,
 	cashCategories,
+	cashImportBatches,
+	cashImportRows,
 	cashTransactions,
 	purchaseOrders,
 	salesOrders
@@ -274,4 +276,78 @@ export async function listCashPageData(db: Database, filters: CashTransactionFil
 		salesOrders: orders,
 		purchaseOrders: pos
 	};
+}
+
+export async function listCashImportBatches(db: Database, limit = 50) {
+	const safeLimit = Math.max(1, Math.min(limit, 200));
+	return db
+		.select({
+			id: cashImportBatches.id,
+			accountId: cashImportBatches.accountId,
+			accountName: cashAccounts.name,
+			fileName: cashImportBatches.fileName,
+			status: cashImportBatches.status,
+			totalRows: cashImportBatches.totalRows,
+			validRows: cashImportBatches.validRows,
+			skippedRows: cashImportBatches.skippedRows,
+			errorRows: cashImportBatches.errorRows,
+			importedCount: cashImportBatches.importedCount,
+			createdAt: cashImportBatches.createdAt
+		})
+		.from(cashImportBatches)
+		.innerJoin(
+			cashAccounts,
+			and(
+				eq(cashAccounts.workspaceId, cashImportBatches.workspaceId),
+				eq(cashAccounts.id, cashImportBatches.accountId)
+			)
+		)
+		.orderBy(desc(cashImportBatches.createdAt))
+		.limit(safeLimit);
+}
+
+export async function getCashImportBatch(db: Database, batchId: string) {
+	const [batch] = await db
+		.select({
+			id: cashImportBatches.id,
+			accountId: cashImportBatches.accountId,
+			accountName: cashAccounts.name,
+			fileName: cashImportBatches.fileName,
+			status: cashImportBatches.status,
+			totalRows: cashImportBatches.totalRows,
+			validRows: cashImportBatches.validRows,
+			skippedRows: cashImportBatches.skippedRows,
+			errorRows: cashImportBatches.errorRows,
+			importedCount: cashImportBatches.importedCount,
+			version: cashImportBatches.version,
+			createdAt: cashImportBatches.createdAt
+		})
+		.from(cashImportBatches)
+		.innerJoin(
+			cashAccounts,
+			and(
+				eq(cashAccounts.workspaceId, cashImportBatches.workspaceId),
+				eq(cashAccounts.id, cashImportBatches.accountId)
+			)
+		)
+		.where(eq(cashImportBatches.id, batchId));
+	if (!batch) return null;
+
+	const rows = await db
+		.select({
+			id: cashImportRows.id,
+			rowNo: cashImportRows.rowNo,
+			trxDate: cashImportRows.trxDate,
+			direction: cashImportRows.direction,
+			amountIdr: cashImportRows.amountIdr,
+			externalRef: cashImportRows.externalRef,
+			description: cashImportRows.description,
+			rowStatus: cashImportRows.rowStatus,
+			errorReason: cashImportRows.errorReason
+		})
+		.from(cashImportRows)
+		.where(eq(cashImportRows.batchId, batchId))
+		.orderBy(asc(cashImportRows.rowNo));
+
+	return { ...batch, rows };
 }

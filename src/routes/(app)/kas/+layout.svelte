@@ -7,7 +7,8 @@
 
 	const tabs = [
 		{ href: resolve('/(app)/kas'), path: '/kas', label: 'Kas & bank' },
-		{ href: resolve('/(app)/kas/kategori'), path: '/kas/kategori', label: 'Kategori' }
+		{ href: resolve('/(app)/kas/kategori'), path: '/kas/kategori', label: 'Kategori' },
+		{ href: resolve('/(app)/kas/impor'), path: '/kas/impor', label: 'Impor mutasi' }
 	];
 	const isCurrent = (path: string) =>
 		path === '/kas' ? page.url.pathname === '/kas' : page.url.pathname.startsWith(path);

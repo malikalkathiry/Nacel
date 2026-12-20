@@ -4,6 +4,7 @@ import type { Database } from '../db/context.js';
 import {
 	cashAccounts,
 	cashCategories,
+	cashImportBatches,
 	cashTransactions,
 	contactIdentities,
 	contacts,
@@ -68,7 +69,8 @@ const versionTables = {
 	contact_identities: contactIdentities,
 	cash_accounts: cashAccounts,
 	cash_categories: cashCategories,
-	cash_transactions: cashTransactions
+	cash_transactions: cashTransactions,
+	cash_import_batches: cashImportBatches
 };
 
 function reject(code: RejectionCode, message: string, fields?: string[]): GatewayOutcome {

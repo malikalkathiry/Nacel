@@ -41,7 +41,8 @@ export type BaseTarget = {
 		| 'contact_identities'
 		| 'cash_accounts'
 		| 'cash_categories'
-		| 'cash_transactions';
+		| 'cash_transactions'
+		| 'cash_import_batches';
 	id: string;
 };
 
