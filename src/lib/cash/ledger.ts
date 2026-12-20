@@ -49,3 +49,18 @@ export const cashTransactionStatusClasses: Record<CashTransactionStatus, string>
 	dicocokkan: 'bg-muted text-muted-foreground',
 	dibatalkan: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200'
 };
+
+export const cashReconciliationStatuses = ['draf', 'selesai', 'dibatalkan'] as const;
+export type CashReconciliationStatus = (typeof cashReconciliationStatuses)[number];
+
+export const cashReconciliationStatusLabels: Record<CashReconciliationStatus, string> = {
+	draf: 'Draf',
+	selesai: 'Selesai',
+	dibatalkan: 'Dibatalkan'
+};
+
+export const cashReconciliationStatusClasses: Record<CashReconciliationStatus, string> = {
+	draf: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
+	selesai: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
+	dibatalkan: 'bg-muted text-muted-foreground'
+};

@@ -677,6 +677,8 @@ export const cashTransactions = pgTable(
 		purchaseOrderId: uuid('purchase_order_id'),
 		importBatchId: uuid('import_batch_id'),
 		dedupKey: text('dedup_key'),
+		reconciliationId: uuid('reconciliation_id'),
+		reconciledAt: timestamp('reconciled_at', { withTimezone: true }),
 		version: integer('version').notNull().default(1),
 		createdByType: text('created_by_type'),
 		createdById: uuid('created_by_id'),
@@ -738,4 +740,39 @@ export const cashImportRows = pgTable(
 		errorReason: text('error_reason')
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const cashReconciliations = pgTable(
+	'cash_reconciliations',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		accountId: uuid('account_id').notNull(),
+		periodStart: date('period_start').notNull(),
+		periodEnd: date('period_end').notNull(),
+		statementEndingBalanceIdr: bigint('statement_ending_balance_idr', { mode: 'number' }).notNull(),
+		bookEndingBalanceIdr: bigint('book_ending_balance_idr', { mode: 'number' }),
+		status: text('status').notNull().default('draf'),
+		completedAt: timestamp('completed_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const cashReconciliationItems = pgTable(
+	'cash_reconciliation_items',
+	{
+		workspaceId: uuid('workspace_id').notNull(),
+		reconciliationId: uuid('reconciliation_id').notNull(),
+		transactionId: uuid('transaction_id').notNull(),
+		accountId: uuid('account_id').notNull()
+	},
+	(table) => [
+		primaryKey({ columns: [table.workspaceId, table.reconciliationId, table.transactionId] })
+	]
 );

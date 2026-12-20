@@ -5,6 +5,7 @@ import {
 	cashAccounts,
 	cashCategories,
 	cashImportBatches,
+	cashReconciliations,
 	cashTransactions,
 	contactIdentities,
 	contacts,
@@ -70,7 +71,8 @@ const versionTables = {
 	cash_accounts: cashAccounts,
 	cash_categories: cashCategories,
 	cash_transactions: cashTransactions,
-	cash_import_batches: cashImportBatches
+	cash_import_batches: cashImportBatches,
+	cash_reconciliations: cashReconciliations
 };
 
 function reject(code: RejectionCode, message: string, fields?: string[]): GatewayOutcome {

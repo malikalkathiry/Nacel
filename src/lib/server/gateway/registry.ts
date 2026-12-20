@@ -6,6 +6,8 @@ import {
 	cashCategories,
 	cashImportBatches,
 	cashImportRows,
+	cashReconciliationItems,
+	cashReconciliations,
 	cashTransactions,
 	contactIdentities,
 	contacts,
@@ -3551,6 +3553,17 @@ const cashAccountArchive = define({
 			.for('update');
 		if (!existing || existing.archivedAt)
 			throw new ActionError('Rekening kas tidak ditemukan atau sudah diarsipkan');
+		const [openRec] = await db
+			.select({ id: cashReconciliations.id })
+			.from(cashReconciliations)
+			.where(
+				and(
+					eq(cashReconciliations.workspaceId, context.workspaceId),
+					eq(cashReconciliations.accountId, params.accountId),
+					eq(cashReconciliations.status, 'draf')
+				)
+			);
+		if (openRec) throw new ActionError('Rekening memiliki draf rekonsiliasi aktif');
 		await db
 			.update(cashAccounts)
 			.set({
@@ -4103,6 +4116,19 @@ const cashTransactionVoid = define({
 			)
 			.for('update');
 
+		const openDrafts = await db
+			.select({ id: cashReconciliations.id })
+			.from(cashReconciliations)
+			.where(
+				and(
+					eq(cashReconciliations.workspaceId, context.workspaceId),
+					eq(cashReconciliations.accountId, meta.accountId),
+					eq(cashReconciliations.status, 'draf')
+				)
+			)
+			.orderBy(cashReconciliations.id)
+			.for('update');
+
 		const [trx] = await db
 			.select()
 			.from(cashTransactions)
@@ -4117,6 +4143,8 @@ const cashTransactionVoid = define({
 		if (trx.status === 'dibatalkan') throw new ActionError('Transaksi sudah dibatalkan');
 		if (trx.status === 'dicocokkan')
 			throw new ActionError('Transaksi hasil pencocokan tidak dapat dibatalkan langsung');
+		if (trx.reconciliationId)
+			throw new ActionError('Transaksi yang sudah direkonsiliasi tidak dapat dibatalkan');
 
 		const [matchedChild] = await db
 			.select({ id: cashTransactions.id })
@@ -4128,6 +4156,33 @@ const cashTransactionVoid = define({
 				)
 			);
 		if (matchedChild) throw new ActionError('Transaksi sudah dirujuk oleh baris pencocokan lain');
+
+		if (openDrafts.length > 0) {
+			const removed = await db
+				.delete(cashReconciliationItems)
+				.where(
+					and(
+						eq(cashReconciliationItems.workspaceId, context.workspaceId),
+						eq(cashReconciliationItems.transactionId, trx.id)
+					)
+				)
+				.returning({ reconciliationId: cashReconciliationItems.reconciliationId });
+			const affectedRecIds = [...new Set(removed.map((r) => r.reconciliationId))];
+			if (affectedRecIds.length > 0) {
+				await db
+					.update(cashReconciliations)
+					.set({
+						version: sql`${cashReconciliations.version} + 1`,
+						updatedAt: sql`now()`
+					})
+					.where(
+						and(
+							eq(cashReconciliations.workspaceId, context.workspaceId),
+							inArray(cashReconciliations.id, affectedRecIds)
+						)
+					);
+			}
+		}
 
 		await db
 			.update(cashTransactions)
@@ -4532,6 +4587,490 @@ const cashImportCommit = define({
 	}
 });
 
+const signedBalanceIdr = z.number().int().min(-1_000_000_000_000).max(1_000_000_000_000);
+
+const cashReconciliationStart = define({
+	type: 'cash_reconciliation.start',
+	risk: 'R1',
+	schema: z
+		.object({
+			accountId: z.uuid(),
+			periodStart: z.iso.date(),
+			periodEnd: z.iso.date(),
+			statementEndingBalanceIdr: signedBalanceIdr
+		})
+		.strict()
+		.refine((v) => v.periodEnd >= v.periodStart, { path: ['periodEnd'] }),
+	describe: async (params, db) => {
+		const [acc] = await db
+			.select({ name: cashAccounts.name })
+			.from(cashAccounts)
+			.where(eq(cashAccounts.id, params.accountId));
+		return {
+			summary: `Mulai rekonsiliasi ${acc?.name ?? 'rekening'} (${params.periodStart} s.d. ${params.periodEnd})`,
+			impacts: ['Membuka sesi draf pencocokan e-statement. Saldo buku belum terkunci.']
+		};
+	},
+	baseTargets: (params) => [{ table: 'cash_accounts', id: params.accountId }],
+	execute: async (db, params, context) => {
+		const [account] = await db
+			.select({ id: cashAccounts.id, archivedAt: cashAccounts.archivedAt })
+			.from(cashAccounts)
+			.where(
+				and(
+					eq(cashAccounts.workspaceId, context.workspaceId),
+					eq(cashAccounts.id, params.accountId)
+				)
+			)
+			.for('update');
+		if (!account || account.archivedAt)
+			throw new ActionError('Rekening kas tidak ditemukan atau sudah diarsipkan');
+
+		const prov = provenance(context);
+		const inserted = await db.execute<{ id: string }>(sql`
+			INSERT INTO cash_reconciliations (
+				workspace_id, account_id, period_start, period_end,
+				statement_ending_balance_idr,
+				created_by_type, created_by_id, created_by_proposal_id
+			) VALUES (
+				${context.workspaceId},
+				${params.accountId},
+				${params.periodStart}::date,
+				${params.periodEnd}::date,
+				${params.statementEndingBalanceIdr},
+				${prov.createdByType},
+				${prov.createdById},
+				${prov.createdByProposalId}
+			)
+			ON CONFLICT (workspace_id, account_id)
+			WHERE status = 'draf'
+			DO NOTHING
+			RETURNING id
+		`);
+		const row = inserted.rows[0];
+		if (!row) throw new ActionError('Rekening ini sudah memiliki sesi rekonsiliasi berstatus Draf');
+
+		return {
+			entityType: 'cash_reconciliation',
+			entityId: row.id,
+			before: null,
+			after: {
+				accountId: params.accountId,
+				periodStart: params.periodStart,
+				periodEnd: params.periodEnd,
+				statementEndingBalanceIdr: params.statementEndingBalanceIdr,
+				status: 'draf'
+			}
+		};
+	}
+});
+
+const cashReconciliationToggle = define({
+	type: 'cash_reconciliation.toggle',
+	risk: 'R1',
+	schema: z
+		.object({
+			reconciliationId: z.uuid(),
+			transactionId: z.uuid(),
+			checked: z.boolean()
+		})
+		.strict(),
+	describe: async (params, db) => {
+		const [trx] = await db
+			.select({ number: cashTransactions.number })
+			.from(cashTransactions)
+			.where(eq(cashTransactions.id, params.transactionId));
+		return {
+			summary: `${params.checked ? 'Tandai cocok' : 'Lepas tanda'} ${trx?.number ?? 'transaksi'} pada rekonsiliasi`,
+			impacts: ['Memperbarui daftar item tercentang pada sesi rekonsiliasi Draf.']
+		};
+	},
+	resolveBaseTargets: async (params, db) => {
+		const [rec] = await db
+			.select({ accountId: cashReconciliations.accountId })
+			.from(cashReconciliations)
+			.where(eq(cashReconciliations.id, params.reconciliationId));
+		return [
+			...(rec ? [{ table: 'cash_accounts' as const, id: rec.accountId }] : []),
+			{ table: 'cash_reconciliations' as const, id: params.reconciliationId },
+			{ table: 'cash_transactions' as const, id: params.transactionId }
+		];
+	},
+	execute: async (db, params, context) => {
+		const [recMeta] = await db
+			.select({ accountId: cashReconciliations.accountId })
+			.from(cashReconciliations)
+			.where(
+				and(
+					eq(cashReconciliations.workspaceId, context.workspaceId),
+					eq(cashReconciliations.id, params.reconciliationId)
+				)
+			);
+		if (!recMeta) throw new ActionError('Sesi rekonsiliasi tidak ditemukan');
+
+		await db
+			.select({ id: cashAccounts.id })
+			.from(cashAccounts)
+			.where(
+				and(
+					eq(cashAccounts.workspaceId, context.workspaceId),
+					eq(cashAccounts.id, recMeta.accountId)
+				)
+			)
+			.for('update');
+
+		const [rec] = await db
+			.select()
+			.from(cashReconciliations)
+			.where(
+				and(
+					eq(cashReconciliations.workspaceId, context.workspaceId),
+					eq(cashReconciliations.id, params.reconciliationId)
+				)
+			)
+			.for('update');
+		if (!rec) throw new ActionError('Sesi rekonsiliasi tidak ditemukan');
+		if (rec.status !== 'draf')
+			throw new ActionError('Hanya sesi rekonsiliasi Draf yang dapat diubah');
+
+		const [trx] = await db
+			.select()
+			.from(cashTransactions)
+			.where(
+				and(
+					eq(cashTransactions.workspaceId, context.workspaceId),
+					eq(cashTransactions.id, params.transactionId)
+				)
+			)
+			.for('update');
+		if (!trx) throw new ActionError('Transaksi kas tidak ditemukan');
+		if (trx.accountId !== rec.accountId)
+			throw new ActionError('Transaksi bukan milik rekening sesi rekonsiliasi ini');
+		if (trx.status !== 'terbit')
+			throw new ActionError('Hanya transaksi berstatus Terbit yang dapat direkonsiliasi');
+		if (trx.reconciliationId)
+			throw new ActionError('Transaksi sudah masuk ke rekonsiliasi lain yang selesai');
+		if (trx.trxDate > rec.periodEnd)
+			throw new ActionError('Tanggal transaksi melewati akhir periode rekonsiliasi');
+
+		if (params.checked) {
+			await db
+				.insert(cashReconciliationItems)
+				.values({
+					workspaceId: context.workspaceId,
+					reconciliationId: rec.id,
+					transactionId: trx.id,
+					accountId: rec.accountId
+				})
+				.onConflictDoNothing();
+		} else {
+			await db
+				.delete(cashReconciliationItems)
+				.where(
+					and(
+						eq(cashReconciliationItems.workspaceId, context.workspaceId),
+						eq(cashReconciliationItems.reconciliationId, rec.id),
+						eq(cashReconciliationItems.transactionId, trx.id)
+					)
+				);
+		}
+
+		await db
+			.update(cashReconciliations)
+			.set({ version: sql`${cashReconciliations.version} + 1`, updatedAt: sql`now()` })
+			.where(
+				and(
+					eq(cashReconciliations.workspaceId, context.workspaceId),
+					eq(cashReconciliations.id, rec.id)
+				)
+			);
+
+		return {
+			entityType: 'cash_reconciliation',
+			entityId: rec.id,
+			before: { checked: !params.checked, transactionId: trx.id },
+			after: { checked: params.checked, transactionId: trx.id }
+		};
+	}
+});
+
+const cashReconciliationCancel = define({
+	type: 'cash_reconciliation.cancel',
+	risk: 'R1',
+	schema: z.object({ reconciliationId: z.uuid() }).strict(),
+	describe: () => ({
+		summary: 'Batalkan sesi rekonsiliasi Draf',
+		impacts: ['Membatalkan draf pencocokan tanpa menandai transaksi sebagai terekonsiliasi.']
+	}),
+	resolveBaseTargets: async (params, db) => {
+		const [rec] = await db
+			.select({ accountId: cashReconciliations.accountId })
+			.from(cashReconciliations)
+			.where(eq(cashReconciliations.id, params.reconciliationId));
+		return [
+			...(rec ? [{ table: 'cash_accounts' as const, id: rec.accountId }] : []),
+			{ table: 'cash_reconciliations' as const, id: params.reconciliationId }
+		];
+	},
+	execute: async (db, params, context) => {
+		const [recMeta] = await db
+			.select({ accountId: cashReconciliations.accountId })
+			.from(cashReconciliations)
+			.where(
+				and(
+					eq(cashReconciliations.workspaceId, context.workspaceId),
+					eq(cashReconciliations.id, params.reconciliationId)
+				)
+			);
+		if (!recMeta) throw new ActionError('Sesi rekonsiliasi tidak ditemukan');
+
+		await db
+			.select({ id: cashAccounts.id })
+			.from(cashAccounts)
+			.where(
+				and(
+					eq(cashAccounts.workspaceId, context.workspaceId),
+					eq(cashAccounts.id, recMeta.accountId)
+				)
+			)
+			.for('update');
+
+		const [rec] = await db
+			.select()
+			.from(cashReconciliations)
+			.where(
+				and(
+					eq(cashReconciliations.workspaceId, context.workspaceId),
+					eq(cashReconciliations.id, params.reconciliationId)
+				)
+			)
+			.for('update');
+		if (!rec) throw new ActionError('Sesi rekonsiliasi tidak ditemukan');
+		if (rec.status !== 'draf')
+			throw new ActionError('Hanya sesi rekonsiliasi Draf yang dapat dibatalkan');
+
+		await db
+			.delete(cashReconciliationItems)
+			.where(
+				and(
+					eq(cashReconciliationItems.workspaceId, context.workspaceId),
+					eq(cashReconciliationItems.reconciliationId, rec.id)
+				)
+			);
+
+		await db
+			.update(cashReconciliations)
+			.set({
+				status: 'dibatalkan',
+				version: sql`${cashReconciliations.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(
+					eq(cashReconciliations.workspaceId, context.workspaceId),
+					eq(cashReconciliations.id, rec.id)
+				)
+			);
+
+		return {
+			entityType: 'cash_reconciliation',
+			entityId: rec.id,
+			before: { status: 'draf' },
+			after: { status: 'dibatalkan' }
+		};
+	}
+});
+
+const cashReconciliationComplete = define({
+	type: 'cash_reconciliation.complete',
+	risk: 'R2',
+	schema: z.object({ reconciliationId: z.uuid() }).strict(),
+	describe: async (params, db) => {
+		const [rec] = await db
+			.select({
+				periodStart: cashReconciliations.periodStart,
+				periodEnd: cashReconciliations.periodEnd
+			})
+			.from(cashReconciliations)
+			.where(eq(cashReconciliations.id, params.reconciliationId));
+		return {
+			summary: `Selesaikan rekonsiliasi (${rec?.periodStart ?? ''} s.d. ${rec?.periodEnd ?? ''})`,
+			impacts: [
+				'Mengunci seluruh transaksi tercentang dengan tanda rekonsiliasi (tidak dapat dibatalkan lagi).',
+				'Memerlukan selisih tepat Rp0 terhadap saldo akhir e-statement.'
+			]
+		};
+	},
+	resolveBaseTargets: async (params, db) => {
+		const [rec] = await db
+			.select({ accountId: cashReconciliations.accountId })
+			.from(cashReconciliations)
+			.where(eq(cashReconciliations.id, params.reconciliationId));
+		const items = await db
+			.select({ transactionId: cashReconciliationItems.transactionId })
+			.from(cashReconciliationItems)
+			.where(eq(cashReconciliationItems.reconciliationId, params.reconciliationId));
+		const trxIds = [...new Set(items.map((i) => i.transactionId))].sort();
+		return [
+			...(rec ? [{ table: 'cash_accounts' as const, id: rec.accountId }] : []),
+			{ table: 'cash_reconciliations' as const, id: params.reconciliationId },
+			...trxIds.map((id) => ({ table: 'cash_transactions' as const, id }))
+		];
+	},
+	execute: async (db, params, context) => {
+		const [recMeta] = await db
+			.select({ accountId: cashReconciliations.accountId })
+			.from(cashReconciliations)
+			.where(
+				and(
+					eq(cashReconciliations.workspaceId, context.workspaceId),
+					eq(cashReconciliations.id, params.reconciliationId)
+				)
+			);
+		if (!recMeta) throw new ActionError('Sesi rekonsiliasi tidak ditemukan');
+
+		const [account] = await db
+			.select({
+				id: cashAccounts.id,
+				openingBalanceIdr: cashAccounts.openingBalanceIdr,
+				archivedAt: cashAccounts.archivedAt
+			})
+			.from(cashAccounts)
+			.where(
+				and(
+					eq(cashAccounts.workspaceId, context.workspaceId),
+					eq(cashAccounts.id, recMeta.accountId)
+				)
+			)
+			.for('update');
+		if (!account || account.archivedAt)
+			throw new ActionError('Rekening kas tidak ditemukan atau sudah diarsipkan');
+
+		const [rec] = await db
+			.select()
+			.from(cashReconciliations)
+			.where(
+				and(
+					eq(cashReconciliations.workspaceId, context.workspaceId),
+					eq(cashReconciliations.id, params.reconciliationId)
+				)
+			)
+			.for('update');
+		if (!rec) throw new ActionError('Sesi rekonsiliasi tidak ditemukan');
+		if (rec.status !== 'draf')
+			throw new ActionError('Hanya sesi rekonsiliasi Draf yang dapat diselesaikan');
+
+		const items = await db
+			.select({ transactionId: cashReconciliationItems.transactionId })
+			.from(cashReconciliationItems)
+			.where(
+				and(
+					eq(cashReconciliationItems.workspaceId, context.workspaceId),
+					eq(cashReconciliationItems.reconciliationId, rec.id)
+				)
+			);
+		const trxIds = [...new Set(items.map((i) => i.transactionId))].sort();
+
+		const lockedTrxs =
+			trxIds.length > 0
+				? await db
+						.select()
+						.from(cashTransactions)
+						.where(
+							and(
+								eq(cashTransactions.workspaceId, context.workspaceId),
+								inArray(cashTransactions.id, trxIds)
+							)
+						)
+						.orderBy(cashTransactions.id)
+						.for('update')
+				: [];
+		if (lockedTrxs.length !== trxIds.length)
+			throw new ActionError('Sebagian transaksi tercentang tidak ditemukan');
+
+		let checkedNetIdr = 0;
+		for (const trx of lockedTrxs) {
+			if (trx.accountId !== rec.accountId)
+				throw new ActionError('Transaksi tercentang tidak cocok dengan rekening rekonsiliasi');
+			if (trx.status !== 'terbit')
+				throw new ActionError('Ada transaksi tercentang yang tidak berstatus Terbit');
+			if (trx.reconciliationId)
+				throw new ActionError('Ada transaksi tercentang yang sudah direkonsiliasi');
+			if (trx.trxDate > rec.periodEnd)
+				throw new ActionError('Ada transaksi tercentang yang melewati periode rekonsiliasi');
+			checkedNetIdr += trx.direction === 'masuk' ? trx.amountIdr : -trx.amountIdr;
+		}
+
+		const sums = await db.execute<{ prior_reconciled_net: string; book_net: string }>(sql`
+			SELECT
+				COALESCE(SUM(CASE WHEN direction = 'masuk' THEN amount_idr ELSE -amount_idr END)
+					FILTER (WHERE reconciliation_id IS NOT NULL), 0)::text AS prior_reconciled_net,
+				COALESCE(SUM(CASE WHEN direction = 'masuk' THEN amount_idr ELSE -amount_idr END), 0)::text AS book_net
+			FROM cash_transactions
+			WHERE workspace_id = ${context.workspaceId}
+				AND account_id = ${rec.accountId}
+				AND status = 'terbit'
+				AND trx_date <= ${rec.periodEnd}::date
+		`);
+		const openingReconciledBalanceIdr =
+			account.openingBalanceIdr + Number(sums.rows[0].prior_reconciled_net);
+		const bookEndingBalanceIdr = account.openingBalanceIdr + Number(sums.rows[0].book_net);
+		const reconciledTotalIdr = openingReconciledBalanceIdr + checkedNetIdr;
+		const diffIdr = rec.statementEndingBalanceIdr - reconciledTotalIdr;
+
+		if (diffIdr !== 0)
+			throw new ActionError(
+				`Selisih rekonsiliasi masih ${rupiah(diffIdr)}; harus tepat Rp0 untuk menyelesaikan`
+			);
+
+		if (trxIds.length > 0) {
+			await db
+				.update(cashTransactions)
+				.set({
+					reconciliationId: rec.id,
+					reconciledAt: sql`now()`,
+					version: sql`${cashTransactions.version} + 1`,
+					updatedAt: sql`now()`
+				})
+				.where(
+					and(
+						eq(cashTransactions.workspaceId, context.workspaceId),
+						inArray(cashTransactions.id, trxIds)
+					)
+				);
+		}
+
+		await db
+			.update(cashReconciliations)
+			.set({
+				status: 'selesai',
+				bookEndingBalanceIdr,
+				completedAt: sql`now()`,
+				version: sql`${cashReconciliations.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(
+					eq(cashReconciliations.workspaceId, context.workspaceId),
+					eq(cashReconciliations.id, rec.id)
+				)
+			);
+		await bumpCashAccountVersion(db, context.workspaceId, rec.accountId);
+
+		return {
+			entityType: 'cash_reconciliation',
+			entityId: rec.id,
+			before: { status: 'draf', reconciledCount: 0 },
+			after: {
+				status: 'selesai',
+				reconciledCount: trxIds.length,
+				statementEndingBalanceIdr: rec.statementEndingBalanceIdr,
+				bookEndingBalanceIdr
+			}
+		};
+	}
+});
+
 export const forbiddenActions = new Set([
 	'payment.transfer',
 	'payment.refund',
@@ -4595,7 +5134,11 @@ const registry = new Map<string, ActionDefinition>(
 		cashTransactionVoid,
 		cashImportCreate,
 		cashImportCancel,
-		cashImportCommit
+		cashImportCommit,
+		cashReconciliationStart,
+		cashReconciliationToggle,
+		cashReconciliationCancel,
+		cashReconciliationComplete
 	].map((definition) => [definition.type, definition])
 );
 

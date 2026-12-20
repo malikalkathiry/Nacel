@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
 import {
 	cashAccountBalances,
@@ -6,6 +6,8 @@ import {
 	cashCategories,
 	cashImportBatches,
 	cashImportRows,
+	cashReconciliationItems,
+	cashReconciliations,
 	cashTransactions,
 	purchaseOrders,
 	salesOrders
@@ -350,4 +352,152 @@ export async function getCashImportBatch(db: Database, batchId: string) {
 		.orderBy(asc(cashImportRows.rowNo));
 
 	return { ...batch, rows };
+}
+
+export async function listCashReconciliations(db: Database, accountId?: string, limit = 50) {
+	const safeLimit = Math.max(1, Math.min(limit, 200));
+	return db
+		.select({
+			id: cashReconciliations.id,
+			accountId: cashReconciliations.accountId,
+			accountName: cashAccounts.name,
+			periodStart: cashReconciliations.periodStart,
+			periodEnd: cashReconciliations.periodEnd,
+			statementEndingBalanceIdr: cashReconciliations.statementEndingBalanceIdr,
+			bookEndingBalanceIdr: cashReconciliations.bookEndingBalanceIdr,
+			status: cashReconciliations.status,
+			completedAt: cashReconciliations.completedAt,
+			version: cashReconciliations.version,
+			createdAt: cashReconciliations.createdAt
+		})
+		.from(cashReconciliations)
+		.innerJoin(
+			cashAccounts,
+			and(
+				eq(cashAccounts.workspaceId, cashReconciliations.workspaceId),
+				eq(cashAccounts.id, cashReconciliations.accountId)
+			)
+		)
+		.where(accountId ? eq(cashReconciliations.accountId, accountId) : undefined)
+		.orderBy(desc(cashReconciliations.createdAt))
+		.limit(safeLimit);
+}
+
+export async function getCashReconciliationDetail(db: Database, reconciliationId: string) {
+	const [rec] = await db
+		.select({
+			id: cashReconciliations.id,
+			accountId: cashReconciliations.accountId,
+			accountName: cashAccounts.name,
+			openingBalanceIdr: cashAccounts.openingBalanceIdr,
+			periodStart: cashReconciliations.periodStart,
+			periodEnd: cashReconciliations.periodEnd,
+			statementEndingBalanceIdr: cashReconciliations.statementEndingBalanceIdr,
+			bookEndingBalanceIdr: cashReconciliations.bookEndingBalanceIdr,
+			status: cashReconciliations.status,
+			completedAt: cashReconciliations.completedAt,
+			version: cashReconciliations.version,
+			createdAt: cashReconciliations.createdAt
+		})
+		.from(cashReconciliations)
+		.innerJoin(
+			cashAccounts,
+			and(
+				eq(cashAccounts.workspaceId, cashReconciliations.workspaceId),
+				eq(cashAccounts.id, cashReconciliations.accountId)
+			)
+		)
+		.where(eq(cashReconciliations.id, reconciliationId));
+	if (!rec) return null;
+
+	const checkedRows = await db
+		.select({ transactionId: cashReconciliationItems.transactionId })
+		.from(cashReconciliationItems)
+		.where(eq(cashReconciliationItems.reconciliationId, rec.id));
+	const checkedSet = new Set(checkedRows.map((r) => r.transactionId));
+
+	const candidateRows = await db
+		.select({
+			id: cashTransactions.id,
+			number: cashTransactions.number,
+			trxDate: cashTransactions.trxDate,
+			direction: cashTransactions.direction,
+			trxKind: cashTransactions.trxKind,
+			categoryName: cashCategories.name,
+			description: cashTransactions.description,
+			externalRef: cashTransactions.externalRef,
+			amountIdr: cashTransactions.amountIdr,
+			reconciliationId: cashTransactions.reconciliationId
+		})
+		.from(cashTransactions)
+		.leftJoin(
+			cashCategories,
+			and(
+				eq(cashCategories.workspaceId, cashTransactions.workspaceId),
+				eq(cashCategories.id, cashTransactions.categoryId)
+			)
+		)
+		.where(
+			and(
+				eq(cashTransactions.accountId, rec.accountId),
+				eq(cashTransactions.status, 'terbit'),
+				lte(cashTransactions.trxDate, rec.periodEnd)
+			)
+		)
+		.orderBy(asc(cashTransactions.trxDate), asc(cashTransactions.seq));
+
+	let priorReconciledNet = 0;
+	let bookNet = 0;
+	let checkedNetIdr = 0;
+	const items: {
+		id: string;
+		number: string;
+		trxDate: string;
+		direction: 'masuk' | 'keluar';
+		categoryName: string | null;
+		description: string;
+		externalRef: string | null;
+		amountIdr: number;
+		checked: boolean;
+	}[] = [];
+
+	for (const row of candidateRows) {
+		const signed = row.direction === 'masuk' ? row.amountIdr : -row.amountIdr;
+		bookNet += signed;
+		if (row.reconciliationId && row.reconciliationId !== rec.id) {
+			priorReconciledNet += signed;
+			continue;
+		}
+		const checked =
+			rec.status === 'selesai' ? row.reconciliationId === rec.id : checkedSet.has(row.id);
+		if (checked) checkedNetIdr += signed;
+		items.push({
+			id: row.id,
+			number: row.number,
+			trxDate: row.trxDate,
+			direction: row.direction as 'masuk' | 'keluar',
+			categoryName: row.categoryName,
+			description: row.description,
+			externalRef: row.externalRef,
+			amountIdr: row.amountIdr,
+			checked
+		});
+	}
+
+	const openingReconciledBalanceIdr = rec.openingBalanceIdr + priorReconciledNet;
+	const reconciledBookBalanceIdr = openingReconciledBalanceIdr + checkedNetIdr;
+	const computedBookEndingBalanceIdr = rec.openingBalanceIdr + bookNet;
+	const diffIdr = rec.statementEndingBalanceIdr - reconciledBookBalanceIdr;
+
+	return {
+		...rec,
+		openingReconciledBalanceIdr,
+		checkedNetIdr,
+		reconciledBookBalanceIdr,
+		computedBookEndingBalanceIdr,
+		diffIdr,
+		checkedCount: items.filter((i) => i.checked).length,
+		eligibleCount: items.length,
+		items
+	};
 }
