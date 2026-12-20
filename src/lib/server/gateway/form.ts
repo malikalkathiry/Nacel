@@ -24,6 +24,14 @@ export function normalizePhone(value: string) {
 	return digits;
 }
 
+export function parseRupiah(value: string) {
+	const digits = value
+		.trim()
+		.replace(/^rp\s*/i, '')
+		.replace(/\./g, '');
+	return /^\d+$/.test(digits) ? Number(digits) : Number.NaN;
+}
+
 export async function runUserAction(
 	withWorkspace: WithWorkspace,
 	session: Pick<Session, 'userId' | 'workspaceId'>,

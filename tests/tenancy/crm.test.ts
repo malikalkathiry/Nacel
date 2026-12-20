@@ -411,3 +411,15 @@ describe('deal', () => {
 		expect(row.dealId).toBe((await t.run(listDeals))[0].id);
 	});
 });
+
+describe('deal: risiko agen dan nilai rupiah', () => {
+	it('menolak nilai rupiah yang bukan angka bulat', async () => {
+		const t = await tenant('deal-rupiah');
+		for (const valueIdr of ['abc', '-500', '1.500.000,50']) {
+			const result = await t.submit(dealActions.createDeal, { title: 'Salah', valueIdr });
+			expect(result.status).toBe(400);
+			expect(result.data?.fields).toContain('valueIdr');
+		}
+		expect(await t.run(listDeals)).toHaveLength(0);
+	});
+});

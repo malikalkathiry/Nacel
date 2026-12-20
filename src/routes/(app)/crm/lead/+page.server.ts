@@ -1,5 +1,5 @@
 import { listLeads } from '#lib/server/catalog/read.js';
-import { handleUserForm, normalizePhone } from '#lib/server/gateway/form.js';
+import { handleUserForm, normalizePhone, parseRupiah } from '#lib/server/gateway/form.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => ({
@@ -31,7 +31,7 @@ export const actions: Actions = {
 				leadId,
 				version: Number(version),
 				...(dealTitle ? { dealTitle } : {}),
-				...(dealValueIdr ? { valueIdr: Number(dealValueIdr.replace(/\D/g, '')) } : {}),
+				...(dealValueIdr ? { valueIdr: parseRupiah(dealValueIdr) } : {}),
 				...(dealExpectedCloseDate ? { expectedCloseDate: dealExpectedCloseDate } : {})
 			}),
 			{ valueIdr: 'dealValueIdr', expectedCloseDate: 'dealExpectedCloseDate' }

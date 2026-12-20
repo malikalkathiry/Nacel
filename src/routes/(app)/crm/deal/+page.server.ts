@@ -1,5 +1,5 @@
 import { listContacts, listDeals, listOrganizations } from '#lib/server/catalog/read.js';
-import { handleUserForm } from '#lib/server/gateway/form.js';
+import { handleUserForm, parseRupiah } from '#lib/server/gateway/form.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => ({
@@ -8,8 +8,6 @@ export const load: PageServerLoad = async ({ locals }) => ({
 	organizations: await locals.withWorkspace(listOrganizations)
 });
 
-const rupiahDigits = (value: string) => Number(value.replace(/\D/g, ''));
-
 export const actions: Actions = {
 	createDeal: (event) =>
 		handleUserForm(
@@ -17,7 +15,7 @@ export const actions: Actions = {
 			'deal.create',
 			({ valueIdr, ...rest }) => ({
 				...rest,
-				...(valueIdr ? { valueIdr: rupiahDigits(valueIdr) } : {})
+				...(valueIdr ? { valueIdr: parseRupiah(valueIdr) } : {})
 			}),
 			{ valueIdr: 'valueIdr' }
 		),
