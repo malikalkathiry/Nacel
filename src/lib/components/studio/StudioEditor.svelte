@@ -134,7 +134,7 @@
 	});
 
 	function commitScene(next: StudioScene) {
-		const cloned = structuredClone(next);
+		const cloned = $state.snapshot(next);
 		scene = cloned;
 		history = [...history.slice(0, historyIdx + 1), structuredClone(cloned)].slice(-40);
 		historyIdx = history.length - 1;
@@ -183,7 +183,7 @@
 	async function undo() {
 		if (!canUndo) return;
 		historyIdx -= 1;
-		const snap = structuredClone(history[historyIdx]);
+		const snap = $state.snapshot(history[historyIdx]);
 		scene = snap;
 		dirty = true;
 		await persistScene(snap);
@@ -192,7 +192,7 @@
 	async function redo() {
 		if (!canRedo) return;
 		historyIdx += 1;
-		const snap = structuredClone(history[historyIdx]);
+		const snap = $state.snapshot(history[historyIdx]);
 		scene = snap;
 		dirty = true;
 		await persistScene(snap);
@@ -373,7 +373,7 @@
 		const src = scene.layers.find((entry) => entry.id === id);
 		if (!src) return;
 		const copy = {
-			...structuredClone(src),
+			...$state.snapshot(src),
 			id: crypto.randomUUID(),
 			x: Math.min(STUDIO_LIMITS.maxCoord, src.x + 24),
 			y: Math.min(STUDIO_LIMITS.maxCoord, src.y + 24)
