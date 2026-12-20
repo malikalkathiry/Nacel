@@ -140,7 +140,7 @@ async function insertCashEntry(
 			${params.direction},
 			${params.trxKind},
 			${params.amountIdr},
-			COALESCE(${params.trxDate ?? null}::date, CURRENT_DATE),
+			COALESCE(${params.trxDate ?? null}::date, workspace_today()),
 			${params.externalRef ?? null},
 			${params.description},
 			${params.status},

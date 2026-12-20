@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { salesOrders, socialPosts } from '../../src/lib/server/db/schema.ts';
@@ -76,4 +77,25 @@ describe('dashboard summary', () => {
 		expect(other.salesOrderCount).toBe(0);
 		expect(other.draftPostCount).toBe(0);
 	});
+});
+
+describe('workspace_today', () => {
+	it.each(['Pacific/Kiritimati', 'Pacific/Pago_Pago'])(
+		'mengikuti zona waktu workspace %s, bukan zona koneksi DB',
+		async (zone) => {
+			const tenant = await database.createTenant(`today-${zone.slice(8, 12)}`);
+			await database.admin.query('UPDATE workspaces SET timezone = $1 WHERE id = $2', [
+				zone,
+				tenant.workspaceId
+			]);
+			const expected = await database.admin.query<{ today: string }>(
+				'SELECT (now() AT TIME ZONE $1)::date::text AS today',
+				[zone]
+			);
+			const actual = await withWorkspace(database.app, tenant, (db) =>
+				db.execute<{ today: string }>(sql`SELECT workspace_today()::text AS today`)
+			);
+			expect(actual.rows[0].today).toBe(expected.rows[0].today);
+		}
+	);
 });
