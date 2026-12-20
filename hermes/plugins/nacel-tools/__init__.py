@@ -102,6 +102,51 @@ _TOOLS = [
          "status": {"type": "string", "enum": ["draf", "dirilis"]},
          "limit": {"type": "integer", "minimum": 1, "maximum": 1000}},
       "required": ["month"], "additionalProperties": False}),
+    ("list_sales_orders", "Daftar pesanan penjualan terbaru; nomor telepon pembeli disensor dan handle kanal disembunyikan (pakai get_sales_order untuk detail penuh). Hanya baca.",
+     {"type": "object", "properties": {
+         "channel": {"type": "string", "enum": ["shopee", "tokopedia", "tiktok_shop", "whatsapp", "toko", "lainnya"]},
+         "status": {"type": "string", "enum": ["menunggu", "diproses", "dikirim", "ditahan", "selesai", "dibatalkan", "diretur"]},
+         "search": {"type": "string"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("get_sales_order", "Detail satu pesanan penjualan termasuk data pembeli, baris item, dan pergerakan stok. Hanya baca.",
+     {"type": "object", "properties": {"orderId": {"type": "string"}}, "required": ["orderId"], "additionalProperties": False}),
+    ("list_sales_imports", "Daftar batch impor laporan penjualan beserta ringkasan baris siap, duplikat, galat, dan pesanan diimpor. Hanya baca.",
+     {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("list_contact_identities", "Daftar identitas kanal pelanggan dengan handle disensor dan status verifikasi. Hanya baca.",
+     {"type": "object", "properties": {
+         "contactId": {"type": "string"},
+         "channel": {"type": "string", "enum": ["shopee", "tokopedia", "tiktok_shop", "whatsapp", "toko", "lainnya"]},
+         "search": {"type": "string"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("list_cash_accounts", "Daftar rekening kas aktif beserta saldo awal, saldo terbit, dan jumlah transaksi belum dikategorikan. Hanya baca.",
+     {"type": "object", "properties": {}, "additionalProperties": False}),
+    ("list_cash_transactions", "Daftar transaksi kas terbaru beserta status, jenis, kategori, nominal, dan status rekonsiliasi. Hanya baca.",
+     {"type": "object", "properties": {
+         "accountId": {"type": "string"},
+         "status": {"type": "string", "enum": ["draf", "terbit", "dicocokkan", "dibatalkan"]},
+         "direction": {"type": "string", "enum": ["masuk", "keluar"]},
+         "search": {"type": "string"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("list_cash_categories", "Daftar kategori uang masuk dan uang keluar yang aktif. Hanya baca.",
+     {"type": "object", "properties": {
+         "kind": {"type": "string", "enum": ["masuk", "keluar"]}}, "additionalProperties": False}),
+    ("list_cash_reconciliations", "Daftar sesi rekonsiliasi buku kas dengan e-statement beserta statusnya. Hanya baca.",
+     {"type": "object", "properties": {
+         "accountId": {"type": "string"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("list_connections", "Status kesehatan worker dan Hermes, aturan sumber email mutasi kas, serta ringkasan impor CSV terakhir (tanpa kredensial). Hanya baca.", _NO_PARAMS),
+    ("list_social_channels", "Daftar kanal media sosial workspace beserta platform, nama, handle, pageName, status, dan version. Hanya baca.",
+     {"type": "object", "properties": {
+         "platform": {"type": "string", "enum": ["facebook", "instagram", "threads", "tiktok"]},
+         "status": {"type": "string", "enum": ["aktif", "nonaktif", "perlu_sambung_ulang", "pilih_halaman"]}}, "additionalProperties": False}),
+    ("list_social_posts", "Daftar posting media sosial terbaru beserta jadwal, ringkasan caption, poster, status, dan kanal target. Hanya baca.",
+     {"type": "object", "properties": {
+         "channelId": {"type": "string"},
+         "status": {"type": "string", "enum": ["draf", "terjadwal", "terbit", "gagal", "kedaluwarsa", "dibatalkan"]},
+         "search": {"type": "string"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("get_social_post", "Detail satu posting media sosial beserta daftar kanal target, status poster tertaut, caption, dan version. Hanya baca.",
+     {"type": "object", "properties": {"postId": {"type": "string"}}, "required": ["postId"], "additionalProperties": False}),
     ("submit_proposal",
      "Satu-satunya cara mengubah data. Parameter per aksi: "
      "contact.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?, organizationId?}; "
@@ -135,8 +180,41 @@ _TOOLS = [
      "supplier_price.set {supplierId, productId, unitPriceIdr (angka rupiah), minQty? (string)}; "
      "po.create_draft {supplierId, lines: [{productId, qty (string), unitPriceIdr (angka rupiah)}], expectedOn?, note?}; "
      "po.place {poId} (Draf menjadi Dipesan, tidak mengirim apa pun ke pemasok); "
-     "po.receive {poId, lines: [{lineId, qty (string), locationId?, batch?, expiresOn?}]}. "
-     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, menutup deal (menang atau kalah), dan merilis roster menunggu persetujuan operator. Jangan pernah menyatakan "
+     "po.receive {poId, lines: [{lineId, qty (string), locationId?, batch?, expiresOn?}]}; "
+     "sales_order.create {channel (shopee|tokopedia|tiktok_shop|whatsapp|toko|lainnya), externalRef?, contactId?, buyerName?, buyerPhone?, buyerHandle?, orderedOn? (YYYY-MM-DD), targetOn? (YYYY-MM-DD), note?, lines: [{productId, qty (string), unitPriceIdr (angka rupiah)}]}; "
+     "sales_order.set_status {orderId, status: menunggu|diproses|ditahan|selesai|dibatalkan}; "
+     "sales_order.ship {orderId, lines: [{lineId, qty (string), locationId?, batch?, expiresOn?}]}; "
+     "sales_order.return {orderId, lines: [{lineId, qty (string), locationId?, batch?, expiresOn?}]}; "
+     "sales_import.cancel {batchId}; "
+     "sales_import.commit {batchId, mode?: menunggu|terkirim_potong_stok}; "
+     "contact_identity.link {contactId, channel (shopee|tokopedia|tiktok_shop|whatsapp|toko|lainnya), handle}; "
+     "contact_identity.unlink {identityId}; "
+     "cash_account.create {name, accountType: kas|bank|marketplace, accountNumberLast4?, openingBalanceIdr? (angka rupiah)}; "
+     "cash_account.archive {accountId}; "
+     "cash_category.create {name, kind: masuk|keluar}; "
+     "cash_category.archive {categoryId}; "
+     "cash_transaction.create_draft {accountId, direction: masuk|keluar, amountIdr, trxDate? (YYYY-MM-DD), externalRef?, description}; "
+     "cash_transaction.record_in {accountId, trxKind?: pendapatan_lain|setoran_pemilik|pembayaran_pelanggan, categoryId?, amountIdr, trxDate?, externalRef?, description, salesOrderId?}; "
+     "cash_transaction.record_out {accountId, trxKind?: beban_lain|penarikan_pemilik|pembayaran_pemasok, categoryId?, amountIdr, trxDate?, externalRef?, description, purchaseOrderId?}; "
+     "cash_transaction.categorize {transactionId, categoryId, trxKind?, salesOrderId?, purchaseOrderId?}; "
+     "cash_transaction.match {draftTransactionId, targetTransactionId}; "
+     "cash_transaction.void {transactionId}; "
+     "cash_import.cancel {batchId}; "
+     "cash_import.commit {batchId}; "
+     "cash_reconciliation.start {accountId, periodStart (YYYY-MM-DD), periodEnd (YYYY-MM-DD), statementEndingBalanceIdr}; "
+     "cash_reconciliation.toggle {reconciliationId, transactionId, checked (boolean)}; "
+     "cash_reconciliation.cancel {reconciliationId}; "
+     "cash_reconciliation.complete {reconciliationId}; "
+     "connector.configure_bank_email {cashAccountId, senderFilter (@domain atau email resmi bank), mailboxHint? (minimal 3 karakter non-rahasia), effectiveFrom (YYYY-MM-DD)}; "
+     "connector.set_status {connectorId, status: menunggu_server|nonaktif}; "
+     "social_channel.create {platform (facebook|instagram|threads|tiktok), displayName, handle, pageName?, note?}; "
+     "social_channel.select_page {channelId, pageName}; "
+     "social_channel.set_status {channelId, status: aktif|nonaktif|perlu_sambung_ulang, note? (null mengosongkan)}; "
+     "social_post.create_draft {title, caption, channelIds (array uuid), posterId?, scheduledAt? (ISO datetime)}; "
+     "social_post.update_draft {postId, title?, caption?, channelIds?, posterId? (null mengosongkan), scheduledAt? (null mengosongkan)}; "
+     "social_post.schedule {postId, scheduledAt? (ISO datetime, waktu masa depan)}; "
+     "social_post.cancel {postId} (R1 saat draf, R2 saat terjadwal). "
+     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, mengirim/meretur/membatalkan/menyelesaikan/mengimpor pesanan penjualan, mencatat/mengkategorikan/mencocokkan/membatalkan/mengimpor transaksi kas dan menyelesaikan rekonsiliasi, mengatur/mengaktifkan konektor, menjadwalkan atau membatalkan posting medsos terjadwal, menutup deal (menang atau kalah), dan merilis roster menunggu persetujuan operator. Jangan pernah menyatakan "
      "perubahan sudah terjadi sebelum status usulan berhasil.",
      {"type": "object",
       "properties": {"actionType": {"type": "string"}, "params": {"type": "object"}},

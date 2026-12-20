@@ -1,0 +1,109 @@
+import { z } from 'zod';
+import {
+	parseJakartaDatetimeLocal,
+	socialPostStatuses,
+	weekDays,
+	weekStartMonday,
+	type SocialPostStatus
+} from '#lib/medsos/posts.js';
+import { handleUserForm } from '#lib/server/gateway/form.js';
+import {
+	listSelectablePosters,
+	listSocialChannels,
+	listSocialPosts,
+	MEDSOS_POSTS_LIMIT
+} from '#lib/server/medsos/read.js';
+import { workspaceToday } from '#lib/server/shift/read.js';
+import { datePattern, isRealDate, shiftDate } from '#lib/shift/times.js';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async ({ locals, url }) => {
+	const today = await locals.withWorkspace(workspaceToday);
+	const rawView = url.searchParams.get('tampilan') ?? 'daftar';
+	const view: 'daftar' | 'minggu' = rawView === 'minggu' ? 'minggu' : 'daftar';
+
+	const rawWeek = url.searchParams.get('minggu')?.trim() ?? '';
+	const weekAnchor = datePattern.test(rawWeek) && isRealDate(rawWeek) ? rawWeek : today;
+	const weekStart = weekStartMonday(weekAnchor);
+
+	const rawChannel = url.searchParams.get('kanal')?.trim() ?? '';
+	const parsedChannel = z.uuid().safeParse(rawChannel);
+	const channelId = parsedChannel.success ? parsedChannel.data : '';
+
+	const rawStatus = url.searchParams.get('status')?.trim() ?? 'semua';
+	const status = (socialPostStatuses as readonly string[]).includes(rawStatus)
+		? (rawStatus as SocialPostStatus)
+		: 'semua';
+
+	const query = url.searchParams.get('q')?.trim().slice(0, 80) ?? '';
+
+	const [channels, posts, posters] = await Promise.all([
+		locals.withWorkspace((db) => listSocialChannels(db)),
+		locals.withWorkspace((db) =>
+			listSocialPosts(db, {
+				channelId: channelId || undefined,
+				status: status === 'semua' ? undefined : status,
+				query: query || undefined
+			})
+		),
+		locals.withWorkspace(listSelectablePosters)
+	]);
+
+	return {
+		channels,
+		posts,
+		posters,
+		view,
+		weekStart,
+		currentWeekStart: weekStartMonday(today),
+		prevWeek: shiftDate(weekStart, -7),
+		nextWeek: shiftDate(weekStart, 7),
+		days: weekDays(weekStart),
+		today,
+		channelId,
+		status,
+		query,
+		limit: MEDSOS_POSTS_LIMIT
+	};
+};
+
+export const actions: Actions = {
+	createChannel: (event) =>
+		handleUserForm(
+			event,
+			'social_channel.create',
+			({ platform, displayName, handle, pageName, note }) => ({
+				platform,
+				displayName,
+				handle,
+				...(pageName ? { pageName } : {}),
+				...(note ? { note } : {})
+			})
+		),
+	selectPage: (event) => handleUserForm(event, 'social_channel.select_page'),
+	setChannelStatus: (event) =>
+		handleUserForm(event, 'social_channel.set_status', ({ channelId, status, note }) => ({
+			channelId,
+			status,
+			...(note !== undefined ? { note } : {})
+		})),
+	createPost: (event) =>
+		handleUserForm(
+			event,
+			'social_post.create_draft',
+			({ title, caption, posterId, scheduledLocal }, data) => {
+				const channelIds = data
+					.getAll('channelIds')
+					.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+				const scheduledAt = parseJakartaDatetimeLocal(scheduledLocal);
+				return {
+					title,
+					caption,
+					channelIds,
+					...(posterId ? { posterId } : {}),
+					...(scheduledAt ? { scheduledAt } : {})
+				};
+			},
+			{ scheduledAt: 'scheduledLocal', channelIds: 'channelIds' }
+		)
+};

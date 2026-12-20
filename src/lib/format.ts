@@ -8,6 +8,15 @@ const dateTime = new Intl.DateTimeFormat('id-ID', {
 
 export const formatDateTime = (value: Date | string) => dateTime.format(new Date(value));
 
+export const dateLabel = (value: string) =>
+	new Intl.DateTimeFormat('id-ID', {
+		weekday: 'long',
+		day: 'numeric',
+		month: 'long',
+		year: 'numeric',
+		timeZone: 'UTC'
+	}).format(new Date(`${value}T00:00:00Z`));
+
 export const eventLabels: Record<string, string> = {
 	usulan_dibuat: 'Usulan dibuat',
 	disetujui_kebijakan: 'Disetujui kebijakan',

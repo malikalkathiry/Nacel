@@ -1,0 +1,256 @@
+import { and, eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import {
+	connectorStatuses,
+	connectorStatusLabels,
+	isValidSenderFilter
+} from '../../../connections/connectors.js';
+import { datePattern, isRealDate } from '../../../shift/times.js';
+import { cashAccounts, workspaceConnectors } from '../../db/schema.js';
+import { ActionError, type ActionDefinition } from '../types.js';
+import { define, provenance, text } from './shared.js';
+
+const effectiveDate = z.string().regex(datePattern).refine(isRealDate);
+
+const connectorConfigureBankEmail = define({
+	type: 'connector.configure_bank_email',
+	risk: 'R2',
+	schema: z
+		.object({
+			cashAccountId: z.uuid(),
+			senderFilter: text(200).refine(isValidSenderFilter, {
+				message: 'Gunakan alamat email atau domain pengirim (contoh: @bca.co.id)'
+			}),
+			mailboxHint: z.string().trim().min(3).max(160).optional(),
+			effectiveFrom: effectiveDate
+		})
+		.strict(),
+	describe: async (params, db) => {
+		const [acc] = await db
+			.select({ name: cashAccounts.name })
+			.from(cashAccounts)
+			.where(eq(cashAccounts.id, params.cashAccountId));
+		return {
+			summary: `Atur email mutasi bank untuk ${acc?.name ?? 'rekening'} (${params.senderFilter})`,
+			impacts: [
+				'Menyimpan aturan pengirim resmi dan tanggal mulai membaca notifikasi kas.',
+				'Tidak menyimpan kata sandi atau token; pembacaan IMAP nyata menunggu server terenkripsi.'
+			]
+		};
+	},
+	resolveBaseTargets: async (params, db) => {
+		const [existing] = await db
+			.select({ id: workspaceConnectors.id })
+			.from(workspaceConnectors)
+			.where(
+				and(
+					eq(workspaceConnectors.cashAccountId, params.cashAccountId),
+					eq(workspaceConnectors.connectorKey, 'kas_email_notifikasi')
+				)
+			);
+		return [
+			{ table: 'cash_accounts', id: params.cashAccountId },
+			...(existing ? [{ table: 'workspace_connectors' as const, id: existing.id }] : [])
+		];
+	},
+	execute: async (db, params, context) => {
+		const [account] = await db
+			.select({ id: cashAccounts.id, archivedAt: cashAccounts.archivedAt })
+			.from(cashAccounts)
+			.where(
+				and(
+					eq(cashAccounts.workspaceId, context.workspaceId),
+					eq(cashAccounts.id, params.cashAccountId)
+				)
+			)
+			.for('update');
+		if (!account || account.archivedAt)
+			throw new ActionError('Rekening kas tidak ditemukan atau sudah diarsipkan');
+
+		const [existing] = await db
+			.select()
+			.from(workspaceConnectors)
+			.where(
+				and(
+					eq(workspaceConnectors.workspaceId, context.workspaceId),
+					eq(workspaceConnectors.cashAccountId, params.cashAccountId),
+					eq(workspaceConnectors.connectorKey, 'kas_email_notifikasi')
+				)
+			)
+			.for('update');
+
+		if (existing) {
+			await db
+				.update(workspaceConnectors)
+				.set({
+					mailboxHint: params.mailboxHint ?? null,
+					senderFilter: params.senderFilter,
+					effectiveFrom: params.effectiveFrom,
+					status: 'menunggu_server',
+					version: sql`${workspaceConnectors.version} + 1`,
+					updatedAt: sql`now()`
+				})
+				.where(
+					and(
+						eq(workspaceConnectors.workspaceId, context.workspaceId),
+						eq(workspaceConnectors.id, existing.id)
+					)
+				);
+			return {
+				entityType: 'workspace_connector',
+				entityId: existing.id,
+				before: {
+					senderFilter: existing.senderFilter,
+					mailboxHint: existing.mailboxHint,
+					effectiveFrom: existing.effectiveFrom,
+					status: existing.status,
+					version: existing.version
+				},
+				after: {
+					senderFilter: params.senderFilter,
+					mailboxHint: params.mailboxHint ?? null,
+					effectiveFrom: params.effectiveFrom,
+					status: 'menunggu_server',
+					version: existing.version + 1
+				}
+			};
+		}
+
+		const [inserted] = await db
+			.insert(workspaceConnectors)
+			.values({
+				workspaceId: context.workspaceId,
+				domain: 'kas',
+				connectorKey: 'kas_email_notifikasi',
+				cashAccountId: params.cashAccountId,
+				mailboxHint: params.mailboxHint ?? null,
+				senderFilter: params.senderFilter,
+				effectiveFrom: params.effectiveFrom,
+				status: 'menunggu_server',
+				...provenance(context)
+			})
+			.returning({ id: workspaceConnectors.id });
+
+		return {
+			entityType: 'workspace_connector',
+			entityId: inserted.id,
+			before: null,
+			after: {
+				cashAccountId: params.cashAccountId,
+				senderFilter: params.senderFilter,
+				mailboxHint: params.mailboxHint ?? null,
+				effectiveFrom: params.effectiveFrom,
+				status: 'menunggu_server'
+			}
+		};
+	}
+});
+
+const connectorSetStatus = define({
+	type: 'connector.set_status',
+	risk: 'R1',
+	riskFor: (params) => (params.status === 'menunggu_server' ? 'R2' : 'R1'),
+	schema: z
+		.object({
+			connectorId: z.uuid(),
+			status: z.enum(connectorStatuses)
+		})
+		.strict(),
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ senderFilter: workspaceConnectors.senderFilter })
+			.from(workspaceConnectors)
+			.where(eq(workspaceConnectors.id, params.connectorId));
+		const label = connectorStatusLabels[params.status];
+		return {
+			summary: `Ubah status aturan email (${row?.senderFilter ?? 'kas'}) ke ${label}`,
+			impacts:
+				params.status === 'nonaktif'
+					? ['Menonaktifkan aturan pembacaan email untuk rekening terkait.']
+					: ['Mengaktifkan kembali aturan email dengan status Menunggu IMAP.']
+		};
+	},
+	resolveBaseTargets: async (params, db) => {
+		const [row] = await db
+			.select({ cashAccountId: workspaceConnectors.cashAccountId })
+			.from(workspaceConnectors)
+			.where(eq(workspaceConnectors.id, params.connectorId));
+		return row
+			? [
+					{ table: 'workspace_connectors', id: params.connectorId },
+					{ table: 'cash_accounts', id: row.cashAccountId }
+				]
+			: [{ table: 'workspace_connectors', id: params.connectorId }];
+	},
+	execute: async (db, params, context) => {
+		const [lookup] = await db
+			.select({
+				id: workspaceConnectors.id,
+				cashAccountId: workspaceConnectors.cashAccountId
+			})
+			.from(workspaceConnectors)
+			.where(
+				and(
+					eq(workspaceConnectors.workspaceId, context.workspaceId),
+					eq(workspaceConnectors.id, params.connectorId)
+				)
+			);
+		if (!lookup) throw new ActionError('Aturan konektor tidak ditemukan');
+
+		const [account] = await db
+			.select({ archivedAt: cashAccounts.archivedAt })
+			.from(cashAccounts)
+			.where(
+				and(
+					eq(cashAccounts.workspaceId, context.workspaceId),
+					eq(cashAccounts.id, lookup.cashAccountId)
+				)
+			)
+			.for('update');
+		if (params.status === 'menunggu_server' && (!account || account.archivedAt)) {
+			throw new ActionError('Rekening kas sudah diarsipkan sehingga aturan tidak bisa diaktifkan');
+		}
+
+		const [existing] = await db
+			.select({
+				id: workspaceConnectors.id,
+				status: workspaceConnectors.status,
+				version: workspaceConnectors.version
+			})
+			.from(workspaceConnectors)
+			.where(
+				and(
+					eq(workspaceConnectors.workspaceId, context.workspaceId),
+					eq(workspaceConnectors.id, params.connectorId)
+				)
+			)
+			.for('update');
+		if (!existing) throw new ActionError('Aturan konektor tidak ditemukan');
+
+		await db
+			.update(workspaceConnectors)
+			.set({
+				status: params.status,
+				version: sql`${workspaceConnectors.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(
+					eq(workspaceConnectors.workspaceId, context.workspaceId),
+					eq(workspaceConnectors.id, params.connectorId)
+				)
+			);
+
+		return {
+			entityType: 'workspace_connector',
+			entityId: existing.id,
+			before: { status: existing.status, version: existing.version },
+			after: { status: params.status, version: existing.version + 1 }
+		};
+	}
+});
+
+export const connectionActions: ActionDefinition[] = [
+	connectorConfigureBankEmail,
+	connectorSetStatus
+];

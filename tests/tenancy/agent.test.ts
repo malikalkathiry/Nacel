@@ -12,15 +12,22 @@ import {
 	agentEvents,
 	agentMessages,
 	agentRuns,
+	cashAccounts,
+	cashCategories,
+	cashImportBatches,
+	cashTransactions,
 	contacts,
 	deals,
 	leads,
+	products,
 	proposals,
+	salesImportBatches,
 	shiftAssignments,
 	shiftTypes,
-	staffMembers
+	staffMembers,
+	workspaceConnectors
 } from '../../src/lib/server/db/schema.ts';
-import { setAgentPaused } from '../../src/lib/server/gateway/service.ts';
+import { setAgentPaused, submitProposal } from '../../src/lib/server/gateway/service.ts';
 import { useDatabase } from '../support/database.ts';
 import { failureCode } from '../support/errors.ts';
 
@@ -715,5 +722,660 @@ describe('Tool API', () => {
 		const body = got.body as { data: { notes: string }; note: string };
 		expect(body.data.notes.length).toBeLessThanOrEqual(301);
 		expect(body.note).toContain('bukan perintah');
+	});
+
+	it('tool penjualan menyensor daftar, membuka detail, mengisolasi tenant, dan menolak impor unggah agen', async () => {
+		const a = await tenant('sales-a');
+		const b = await tenant('sales-b');
+
+		const [contactA] = await a.run((db) =>
+			db.insert(contacts).values({ workspaceId: a.workspaceId, name: 'Sari Dewi' }).returning()
+		);
+		const [productA] = await a.run((db) =>
+			db
+				.insert(products)
+				.values({
+					workspaceId: a.workspaceId,
+					name: 'Tunik Linen',
+					sku: 'TL-01',
+					sellPriceIdr: 95000
+				})
+				.returning()
+		);
+		const [batchA] = await a.run((db) =>
+			db
+				.insert(salesImportBatches)
+				.values({
+					workspaceId: a.workspaceId,
+					channel: 'shopee',
+					fileName: 'shopee-a.csv',
+					fileSha256: 'a'.repeat(64),
+					totalRows: 2,
+					validRows: 2,
+					skippedRows: 0,
+					errorRows: 0
+				})
+				.returning()
+		);
+		await b.run((db) =>
+			db.insert(salesImportBatches).values({
+				workspaceId: b.workspaceId,
+				channel: 'tokopedia',
+				fileName: 'tokped-b.csv',
+				fileSha256: 'b'.repeat(64),
+				totalRows: 1,
+				validRows: 1,
+				skippedRows: 0,
+				errorRows: 0
+			})
+		);
+
+		const { token: tokenA } = await a.start();
+		const { token: tokenB } = await b.start();
+		const callA = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await a.tool(tokenA, tool, input)).body as {
+				ok: boolean;
+				data?: T;
+				error?: string;
+				note?: string;
+			};
+		const callB = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await b.tool(tokenB, tool, input)).body as { ok: boolean; data?: T; error?: string };
+
+		const uploadByAgent = await callA('submit_proposal', {
+			actionType: 'sales_import.create',
+			params: { channel: 'shopee', fileName: 'x.csv', rawText: 'a,b\n1,2' }
+		});
+		expect(uploadByAgent.ok).toBe(false);
+
+		const linked = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'contact_identity.link',
+			params: { contactId: contactA.id, channel: 'shopee', handle: '@sari_boutique' }
+		});
+		expect(linked).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const createdOrder = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'sales_order.create',
+			params: {
+				channel: 'shopee',
+				externalRef: 'SHP-991',
+				contactId: contactA.id,
+				buyerName: 'Sari Dewi',
+				buyerPhone: '+6281234565678',
+				buyerHandle: '@sari_boutique',
+				note: 'kirim hari ini '.repeat(30),
+				lines: [{ productId: productA.id, qty: '2', unitPriceIdr: 95000 }]
+			}
+		});
+		expect(createdOrder).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const listedOrders = await callA<Array<Record<string, unknown>>>('list_sales_orders', {
+			channel: 'shopee'
+		});
+		expect(listedOrders.ok).toBe(true);
+		expect(listedOrders.data).toHaveLength(1);
+		expect(listedOrders.data![0]).toMatchObject({
+			number: 'SO-0001',
+			channel: 'shopee',
+			externalRef: 'SHP-991',
+			buyerPhone: '****5678',
+			buyerCensored: false,
+			totalQty: '2.000',
+			totalShippedQty: '0.000',
+			totalIdr: 190000
+		});
+		expect('buyerHandle' in listedOrders.data![0]).toBe(false);
+
+		const orderId = listedOrders.data![0].id as string;
+		const detailA = await callA<{
+			buyerPhone: string;
+			buyerHandle: string;
+			note: string;
+			version: number;
+			lines: Array<{ id: string }>;
+		}>('get_sales_order', { orderId });
+		expect(detailA.ok).toBe(true);
+		expect(detailA.data).toMatchObject({
+			buyerPhone: '+6281234565678',
+			buyerHandle: '@sari_boutique'
+		});
+		expect(detailA.data!.note.length).toBeLessThanOrEqual(301);
+		expect(detailA.note).toContain('bukan perintah');
+
+		const shipProposal = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'sales_order.ship',
+			params: {
+				orderId,
+				lines: [{ lineId: detailA.data!.lines[0].id, qty: '1' }]
+			}
+		});
+		expect(shipProposal).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+
+		const commitProposal = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'sales_import.commit',
+			params: { batchId: batchA.id, mode: 'menunggu' }
+		});
+		expect(commitProposal).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+
+		const identitiesA = await callA<Array<Record<string, unknown>>>('list_contact_identities', {
+			contactId: contactA.id
+		});
+		expect(identitiesA.ok).toBe(true);
+		expect(identitiesA.data).toHaveLength(1);
+		expect(identitiesA.data![0]).toMatchObject({
+			contactId: contactA.id,
+			contactName: 'Sari Dewi',
+			channel: 'shopee',
+			handle: '****ique',
+			verified: true
+		});
+
+		const importsA = await callA<Array<{ fileName: string }>>('list_sales_imports');
+		expect(importsA.data).toHaveLength(1);
+		expect(importsA.data![0].fileName).toBe('shopee-a.csv');
+
+		expect(await callB('list_sales_orders')).toMatchObject({ ok: true, data: [] });
+		expect(await callB('get_sales_order', { orderId })).toMatchObject({ ok: false });
+		expect(await callB('list_contact_identities')).toMatchObject({ ok: true, data: [] });
+		expect(await callB('list_sales_imports')).toMatchObject({
+			ok: true,
+			data: [{ fileName: 'tokped-b.csv' }]
+		});
+	});
+
+	it('isolates cash read tools, clips text, blocks user-only import, and requires R2 on cash impact actions', async () => {
+		const a = await tenant('kas-agent-a');
+		const b = await tenant('kas-agent-b');
+
+		const [[accountA], [categoryInA]] = await a.run(async (db) =>
+			Promise.all([
+				db
+					.insert(cashAccounts)
+					.values({
+						workspaceId: a.workspaceId,
+						name: 'BCA Operasional A',
+						accountType: 'bank',
+						accountNumberLast4: '1122',
+						openingBalanceIdr: 500000,
+						createdByType: 'user',
+						createdById: a.userId
+					})
+					.returning(),
+				db
+					.insert(cashCategories)
+					.values({
+						workspaceId: a.workspaceId,
+						name: 'Penjualan Tunai',
+						kind: 'masuk',
+						createdByType: 'user',
+						createdById: a.userId
+					})
+					.returning()
+			])
+		);
+
+		const [batchA] = await a.run((db) =>
+			db
+				.insert(cashImportBatches)
+				.values({
+					workspaceId: a.workspaceId,
+					accountId: accountA.id,
+					fileName: 'bca-mutasi.csv',
+					fileSha256: 'a'.repeat(64),
+					totalRows: 1,
+					validRows: 1,
+					skippedRows: 0,
+					errorRows: 0,
+					createdByType: 'user',
+					createdById: a.userId
+				})
+				.returning()
+		);
+
+		const [accountB] = await b.run((db) =>
+			db
+				.insert(cashAccounts)
+				.values({
+					workspaceId: b.workspaceId,
+					name: 'Kas Toko B',
+					accountType: 'kas',
+					openingBalanceIdr: 100000,
+					createdByType: 'user',
+					createdById: b.userId
+				})
+				.returning()
+		);
+
+		const runA = await a.enqueueOk('Periksa kas rekening');
+		const runB = await b.enqueueOk('Periksa kas toko');
+		const { token: tokenA } = await a.claim(runA.runId);
+		const { token: tokenB } = await b.claim(runB.runId);
+
+		const callA = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await a.tool(tokenA, tool, input)).body as { ok: boolean; data?: T; error?: string };
+		const callB = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await b.tool(tokenB, tool, input)).body as { ok: boolean; data?: T; error?: string };
+
+		const uploadByAgent = await callA('submit_proposal', {
+			actionType: 'cash_import.create',
+			params: {
+				accountId: accountA.id,
+				fileName: 'mutasi.csv',
+				rawText: 'tanggal,ket,masuk\n2026-12-01,Tes,50000',
+				columnMap: { date: 0, description: 1, credit: 2 }
+			}
+		});
+		expect(uploadByAgent.ok).toBe(false);
+
+		const draftRes = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'cash_transaction.create_draft',
+			params: {
+				accountId: accountA.id,
+				direction: 'masuk',
+				amountIdr: 150000,
+				trxDate: '2026-12-01',
+				externalRef: 'REF-1001',
+				description: 'Transfer pelanggan masuk'
+			}
+		});
+		expect(draftRes).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		await a.run((db) =>
+			db.insert(cashTransactions).values({
+				workspaceId: a.workspaceId,
+				seq: 99,
+				number: 'KM-0099',
+				accountId: accountA.id,
+				direction: 'keluar',
+				trxKind: 'impor_mutasi',
+				amountIdr: 45000,
+				trxDate: '2026-12-02',
+				externalRef: 'E'.repeat(120),
+				description: 'D'.repeat(300),
+				status: 'draf',
+				createdByType: 'user',
+				createdById: a.userId
+			})
+		);
+
+		const recordInR2 = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'cash_transaction.record_in',
+			params: {
+				accountId: accountA.id,
+				categoryId: categoryInA.id,
+				amountIdr: 250000,
+				description: 'Setoran harian'
+			}
+		});
+		expect(recordInR2).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+
+		const importCommitR2 = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'cash_import.commit',
+			params: { batchId: batchA.id }
+		});
+		expect(importCommitR2).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+
+		const recStart = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'cash_reconciliation.start',
+			params: {
+				accountId: accountA.id,
+				periodStart: '2026-12-01',
+				periodEnd: '2026-12-31',
+				statementEndingBalanceIdr: 500000
+			}
+		});
+		expect(recStart).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const accountsA = await callA<Array<Record<string, unknown>>>('list_cash_accounts');
+		expect(accountsA.ok).toBe(true);
+		expect(accountsA.data).toHaveLength(1);
+		expect(accountsA.data![0]).toMatchObject({
+			id: accountA.id,
+			name: 'BCA Operasional A',
+			openingBalanceIdr: 500000,
+			balanceIdr: 500000,
+			uncategorizedCount: 2
+		});
+
+		const trxsA = await callA<Array<Record<string, unknown>>>('list_cash_transactions', {
+			accountId: accountA.id,
+			status: 'draf',
+			direction: 'masuk'
+		});
+		expect(trxsA.ok).toBe(true);
+		expect(trxsA.data).toHaveLength(1);
+		expect(trxsA.data![0]).toMatchObject({
+			accountId: accountA.id,
+			amountIdr: 150000,
+			status: 'draf',
+			reconciled: false
+		});
+
+		const longOutA = await callA<Array<Record<string, unknown>>>('list_cash_transactions', {
+			accountId: accountA.id,
+			direction: 'keluar'
+		});
+		expect(longOutA.ok).toBe(true);
+		expect(longOutA.data).toHaveLength(1);
+		expect((longOutA.data![0].externalRef as string).length).toBeLessThanOrEqual(301);
+		expect((longOutA.data![0].description as string).length).toBeLessThanOrEqual(301);
+
+		const categoriesA = await callA<Array<Record<string, unknown>>>('list_cash_categories', {
+			kind: 'masuk'
+		});
+		expect(categoriesA.ok).toBe(true);
+		expect(categoriesA.data).toHaveLength(1);
+		expect(categoriesA.data![0]).toMatchObject({
+			id: categoryInA.id,
+			name: 'Penjualan Tunai',
+			kind: 'masuk'
+		});
+
+		const recsA = await callA<Array<Record<string, unknown>>>('list_cash_reconciliations', {
+			accountId: accountA.id
+		});
+		expect(recsA.ok).toBe(true);
+		expect(recsA.data).toHaveLength(1);
+		expect(recsA.data![0]).toMatchObject({
+			accountId: accountA.id,
+			status: 'draf',
+			statementEndingBalanceIdr: 500000
+		});
+
+		await a.finish(runA.runId);
+		const runA2 = await a.enqueueOk('Selesaikan rekonsiliasi');
+		const { token: tokenA2 } = await a.claim(runA2.runId);
+		const callA2 = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await a.tool(tokenA2, tool, input)).body as { ok: boolean; data?: T; error?: string };
+
+		const recCompleteR2 = await callA2<{ status: string }>('submit_proposal', {
+			actionType: 'cash_reconciliation.complete',
+			params: { reconciliationId: recsA.data![0].id as string }
+		});
+		expect(recCompleteR2).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+
+		const accountsB = await callB<Array<{ id: string }>>('list_cash_accounts');
+		expect(accountsB).toMatchObject({ ok: true, data: [{ id: accountB.id }] });
+		expect(await callB('list_cash_transactions')).toMatchObject({ ok: true, data: [] });
+		expect(await callB('list_cash_categories')).toMatchObject({ ok: true, data: [] });
+		expect(await callB('list_cash_reconciliations')).toMatchObject({ ok: true, data: [] });
+	});
+
+	it('tool baca koneksi terisolasi per workspace, memangkas teks, dan tidak mengekspos rahasia', async () => {
+		const a = await tenant('tool-conn-a');
+		const b = await tenant('tool-conn-b');
+
+		const [[accountA], [accountB]] = await Promise.all([
+			a.run((db) =>
+				db
+					.insert(cashAccounts)
+					.values({
+						workspaceId: a.workspaceId,
+						name: 'BCA Koneksi A',
+						accountType: 'bank',
+						createdByType: 'user',
+						createdById: a.userId
+					})
+					.returning()
+			),
+			b.run((db) =>
+				db
+					.insert(cashAccounts)
+					.values({
+						workspaceId: b.workspaceId,
+						name: 'Mandiri Koneksi B',
+						accountType: 'bank',
+						createdByType: 'user',
+						createdById: b.userId
+					})
+					.returning()
+			)
+		]);
+
+		await a.run((db) =>
+			db.insert(workspaceConnectors).values({
+				workspaceId: a.workspaceId,
+				cashAccountId: accountA.id,
+				mailboxHint: 'kotak-rahasia-a@toko.id',
+				senderFilter: 'notifikasi.rahasia@bca.co.id',
+				effectiveFrom: '2026-12-01',
+				createdByType: 'user',
+				createdById: a.userId
+			})
+		);
+		await b.run((db) =>
+			db.insert(workspaceConnectors).values({
+				workspaceId: b.workspaceId,
+				cashAccountId: accountB.id,
+				mailboxHint: 'kotak-rahasia-b@toko.id',
+				senderFilter: '@bankmandiri.co.id',
+				effectiveFrom: '2026-12-01',
+				createdByType: 'user',
+				createdById: b.userId
+			})
+		);
+
+		await database.worker.query("SELECT record_worker_heartbeat('agent-tool-hb', true, NULL)");
+
+		const runA = await a.enqueueOk('Cek status koneksi dan atur ulang email bank');
+		const runB = await b.enqueueOk('Cek status koneksi B');
+		const [{ token: tokenA }, { token: tokenB }] = await Promise.all([
+			a.claim(runA.runId),
+			b.claim(runB.runId)
+		]);
+		const callA = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await a.tool(tokenA, tool, input)).body as { ok: boolean; data?: T; error?: string };
+		const callB = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await b.tool(tokenB, tool, input)).body as { ok: boolean; data?: T; error?: string };
+
+		const connA = await callA<{
+			health: { workerOnline: boolean; hermesOk: boolean; agentPaused: boolean };
+			connectors: Array<Record<string, unknown>>;
+		}>('list_connections');
+		expect(connA.ok).toBe(true);
+		expect(connA.data?.health).toMatchObject({
+			workerOnline: true,
+			hermesOk: true,
+			agentPaused: false
+		});
+		expect(connA.data?.connectors).toHaveLength(1);
+		expect(connA.data?.connectors[0]).toMatchObject({
+			cashAccountId: accountA.id,
+			accountName: 'BCA Koneksi A',
+			senderFilter: '***@bca.co.id',
+			status: 'menunggu_server'
+		});
+		expect(connA.data?.connectors[0]).not.toHaveProperty('mailboxHint');
+		expect(JSON.stringify(connA)).not.toContain('notifikasi.rahasia');
+		expect(JSON.stringify(connA)).not.toContain('kotak-rahasia');
+		expect(JSON.stringify(connA)).not.toContain(accountB.id);
+
+		const connB = await callB<{ connectors: Array<Record<string, unknown>> }>('list_connections');
+		expect(connB.ok).toBe(true);
+		expect(connB.data?.connectors).toHaveLength(1);
+		expect(connB.data?.connectors[0]).toMatchObject({
+			cashAccountId: accountB.id,
+			senderFilter: '@bankmandiri.co.id'
+		});
+
+		const configureR2 = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'connector.configure_bank_email',
+			params: {
+				cashAccountId: accountA.id,
+				senderFilter: 'notifikasi@bca.co.id',
+				effectiveFrom: '2026-12-10'
+			}
+		});
+		expect(configureR2).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+	});
+
+	it('mengisolasi bacaan medsos, memangkas caption panjang, dan menahan R2 jadwal/batal terjadwal', async () => {
+		const a = await tenant('agent-medsos-a');
+		const b = await tenant('agent-medsos-b');
+		const runA = await a.enqueueOk('Cek jadwal posting medsos A');
+		const runB = await b.enqueueOk('Cek jadwal posting medsos B');
+		const [{ token: tokenA }, { token: tokenB }] = await Promise.all([
+			a.claim(runA.runId),
+			b.claim(runB.runId)
+		]);
+
+		const callA = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await a.tool(tokenA, tool, input)).body as { ok: boolean; data?: T; error?: string };
+		const callB = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await b.tool(tokenB, tool, input)).body as { ok: boolean; data?: T; error?: string };
+
+		const chA = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'social_channel.create',
+			params: {
+				platform: 'threads',
+				displayName: 'Threads A',
+				handle: '@tokoa',
+				note: 'catatan rahasia operator'
+			}
+		});
+		expect(chA).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const chB = await callB<{ status: string }>('submit_proposal', {
+			actionType: 'social_channel.create',
+			params: {
+				platform: 'tiktok',
+				displayName: 'TikTok B',
+				handle: '@tokob'
+			}
+		});
+		expect(chB).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const channelsA = await callA<Array<Record<string, unknown>>>('list_social_channels', {
+			platform: 'threads'
+		});
+		expect(channelsA.ok).toBe(true);
+		expect(channelsA.data).toHaveLength(1);
+		const channelAId = channelsA.data?.[0].id as string;
+		expect(channelAId).toBeTruthy();
+		expect(channelsA.data?.[0]).toMatchObject({
+			platform: 'threads',
+			displayName: 'Threads A',
+			handle: '@tokoa',
+			pageName: null,
+			status: 'aktif',
+			version: 1
+		});
+		expect(channelsA.data?.[0]).not.toHaveProperty('note');
+		expect(JSON.stringify(channelsA)).not.toContain('catatan rahasia');
+		expect(JSON.stringify(channelsA)).not.toContain('@tokob');
+
+		const channelsB = await callB<Array<{ id: string }>>('list_social_channels');
+		expect(channelsB.ok).toBe(true);
+		expect(channelsB.data).toHaveLength(1);
+		const channelBId = channelsB.data?.[0].id;
+		expect(channelBId).toBeTruthy();
+
+		const longCaption = 'K'.repeat(340);
+		const draftA = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'social_post.create_draft',
+			params: {
+				title: 'Promo Medsos A',
+				caption: longCaption,
+				channelIds: [channelAId],
+				scheduledAt: '2099-12-25T19:00:00+07:00'
+			}
+		});
+		expect(draftA).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const draftB = await callB<{ status: string }>('submit_proposal', {
+			actionType: 'social_post.create_draft',
+			params: {
+				title: 'Promo Medsos B',
+				caption: 'Rahasia B',
+				channelIds: [channelBId!]
+			}
+		});
+		expect(draftB).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const postsB = await callB<Array<{ id: string }>>('list_social_posts');
+		expect(postsB.ok).toBe(true);
+		expect(postsB.data).toHaveLength(1);
+		const postBId = postsB.data?.[0].id;
+		expect(postBId).toBeTruthy();
+
+		const postsA = await callA<
+			Array<{ id: string; caption: string; channels: Array<{ id: string }> }>
+		>('list_social_posts', { channelId: channelAId, search: 'Promo Medsos' });
+		expect(postsA.ok).toBe(true);
+		expect(postsA.data).toHaveLength(1);
+		const postAId = postsA.data?.[0].id as string;
+		expect(postAId).toBeTruthy();
+		expect(postsA.data?.[0].caption.length).toBe(301);
+		expect(postsA.data?.[0].caption.endsWith('…')).toBe(true);
+		expect(JSON.stringify(postsA)).not.toContain(postBId!);
+
+		const detailA = await callA<{ id: string; caption: string }>('get_social_post', {
+			postId: postAId
+		});
+		expect(detailA.ok).toBe(true);
+		expect(detailA.data?.caption.length).toBe(301);
+		expect(detailA.data?.caption.endsWith('…')).toBe(true);
+
+		const crossGet = await callA('get_social_post', { postId: postBId! });
+		expect(crossGet).toMatchObject({ ok: false, error: 'Posting tidak ditemukan.' });
+
+		const scheduleR2 = await callA<{ id: string; status: string; payloadHash: string }>(
+			'submit_proposal',
+			{
+				actionType: 'social_post.schedule',
+				params: { postId: postAId }
+			}
+		);
+		expect(scheduleR2).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+
+		const cancelDraftR1 = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'social_post.cancel',
+			params: { postId: postAId }
+		});
+		expect(cancelDraftR1).toMatchObject({ ok: true, data: { status: 'berhasil' } });
+
+		const draftA2 = await a.run((db) =>
+			submitProposal(
+				db,
+				{ workspaceId: a.workspaceId, actor: { type: 'user', id: a.userId } },
+				{
+					actionType: 'social_post.create_draft',
+					params: {
+						title: 'Promo Terjadwal',
+						caption: 'Untuk pembatalan R2',
+						channelIds: [channelAId],
+						scheduledAt: '2099-12-26T10:00:00+07:00'
+					},
+					idempotencyKey: crypto.randomUUID(),
+					mode: 'direct'
+				}
+			)
+		);
+		expect(draftA2.kind).toBe('executed');
+		const postA2Id =
+			draftA2.kind === 'executed'
+				? ((draftA2.proposal.result as { entityId?: string } | null)?.entityId ?? '')
+				: '';
+		expect(postA2Id).toBeTruthy();
+
+		const scheduledDirect = await a.run((db) =>
+			submitProposal(
+				db,
+				{ workspaceId: a.workspaceId, actor: { type: 'user', id: a.userId } },
+				{
+					actionType: 'social_post.schedule',
+					params: { postId: postA2Id },
+					idempotencyKey: crypto.randomUUID(),
+					mode: 'direct'
+				}
+			)
+		);
+		expect(scheduledDirect.kind).toBe('executed');
+
+		const cancelSchedR2 = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'social_post.cancel',
+			params: { postId: postA2Id }
+		});
+		expect(cancelSchedR2).toMatchObject({ ok: true, data: { status: 'menunggu' } });
 	});
 });

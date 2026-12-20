@@ -187,6 +187,58 @@ Aturan: satu staf tidak boleh punya dua shift yang tumpang tindih, termasuk shif
 
 Acuan fitur: frappe/hrms (GPL-3.0; hanya fitur, tanpa salinan kode), Timefold employee scheduling dan OR-Tools `shift_scheduling_sat` untuk penyelesai jadwal tahap berikutnya.
 
+### 5.6 Penjualan dan pesanan
+
+Pesanan lintas kanal (`shopee`, `tokopedia`, `tiktok_shop`, `whatsapp`, `toko`, `lainnya`) memakai `contacts` sebagai satu-satunya master pelanggan bersama CRM. Diskon, ongkir, biaya admin marketplace, dan pajak berada di luar cakupan MVP; `total_idr` selalu dihitung di server dari jumlah baris pesanan.
+
+| Tabel               | Kolom penting                                                                                                                                                                                                                                                                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sales_orders`      | id, workspace_id, seq, number (`SO-0001`), channel, external_ref (unik parsial per `(workspace_id, channel, lower(external_ref))`), contact_id (nullable), buyer_name, buyer_phone, buyer_handle, buyer_censored, status (`menunggu`, `diproses`, `dikirim`, `ditahan`, `selesai`, `dibatalkan`, `diretur`), total_idr, ordered_on, target_on, note, version |
+| `sales_order_lines` | id, workspace_id, order_id, product_id (unik per pesanan), qty, unit_price_idr, shipped_qty, returned_qty, `CHECK (qty > 0 AND unit_price_idr >= 0 AND shipped_qty >= 0 AND shipped_qty <= qty AND returned_qty >= 0 AND returned_qty <= shipped_qty)`                                                                                                       |
+
+Aturan: `sales_order_lines` tidak dapat diubah setelah pesanan dibuat (pesanan belum dikirim dibatalkan lalu dibuat ulang; pesanan sudah dikirim dikoreksi lewat retur). Pengiriman (`sales_order.ship`, R2) mengunci produk `FOR UPDATE` dalam urutan `product_id ASC`, memotong stok secara eksplisit per `(location_id, batch, expires_on)` atau otomatis FEFO (`expires_on ASC NULLS LAST`) tanpa saldo negatif, serta mencatat `stock_movements` (`reason = 'penjualan'`, `so_line_id`, `source_key`). Retur (`sales_order.return`, R2) memulihkan stok ke bucket pengiriman asal secara eksplisit atau otomatis kebalikan FEFO (`reason = 'retur'`). Pembeli tersensor (`*` atau `xxx`) ditandai `buyer_censored = true` dan tidak boleh ditautkan ke `contacts`.
+
+Acuan fitur: InvenTree (MIT; `SalesOrderTable`, `SalesOrderStatus`, `SalesOrderShipment`, dan `importer`), frappe/crm (AGPL-3.0; pola master kontak dan daftar mobile, tanpa salinan kode).
+
+### 5.7 Kas
+
+Modul kas minimum mencakup rekening kas/bank/marketplace manual, uang masuk dan keluar, saldo berjalan, kategori masuk/keluar, tab Belum dikategorikan, impor CSV/TSV mutasi rekening, dan pencocokan/rekonsiliasi manual (tidak mengklaim double-entry penuh dan tanpa label metode QRIS/e-wallet).
+
+| Tabel               | Kolom penting                                                                                                                                                                                                                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cash_accounts`     | id, workspace_id, name, account_type (`kas`, `bank`, `marketplace`), account_number_last4, opening_balance_idr, archived_at, version                                                                                                                                                                                     |
+| `cash_categories`   | id, workspace_id, name, kind (`masuk`, `keluar`), archived_at, version; `UNIQUE (workspace_id, id, kind)`                                                                                                                                                                                                                |
+| `cash_transactions` | id, workspace_id, seq, number (`KAS-0001`), account_id, category_id (FK gabungan ke jenis kategori), direction (`masuk`, `keluar`), trx_kind, amount_idr, trx_date, external_ref, description, status (`draf`, `terbit`, `dicocokkan`, `dibatalkan`), matched_transaction_id, sales_order_id, purchase_order_id, version |
+
+Saldo tiap rekening dihitung lewat view `cash_account_balances` (`security_invoker = true`) dari `opening_balance_idr` ditambah mutasi `terbit` (baris `draf`, `dicocokkan`, dan `dibatalkan` tidak mengubah saldo). Agen menerbitkan transaksi hanya melalui persetujuan operator (R2); R3 `payment.transfer`, `payment.refund`, dan `payout.release` tetap tanpa handler.
+
+Acuan fitur: bigcapitalhq/bigcapital (AGPL-3.0; hanya pola `CashFlowAccounts`, `AccountTransactions`, `cashflowOptions`, `BankingCategorize`, `BankingMatching`, `Reconciliation`, dan `Import` non-EE; tanpa salin kode dan tanpa folder `ee/`).
+
+### 5.8 Koneksi dan status sistem
+
+Halaman Koneksi menyatukan status kesehatan layanan agen, jalur impor/aturan mutasi kas, status marketplace, dan status media sosial secara jujur tanpa menyimpan kredensial IMAP, app-password, atau token OAuth di basis data maupun UI.
+
+| Tabel                  | Kolom penting                                                                                                                                                                                         |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `worker_heartbeats`    | worker_id (PK), hermes_ok, last_error_code, last_seen_at, hermes_checked_at (non-tenant, `gate_only`, ditulis `nacel_worker` via `SECURITY DEFINER`)                                                  |
+| `workspace_connectors` | id, workspace_id, domain (`kas`), connector_key (`kas_email_notifikasi`), cash_account_id (FK gabungan), mailbox_hint, sender_filter, effective_from, status (`menunggu_server`, `nonaktif`), version |
+
+Aturan: `nacel_app` hanya membaca detak jantung terbaru lewat fungsi `latest_worker_heartbeat()`; hanya `nacel_worker` yang dapat memanggil `record_worker_heartbeat(...)`. Pengubahan aturan email mutasi (`connector.configure_bank_email`, R2) dan reaktivasi (`connector.set_status` ke `menunggu_server`, R2) wajib persetujuan operator bila diajukan agen, dan aturan hanya berfungsi sebagai preferensi non-rahasia (`status = 'menunggu_server'`) hingga pembaca IMAP terenkripsi disetujui di tahap berikutnya.
+
+### 5.9 Medsos
+
+Modul Medsos mengelola metadata kanal resmi (`facebook`, `instagram`, `threads`, `tiktok`) dan jadwal posting internal (mode `Daftar` dan `Minggu`) tanpa menyimpan kredensial OAuth nyata maupun mengirim efek keluar ke platform pada MVP.
+
+| Tabel                 | Kolom penting                                                                                                                                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `social_channels`     | id, workspace_id, platform (`facebook`, `instagram`, `threads`, `tiktok`), display_name, handle, page_name (wajib sebelum `aktif` untuk Facebook/Instagram), status (`aktif`, `nonaktif`, `perlu_sambung_ulang`, `pilih_halaman`), note, version |
+| `social_posts`        | id, workspace_id, title, caption, poster_id (FK gabungan ke `posters`), scheduled_at, status (`draf`, `terjadwal`, `terbit`, `gagal`, `kedaluwarsa`, `dibatalkan`), error_reason, approved_by, approved_at, version                              |
+| `social_post_targets` | workspace_id, post_id, channel_id (PK gabungan `(workspace_id, post_id, channel_id)`, FK gabungan ke `social_posts` dan `social_channels`)                                                                                                       |
+
+Aturan: penjadwalan (`social_post.schedule`, R2) bersifat fail-closed—wajib berstatus `draf`, `scheduled_at > now()`, setiap kanal target berstatus `aktif`, dan poster Studio terlampir (bila ada) berstatus `disetujui`; perubahan isi posting, status kanal target, atau versi poster sebelum persetujuan membuat proposal R2 menjadi `digantikan`. `social_post.cancel` berisiko R1 saat `draf` dan R2 saat `terjadwal`.
+
+Acuan fitur: gitroomhq/postiz-app (AGPL-3.0; hanya pola UI/status dari `launches` (`calendar.tsx`, `filters.tsx`, `add.provider.component.tsx`, `reconnect.suggested.tsx`), `schema.prisma`, dan `integrations/social/*.provider.ts`, tanpa salinan kode dan tanpa editor Polotno).
+
 ## 6. Gerbang aksi (proposal, persetujuan, eksekusi, audit)
 
 Satu-satunya jalur agen menulis data. Pengguna yang bekerja langsung di UI juga memakai handler aksi yang sama (tanpa langkah persetujuan bila pengguna sendiri yang menekan tombol), sehingga logika bisnis dan audit tidak terbagi dua.

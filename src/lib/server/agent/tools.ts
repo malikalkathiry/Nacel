@@ -15,8 +15,26 @@ import {
 	staffMembers,
 	suppliers
 } from '../db/schema.js';
+import { cashCategoryKinds, cashTransactionStatuses } from '../../cash/ledger.js';
 import { dealStages } from '../../crm/deals.js';
+import { socialChannelStatuses, socialPlatforms, socialPostStatuses } from '../../medsos/posts.js';
+import { maskTail } from '../../sales/censor.js';
+import { salesChannels, salesOrderStatuses } from '../../sales/orders.js';
 import { clock, monthPattern } from '../../shift/times.js';
+import {
+	listCashAccounts,
+	listCashCategories,
+	listCashReconciliations,
+	listCashTransactions
+} from '../cash/read.js';
+import { listConnectionsOverview } from '../connections/read.js';
+import { getSocialPost, listSocialChannels, listSocialPosts } from '../medsos/read.js';
+import {
+	getSalesOrder,
+	listContactIdentities as listSalesContactIdentities,
+	listSalesImportBatches,
+	listSalesOrders
+} from '../sales/read.js';
 import { listRosterStaff, listShiftsInMonth, listShiftTypes } from '../shift/read.js';
 import { canonicalJson } from '../gateway/canonical.js';
 import { findAction } from '../gateway/registry.js';
@@ -33,6 +51,13 @@ const notesLimit = 300;
 
 const clip = (value: string | null) =>
 	value && value.length > notesLimit ? `${value.slice(0, notesLimit)}…` : value;
+const maskSenderFilter = (value: string) => {
+	const trimmed = value.trim();
+	const at = trimmed.indexOf('@');
+	if (at < 0) return maskTail(trimmed);
+	if (at === 0) return clip(trimmed);
+	return clip(`***${trimmed.slice(at)}`);
+};
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 
 const schemas = {
@@ -58,6 +83,61 @@ const schemas = {
 			limit: z.number().int().min(1).max(1000).default(300)
 		})
 		.strict(),
+	list_sales_orders: z
+		.object({
+			channel: z.enum(salesChannels).optional(),
+			status: z.enum(salesOrderStatuses).optional(),
+			search,
+			limit
+		})
+		.strict(),
+	get_sales_order: z.object({ orderId: z.uuid() }).strict(),
+	list_sales_imports: z.object({ limit }).strict(),
+	list_contact_identities: z
+		.object({
+			contactId: z.uuid().optional(),
+			channel: z.enum(salesChannels).optional(),
+			search,
+			limit
+		})
+		.strict(),
+	list_cash_accounts: z.object({}).strict(),
+	list_cash_transactions: z
+		.object({
+			accountId: z.uuid().optional(),
+			status: z.enum(cashTransactionStatuses).optional(),
+			direction: z.enum(['masuk', 'keluar']).optional(),
+			search,
+			limit
+		})
+		.strict(),
+	list_cash_categories: z
+		.object({
+			kind: z.enum(cashCategoryKinds).optional()
+		})
+		.strict(),
+	list_cash_reconciliations: z
+		.object({
+			accountId: z.uuid().optional(),
+			limit
+		})
+		.strict(),
+	list_connections: z.object({}).strict(),
+	list_social_channels: z
+		.object({
+			platform: z.enum(socialPlatforms).optional(),
+			status: z.enum(socialChannelStatuses).optional()
+		})
+		.strict(),
+	list_social_posts: z
+		.object({
+			channelId: z.uuid().optional(),
+			status: z.enum(socialPostStatuses).optional(),
+			search,
+			limit
+		})
+		.strict(),
+	get_social_post: z.object({ postId: z.uuid() }).strict(),
 	submit_proposal: z
 		.object({
 			actionType: z.string().trim().min(1).max(60),
@@ -356,6 +436,252 @@ async function getDeal(db: Database, input: z.infer<typeof schemas.get_deal>) {
 	return row ?? null;
 }
 
+async function listSalesOrderTools(db: Database, input: z.infer<typeof schemas.list_sales_orders>) {
+	const rows = await listSalesOrders(db, {
+		query: input.search,
+		channel: input.channel,
+		status: input.status,
+		limit: input.limit
+	});
+	return rows.map((row) => ({
+		id: row.id,
+		number: row.number,
+		channel: row.channel,
+		externalRef: row.externalRef,
+		buyerName: row.buyerName,
+		buyerCensored: row.buyerCensored,
+		buyerPhone: row.buyerPhone ? maskTail(row.buyerPhone) : null,
+		status: row.status,
+		totalQty: row.totalQty,
+		totalShippedQty: row.totalShippedQty,
+		totalIdr: row.totalIdr,
+		orderedOn: row.orderedOn,
+		targetOn: row.targetOn
+	}));
+}
+
+async function getSalesOrderTool(db: Database, input: z.infer<typeof schemas.get_sales_order>) {
+	const order = await getSalesOrder(db, input.orderId);
+	return order ? { ...order, note: clip(order.note) } : null;
+}
+
+async function listSalesImportsTool(
+	db: Database,
+	input: z.infer<typeof schemas.list_sales_imports>
+) {
+	return listSalesImportBatches(db, input.limit);
+}
+
+async function listContactIdentitiesTool(
+	db: Database,
+	input: z.infer<typeof schemas.list_contact_identities>
+) {
+	const rows = await listSalesContactIdentities(db, {
+		contactId: input.contactId,
+		channel: input.channel,
+		query: input.search,
+		limit: input.limit
+	});
+	return rows.map((row) => ({
+		id: row.id,
+		contactId: row.contactId,
+		contactName: row.contactName,
+		channel: row.channel,
+		handle: maskTail(row.handle),
+		verified: row.verified
+	}));
+}
+
+async function listCashAccountsTool(db: Database) {
+	const rows = await listCashAccounts(db);
+	return rows.map((row) => ({
+		id: row.id,
+		name: clip(row.name),
+		accountType: row.accountType,
+		accountNumberLast4: row.accountNumberLast4,
+		openingBalanceIdr: row.openingBalanceIdr,
+		balanceIdr: row.balanceIdr,
+		uncategorizedCount: row.uncategorizedCount,
+		version: row.version
+	}));
+}
+
+async function listCashTransactionsTool(
+	db: Database,
+	input: z.infer<typeof schemas.list_cash_transactions>
+) {
+	const rows = await listCashTransactions(db, {
+		accountId: input.accountId,
+		status: input.status,
+		direction: input.direction,
+		query: input.search,
+		limit: input.limit
+	});
+	return rows.map((row) => ({
+		id: row.id,
+		number: row.number,
+		accountId: row.accountId,
+		accountName: clip(row.accountName),
+		trxDate: row.trxDate,
+		direction: row.direction,
+		trxKind: row.trxKind,
+		categoryName: clip(row.categoryName),
+		externalRef: clip(row.externalRef),
+		description: clip(row.description),
+		amountIdr: row.amountIdr,
+		status: row.status,
+		reconciled: row.reconciliationId !== null,
+		version: row.version
+	}));
+}
+
+async function listCashCategoriesTool(
+	db: Database,
+	input: z.infer<typeof schemas.list_cash_categories>
+) {
+	const rows = await listCashCategories(db, { kind: input.kind });
+	return rows.map((row) => ({
+		id: row.id,
+		name: clip(row.name),
+		kind: row.kind,
+		version: row.version
+	}));
+}
+
+async function listCashReconciliationsTool(
+	db: Database,
+	input: z.infer<typeof schemas.list_cash_reconciliations>
+) {
+	const rows = await listCashReconciliations(db, input.accountId, input.limit);
+	return rows.map((row) => ({
+		id: row.id,
+		accountId: row.accountId,
+		accountName: clip(row.accountName),
+		periodStart: row.periodStart,
+		periodEnd: row.periodEnd,
+		statementEndingBalanceIdr: row.statementEndingBalanceIdr,
+		bookEndingBalanceIdr: row.bookEndingBalanceIdr,
+		status: row.status,
+		completedAt: row.completedAt,
+		version: row.version
+	}));
+}
+
+async function listConnectionsTool(db: Database) {
+	const overview = await listConnectionsOverview(db);
+	return {
+		health: {
+			workerState: overview.health.workerState,
+			workerOnline: overview.health.workerOnline,
+			hermesState: overview.health.hermesState,
+			hermesOk: overview.health.hermesOk,
+			lastSeenAt: overview.health.lastSeenAt,
+			agentPaused: overview.health.agentPaused,
+			circuitSeconds: overview.health.circuitSeconds
+		},
+		connectors: overview.connectors.map((row) => ({
+			id: row.id,
+			domain: row.domain,
+			connectorKey: row.connectorKey,
+			cashAccountId: row.cashAccountId,
+			accountName: clip(row.accountName),
+			senderFilter: maskSenderFilter(row.senderFilter),
+			effectiveFrom: row.effectiveFrom,
+			status: row.status,
+			version: row.version
+		})),
+		latestImports: {
+			kas: overview.latestCashImport
+				? {
+						fileName: clip(overview.latestCashImport.fileName),
+						status: overview.latestCashImport.status,
+						importedCount: overview.latestCashImport.importedCount,
+						createdAt: overview.latestCashImport.createdAt
+					}
+				: null,
+			penjualan: overview.latestSalesImport
+				? {
+						channel: overview.latestSalesImport.channel,
+						fileName: clip(overview.latestSalesImport.fileName),
+						status: overview.latestSalesImport.status,
+						importedOrders: overview.latestSalesImport.importedOrders,
+						createdAt: overview.latestSalesImport.createdAt
+					}
+				: null
+		}
+	};
+}
+
+async function listSocialChannelsTool(
+	db: Database,
+	input: z.infer<typeof schemas.list_social_channels>
+) {
+	const rows = await listSocialChannels(db, {
+		platform: input.platform,
+		status: input.status
+	});
+	return rows.map((row) => ({
+		id: row.id,
+		platform: row.platform,
+		displayName: clip(row.displayName),
+		handle: clip(row.handle),
+		pageName: clip(row.pageName),
+		status: row.status,
+		version: row.version
+	}));
+}
+
+async function listSocialPostsTool(db: Database, input: z.infer<typeof schemas.list_social_posts>) {
+	const rows = await listSocialPosts(db, {
+		channelId: input.channelId,
+		status: input.status,
+		query: input.search,
+		limit: input.limit
+	});
+	return rows.map((row) => ({
+		id: row.id,
+		title: clip(row.title),
+		caption: clip(row.caption),
+		posterId: row.posterId,
+		posterTitle: clip(row.posterTitle),
+		posterStatus: row.posterStatus,
+		scheduledAt: row.scheduledAt,
+		status: row.status,
+		channels: row.channels.map((channel) => ({
+			id: channel.id,
+			platform: channel.platform,
+			displayName: clip(channel.displayName),
+			status: channel.status
+		})),
+		version: row.version
+	}));
+}
+
+async function getSocialPostTool(db: Database, input: z.infer<typeof schemas.get_social_post>) {
+	const row = await getSocialPost(db, input.postId);
+	if (!row) return null;
+	return {
+		id: row.id,
+		title: clip(row.title),
+		caption: clip(row.caption),
+		posterId: row.posterId,
+		posterTitle: clip(row.posterTitle),
+		posterStatus: row.posterStatus,
+		scheduledAt: row.scheduledAt,
+		status: row.status,
+		errorReason: clip(row.errorReason),
+		approvedAt: row.approvedAt,
+		channels: row.channels.map((channel) => ({
+			id: channel.id,
+			platform: channel.platform,
+			displayName: clip(channel.displayName),
+			handle: clip(channel.handle),
+			status: channel.status
+		})),
+		version: row.version
+	};
+}
+
 async function submit(
 	db: Database,
 	context: ToolContext,
@@ -451,6 +777,34 @@ export async function runTool(
 			return { ok: true, data: await listShiftTypeTools(db) };
 		case 'list_shifts':
 			return { ok: true, data: await listShifts(db, input) };
+		case 'list_sales_orders':
+			return { ok: true, data: await listSalesOrderTools(db, input) };
+		case 'get_sales_order': {
+			const data = await getSalesOrderTool(db, input);
+			return data ? { ok: true, data } : { ok: false, error: 'Pesanan tidak ditemukan.' };
+		}
+		case 'list_sales_imports':
+			return { ok: true, data: await listSalesImportsTool(db, input) };
+		case 'list_contact_identities':
+			return { ok: true, data: await listContactIdentitiesTool(db, input) };
+		case 'list_cash_accounts':
+			return { ok: true, data: await listCashAccountsTool(db) };
+		case 'list_cash_transactions':
+			return { ok: true, data: await listCashTransactionsTool(db, input) };
+		case 'list_cash_categories':
+			return { ok: true, data: await listCashCategoriesTool(db, input) };
+		case 'list_cash_reconciliations':
+			return { ok: true, data: await listCashReconciliationsTool(db, input) };
+		case 'list_connections':
+			return { ok: true, data: await listConnectionsTool(db) };
+		case 'list_social_channels':
+			return { ok: true, data: await listSocialChannelsTool(db, input) };
+		case 'list_social_posts':
+			return { ok: true, data: await listSocialPostsTool(db, input) };
+		case 'get_social_post': {
+			const data = await getSocialPostTool(db, input);
+			return data ? { ok: true, data } : { ok: false, error: 'Posting tidak ditemukan.' };
+		}
 		case 'submit_proposal':
 			return submit(db, context, input);
 	}

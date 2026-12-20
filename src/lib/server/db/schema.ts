@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
 	bigint,
 	boolean,
@@ -325,6 +326,7 @@ export const stockMovements = pgTable(
 		locationId: uuid('location_id'),
 		batch: text('batch'),
 		poLineId: uuid('po_line_id'),
+		soLineId: uuid('so_line_id'),
 		expiresOn: date('expires_on'),
 		occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
 		createdByType: text('created_by_type'),
@@ -499,4 +501,354 @@ export const posters = pgTable(
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const salesOrders = pgTable(
+	'sales_orders',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		seq: integer('seq').notNull(),
+		number: text('number').notNull(),
+		channel: text('channel').notNull(),
+		externalRef: text('external_ref'),
+		contactId: uuid('contact_id'),
+		buyerName: text('buyer_name').notNull(),
+		buyerPhone: text('buyer_phone'),
+		buyerHandle: text('buyer_handle'),
+		buyerCensored: boolean('buyer_censored').notNull().default(false),
+		status: text('status').notNull().default('menunggu'),
+		totalIdr: bigint('total_idr', { mode: 'number' }).notNull(),
+		orderedOn: date('ordered_on')
+			.notNull()
+			.default(sql`CURRENT_DATE`),
+		targetOn: date('target_on'),
+		note: text('note'),
+		importBatchId: uuid('import_batch_id'),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const salesOrderLines = pgTable(
+	'sales_order_lines',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		orderId: uuid('order_id').notNull(),
+		productId: uuid('product_id').notNull(),
+		qty: numeric('qty', { precision: 14, scale: 3 }).notNull(),
+		unitPriceIdr: bigint('unit_price_idr', { mode: 'number' }).notNull(),
+		shippedQty: numeric('shipped_qty', { precision: 14, scale: 3 }).notNull().default('0'),
+		returnedQty: numeric('returned_qty', { precision: 14, scale: 3 }).notNull().default('0')
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const salesImportBatches = pgTable(
+	'sales_import_batches',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		channel: text('channel').notNull(),
+		fileName: text('file_name').notNull(),
+		fileSha256: text('file_sha256').notNull(),
+		status: text('status').notNull().default('draf'),
+		commitMode: text('commit_mode'),
+		totalRows: integer('total_rows').notNull().default(0),
+		validRows: integer('valid_rows').notNull().default(0),
+		skippedRows: integer('skipped_rows').notNull().default(0),
+		errorRows: integer('error_rows').notNull().default(0),
+		importedOrders: integer('imported_orders').notNull().default(0),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const salesImportRows = pgTable(
+	'sales_import_rows',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		batchId: uuid('batch_id').notNull(),
+		rowNo: integer('row_no').notNull(),
+		externalRef: text('external_ref'),
+		orderedOn: date('ordered_on'),
+		buyerName: text('buyer_name'),
+		buyerPhone: text('buyer_phone'),
+		buyerHandle: text('buyer_handle'),
+		buyerCensored: boolean('buyer_censored').notNull().default(false),
+		skuRaw: text('sku_raw'),
+		productNameRaw: text('product_name_raw'),
+		productId: uuid('product_id'),
+		qty: numeric('qty', { precision: 14, scale: 3 }),
+		unitPriceIdr: bigint('unit_price_idr', { mode: 'number' }),
+		rowStatus: text('row_status').notNull(),
+		errorReason: text('error_reason')
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const contactIdentities = pgTable(
+	'contact_identities',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		contactId: uuid('contact_id').notNull(),
+		channel: text('channel').notNull(),
+		handle: text('handle').notNull(),
+		verified: boolean('verified').notNull().default(true),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const cashAccounts = pgTable(
+	'cash_accounts',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		name: text('name').notNull(),
+		accountType: text('account_type').notNull(),
+		accountNumberLast4: text('account_number_last4'),
+		openingBalanceIdr: bigint('opening_balance_idr', { mode: 'number' }).notNull().default(0),
+		archivedAt: timestamp('archived_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const cashCategories = pgTable(
+	'cash_categories',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		name: text('name').notNull(),
+		kind: text('kind').notNull(),
+		archivedAt: timestamp('archived_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const cashTransactions = pgTable(
+	'cash_transactions',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		seq: integer('seq').notNull(),
+		number: text('number').notNull(),
+		accountId: uuid('account_id').notNull(),
+		categoryId: uuid('category_id'),
+		direction: text('direction').notNull(),
+		trxKind: text('trx_kind').notNull(),
+		amountIdr: bigint('amount_idr', { mode: 'number' }).notNull(),
+		trxDate: date('trx_date').notNull().defaultNow(),
+		externalRef: text('external_ref'),
+		description: text('description').notNull(),
+		status: text('status').notNull().default('terbit'),
+		matchedTransactionId: uuid('matched_transaction_id'),
+		salesOrderId: uuid('sales_order_id'),
+		purchaseOrderId: uuid('purchase_order_id'),
+		importBatchId: uuid('import_batch_id'),
+		dedupKey: text('dedup_key'),
+		reconciliationId: uuid('reconciliation_id'),
+		reconciledAt: timestamp('reconciled_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const cashAccountBalances = pgView('cash_account_balances', {
+	workspaceId: uuid('workspace_id').notNull(),
+	accountId: uuid('account_id').notNull(),
+	openingBalanceIdr: bigint('opening_balance_idr', { mode: 'number' }).notNull(),
+	postedInIdr: bigint('posted_in_idr', { mode: 'number' }).notNull(),
+	postedOutIdr: bigint('posted_out_idr', { mode: 'number' }).notNull(),
+	balanceIdr: bigint('balance_idr', { mode: 'number' }).notNull(),
+	uncategorizedCount: integer('uncategorized_count').notNull()
+}).existing();
+
+export const cashImportBatches = pgTable(
+	'cash_import_batches',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		accountId: uuid('account_id').notNull(),
+		fileName: text('file_name').notNull(),
+		fileSha256: text('file_sha256').notNull(),
+		status: text('status').notNull().default('draf'),
+		totalRows: integer('total_rows').notNull().default(0),
+		validRows: integer('valid_rows').notNull().default(0),
+		skippedRows: integer('skipped_rows').notNull().default(0),
+		errorRows: integer('error_rows').notNull().default(0),
+		importedCount: integer('imported_count').notNull().default(0),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const cashImportRows = pgTable(
+	'cash_import_rows',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		batchId: uuid('batch_id').notNull(),
+		rowNo: integer('row_no').notNull(),
+		trxDate: date('trx_date'),
+		direction: text('direction'),
+		amountIdr: bigint('amount_idr', { mode: 'number' }),
+		externalRef: text('external_ref'),
+		description: text('description'),
+		dedupKey: text('dedup_key'),
+		rowStatus: text('row_status').notNull(),
+		errorReason: text('error_reason')
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const cashReconciliations = pgTable(
+	'cash_reconciliations',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		accountId: uuid('account_id').notNull(),
+		periodStart: date('period_start').notNull(),
+		periodEnd: date('period_end').notNull(),
+		statementEndingBalanceIdr: bigint('statement_ending_balance_idr', { mode: 'number' }).notNull(),
+		bookEndingBalanceIdr: bigint('book_ending_balance_idr', { mode: 'number' }),
+		status: text('status').notNull().default('draf'),
+		completedAt: timestamp('completed_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const cashReconciliationItems = pgTable(
+	'cash_reconciliation_items',
+	{
+		workspaceId: uuid('workspace_id').notNull(),
+		reconciliationId: uuid('reconciliation_id').notNull(),
+		transactionId: uuid('transaction_id').notNull(),
+		accountId: uuid('account_id').notNull()
+	},
+	(table) => [
+		primaryKey({ columns: [table.workspaceId, table.reconciliationId, table.transactionId] })
+	]
+);
+
+export const workspaceConnectors = pgTable(
+	'workspace_connectors',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		domain: text('domain').notNull().default('kas'),
+		connectorKey: text('connector_key').notNull().default('kas_email_notifikasi'),
+		cashAccountId: uuid('cash_account_id').notNull(),
+		mailboxHint: text('mailbox_hint'),
+		senderFilter: text('sender_filter').notNull(),
+		effectiveFrom: date('effective_from').notNull(),
+		status: text('status').notNull().default('menunggu_server'),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const socialChannels = pgTable(
+	'social_channels',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		platform: text('platform').notNull(),
+		displayName: text('display_name').notNull(),
+		handle: text('handle').notNull(),
+		pageName: text('page_name'),
+		status: text('status').notNull().default('aktif'),
+		note: text('note'),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const socialPosts = pgTable(
+	'social_posts',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		title: text('title').notNull(),
+		caption: text('caption').notNull(),
+		posterId: uuid('poster_id'),
+		scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
+		status: text('status').notNull().default('draf'),
+		errorReason: text('error_reason'),
+		approvedBy: uuid('approved_by'),
+		approvedAt: timestamp('approved_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const socialPostTargets = pgTable(
+	'social_post_targets',
+	{
+		workspaceId: uuid('workspace_id').notNull(),
+		postId: uuid('post_id').notNull(),
+		channelId: uuid('channel_id').notNull()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.postId, table.channelId] })]
 );
