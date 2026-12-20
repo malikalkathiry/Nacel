@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Component, Snippet } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Sheet from '#lib/components/ui/sheet/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import ActionForm from './ActionForm.svelte';
 
 	let {
@@ -47,12 +47,12 @@
 	{label}
 </Button>
 
-<Sheet.Root bind:open>
-	<Sheet.Content side="right" class="w-full sm:max-w-md">
-		<Sheet.Header>
-			<Sheet.Title>{title}</Sheet.Title>
-			<Sheet.Description>{description}</Sheet.Description>
-		</Sheet.Header>
+<Dialog.Root bind:open>
+	<Dialog.Content>
+		<Dialog.Header class="px-5 pt-5 pr-14">
+			<Dialog.Title>{title}</Dialog.Title>
+			<Dialog.Description>{description}</Dialog.Description>
+		</Dialog.Header>
 		<ActionForm
 			{action}
 			{submitLabel}
@@ -61,8 +61,8 @@
 			onsuccess={() => {
 				open = false;
 			}}
-			footerClass="mt-auto flex flex-col-reverse gap-2 pb-4 sm:flex-row sm:justify-end"
-			class="flex flex-1 flex-col gap-4 overflow-y-auto px-4 [&_input]:h-11 [&_select]:h-11"
+			footerClass="mt-auto flex flex-col-reverse gap-2 pb-5 sm:flex-row sm:justify-end"
+			class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 [&_input]:h-11 [&_select]:h-11"
 		></ActionForm>
-	</Sheet.Content>
-</Sheet.Root>
+	</Dialog.Content>
+</Dialog.Root>
