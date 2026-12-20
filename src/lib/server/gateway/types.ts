@@ -26,13 +26,14 @@ export type ActionResult = {
 };
 
 export type BaseTarget = {
-	table: 'products' | 'contacts' | 'organizations' | 'purchase_orders' | 'posters';
+	table: 'products' | 'contacts' | 'organizations' | 'purchase_orders' | 'posters' | 'deals';
 	id: string;
 };
 
 export type ActionDefinition<Params = unknown> = {
 	type: string;
 	risk: RiskClass;
+	riskFor?: (params: Params) => RiskClass;
 	parse: (input: unknown) => { success: true; data: Params } | { success: false; fields: string[] };
 	describe: (
 		params: Params,

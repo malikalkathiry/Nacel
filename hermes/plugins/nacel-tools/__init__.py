@@ -118,7 +118,7 @@ _TOOLS = [
      "po.create_draft {supplierId, lines: [{productId, qty (string), unitPriceIdr (angka rupiah)}], expectedOn?, note?}; "
      "po.place {poId} (Draf menjadi Dipesan, tidak mengirim apa pun ke pemasok); "
      "po.receive {poId, lines: [{lineId, qty (string), locationId?, batch?, expiresOn?}]}. "
-     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, dan menerima barang menunggu persetujuan operator. Jangan pernah menyatakan "
+     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, dan menutup deal (menang atau kalah) menunggu persetujuan operator. Jangan pernah menyatakan "
      "perubahan sudah terjadi sebelum status usulan berhasil.",
      {"type": "object",
       "properties": {"actionType": {"type": "string"}, "params": {"type": "object"}},

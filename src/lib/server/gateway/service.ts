@@ -3,6 +3,7 @@ import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Database } from '../db/context.js';
 import {
 	contacts,
+	deals,
 	organizations,
 	posters,
 	products,
@@ -48,7 +49,8 @@ const versionTables = {
 	contacts,
 	organizations,
 	purchase_orders: purchaseOrders,
-	posters
+	posters,
+	deals
 };
 
 function reject(code: RejectionCode, message: string, fields?: string[]): GatewayOutcome {
@@ -196,9 +198,10 @@ export async function submitProposal(
 	});
 	const described = await definition.describe(parsed.data, db);
 	const direct = input.mode === 'direct';
+	const risk = definition.riskFor?.(parsed.data) ?? definition.risk;
 	const status: ProposalStatus = direct
 		? 'disetujui'
-		: definition.risk === 'R1'
+		: risk === 'R1'
 			? 'disetujui_kebijakan'
 			: 'menunggu';
 
@@ -209,7 +212,7 @@ export async function submitProposal(
 			proposerType: actor.type,
 			proposerId: actor.type === 'system' ? null : actor.id,
 			actionType: definition.type,
-			riskClass: definition.risk,
+			riskClass: risk,
 			params: parsed.data,
 			policyVersion,
 			requestHash: request,

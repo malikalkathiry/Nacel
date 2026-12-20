@@ -47,6 +47,7 @@ function provenance(context: ActionContext) {
 function define<Params>(definition: {
 	type: string;
 	risk: 'R1' | 'R2';
+	riskFor?: ActionDefinition<Params>['riskFor'];
 	schema: z.ZodType<Params>;
 	describe: ActionDefinition<Params>['describe'];
 	baseTargets?: ActionDefinition<Params>['baseTargets'];
@@ -464,6 +465,7 @@ const dealCreate = define({
 const dealMoveStage = define({
 	type: 'deal.move_stage',
 	risk: 'R1',
+	riskFor: (params) => (params.stage === 'menang' || params.stage === 'kalah' ? 'R2' : 'R1'),
 	schema: z
 		.object({
 			dealId: z.uuid(),
@@ -478,6 +480,7 @@ const dealMoveStage = define({
 			if (params.stage !== 'kalah' && params.lostReason)
 				ctx.addIssue({ code: 'custom', path: ['lostReason'], message: 'Alasan hanya untuk kalah' });
 		}),
+	baseTargets: (params) => [{ table: 'deals', id: params.dealId }],
 	describe: async (params, db) => {
 		const [row] = await db
 			.select({ title: deals.title })

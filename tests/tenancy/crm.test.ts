@@ -9,6 +9,7 @@ import {
 import { leads } from '../../src/lib/server/db/schema.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
+import { submitProposal } from '../../src/lib/server/gateway/service.ts';
 import { actions as crmActions } from '../../src/routes/(app)/crm/+page.server.ts';
 import { actions as dealActions } from '../../src/routes/(app)/crm/deal/+page.server.ts';
 import { actions as leadActions } from '../../src/routes/(app)/crm/lead/+page.server.ts';
@@ -413,6 +414,31 @@ describe('deal', () => {
 });
 
 describe('deal: risiko agen dan nilai rupiah', () => {
+	it('agen menutup deal (menang atau kalah) hanya lewat persetujuan, tahap lain langsung', async () => {
+		const t = await tenant('deal-risiko');
+		await t.submit(dealActions.createDeal, { title: 'Katering kantor' });
+		const [deal] = await t.run(listDeals);
+		const agentMove = (params: Record<string, unknown>) =>
+			t.run((db) =>
+				submitProposal(
+					db,
+					{ workspaceId: t.workspaceId, actor: { type: 'agent', id: null } },
+					{
+						actionType: 'deal.move_stage',
+						params: { dealId: deal.id, version: deal.version, ...params },
+						idempotencyKey: crypto.randomUUID()
+					}
+				)
+			);
+		const open = await agentMove({ stage: 'penawaran' });
+		expect(open).toMatchObject({ kind: 'executed' });
+		const won = await agentMove({ stage: 'menang' });
+		expect(won).toMatchObject({ kind: 'pending', proposal: { riskClass: 'R2' } });
+		const lost = await agentMove({ stage: 'kalah', lostReason: 'Harga' });
+		expect(lost).toMatchObject({ kind: 'pending', proposal: { riskClass: 'R2' } });
+		expect((await t.run(listDeals))[0].stage).toBe('penawaran');
+	});
+
 	it('menolak nilai rupiah yang bukan angka bulat', async () => {
 		const t = await tenant('deal-rupiah');
 		for (const valueIdr of ['abc', '-500', '1.500.000,50']) {
