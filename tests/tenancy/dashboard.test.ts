@@ -6,7 +6,7 @@ import { dashboardSummary } from '../../src/lib/server/dashboard/read.ts';
 import { useDatabase } from '../support/database.ts';
 
 const database = useDatabase();
-const today = new Date().toISOString().slice(0, 10);
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
 
 describe('dashboard summary', () => {
 	it('is empty for a new workspace', async () => {

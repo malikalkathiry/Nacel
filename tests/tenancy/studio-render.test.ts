@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { getPoster, readPosterFile } from '../../src/lib/server/catalog/read.ts';
@@ -13,9 +16,13 @@ import {
 	type StudioTextLayer
 } from '../../src/lib/studio/scene.ts';
 import {
+	inspectRasterDimensions,
 	KonvaRenderError,
+	preflightSceneImages,
 	registerStudioFonts,
-	renderSceneToPng
+	renderIsolatedSceneToPng,
+	renderSceneToPng,
+	STUDIO_IMAGE_RENDER_LIMITS
 } from '../../worker/konva-render.ts';
 import { executeRender } from '../../worker/render.ts';
 import { useDatabase } from '../support/database.ts';
@@ -508,5 +515,173 @@ describe('worker/render.ts jalur scene DB dan perlindungan versi basi', () => {
 				.where(eq(posters.id, posterId))
 		);
 		expect(crossFailed[0]).toEqual({ status: 'gagal', errorCode: 'harga_kosong' });
+	});
+
+	it('menolak bom dimensi raster saat preflight sebelum decode gambar', async () => {
+		const fakeBigPng = Buffer.from(onePixelPng);
+		fakeBigPng.writeUInt32BE(5000, 16);
+		fakeBigPng.writeUInt32BE(4000, 20);
+		expect(inspectRasterDimensions('image/png', fakeBigPng)).toEqual({
+			width: 5000,
+			height: 4000
+		});
+
+		const fakeBigJpeg = Buffer.from([
+			0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x13, 0x88, 0x13, 0x88, 0x01, 0x01, 0x11, 0x00,
+			0xff, 0xd9
+		]);
+		expect(inspectRasterDimensions('image/jpeg', fakeBigJpeg)).toEqual({
+			width: 5000,
+			height: 5000
+		});
+		expect(() =>
+			preflightSceneImages(
+				createStarterScene('canvas-v1'),
+				new Map([['bad-jpg', { mime: 'image/jpeg', bytes: fakeBigJpeg }]])
+			)
+		).toThrowError(expect.objectContaining({ code: 'gambar_terlalu_besar' }));
+
+		const fakeBigWebp = Buffer.alloc(30);
+		fakeBigWebp.write('RIFF', 0, 'ascii');
+		fakeBigWebp.write('WEBP', 8, 'ascii');
+		fakeBigWebp.write('VP8X', 12, 'ascii');
+		fakeBigWebp[24] = 0x10;
+		fakeBigWebp[25] = 0x13;
+		fakeBigWebp[27] = 0x10;
+		fakeBigWebp[28] = 0x13;
+		expect(inspectRasterDimensions('image/webp', fakeBigWebp)).toEqual({
+			width: 4881,
+			height: 4881
+		});
+
+		const imgId = crypto.randomUUID();
+		const sceneWithBigImg: StudioScene = {
+			...createStarterScene('canvas-v1'),
+			layers: [
+				{
+					id: crypto.randomUUID(),
+					type: 'image',
+					x: 0,
+					y: 0,
+					width: 400,
+					height: 400,
+					rotation: 0,
+					opacity: 1,
+					locked: false,
+					visible: true,
+					fileId: imgId,
+					fit: 'cover',
+					cornerRadius: 0
+				}
+			]
+		};
+
+		expect(() =>
+			preflightSceneImages(
+				sceneWithBigImg,
+				new Map([[imgId, { mime: 'image/png', bytes: fakeBigPng }]])
+			)
+		).toThrowError(expect.objectContaining({ code: 'gambar_terlalu_besar' }));
+
+		await expect(
+			renderIsolatedSceneToPng(sceneWithBigImg, {
+				images: new Map([[imgId, { mime: 'image/png', bytes: fakeBigPng }]])
+			})
+		).rejects.toMatchObject({ code: 'gambar_terlalu_besar' });
+
+		const img1 = crypto.randomUUID();
+		const img2 = crypto.randomUUID();
+		const img3 = crypto.randomUUID();
+		const fourK = Buffer.from(onePixelPng);
+		fourK.writeUInt32BE(4000, 16);
+		fourK.writeUInt32BE(3500, 20);
+		expect(4000 * 3500).toBeLessThanOrEqual(STUDIO_IMAGE_RENDER_LIMITS.maxImagePixels);
+		const budgetOverflowScene: StudioScene = {
+			...createStarterScene('canvas-v1'),
+			layers: [img1, img2, img3].map((fileId) => ({
+				id: crypto.randomUUID(),
+				type: 'image' as const,
+				x: 0,
+				y: 0,
+				width: 200,
+				height: 200,
+				rotation: 0,
+				opacity: 1,
+				locked: false,
+				visible: true,
+				fileId,
+				fit: 'cover' as const,
+				cornerRadius: 0
+			}))
+		};
+		expect(() =>
+			preflightSceneImages(
+				budgetOverflowScene,
+				new Map([
+					[img1, { mime: 'image/png', bytes: fourK }],
+					[img2, { mime: 'image/png', bytes: fourK }],
+					[img3, { mime: 'image/png', bytes: fourK }]
+				])
+			)
+		).toThrowError(expect.objectContaining({ code: 'gambar_terlalu_besar' }));
+	});
+
+	it('mengisolasi render di proses anak: SIGKILL timeout <= timeout+2 dtk dan batas RSS menjaga worker induk tetap hidup', async () => {
+		const a = await setupTenant('render-isolate');
+		const created = await a.submit('studio.create_design', {
+			title: 'Poster Isolasi',
+			templateKey: 'canvas-v1',
+			width: 1080,
+			height: 1080
+		});
+		const posterId = created.entityId;
+		const tmpDir = await mkdtemp(join(tmpdir(), 'nacel-konva-child-'));
+		try {
+			const hangScript = join(tmpDir, 'hang-child.mjs');
+			await writeFile(hangScript, 'process.stdin.resume(); setInterval(() => {}, 1000);\n', 'utf8');
+			const oomScript = join(tmpDir, 'oom-child.mjs');
+			await writeFile(
+				oomScript,
+				'process.stdin.resume(); const bufs = []; setInterval(() => { const b = Buffer.alloc(16 * 1024 * 1024, 1); bufs.push(b); }, 25);\n',
+				'utf8'
+			);
+
+			await a.submit('studio.render', { posterId, expectedVersion: 1 });
+			const startTimeout = Date.now();
+			const timeoutOutcome = await executeRender({
+				pool: database.worker,
+				posterId,
+				workerId: 'worker-timeout-child',
+				figcraftBin: 'biner-figcraft-tidak-ada',
+				timeoutMs: 250,
+				konvaChildScript: hangScript
+			});
+			const elapsedTimeout = Date.now() - startTimeout;
+			expect(timeoutOutcome).toBe('gagal');
+			expect(elapsedTimeout).toBeLessThanOrEqual(2250);
+			const afterTimeout = await a.run((db) => getPoster(db, posterId));
+			expect(afterTimeout?.status).toBe('gagal');
+			expect(afterTimeout?.errorCode).toBe('konva_timeout');
+
+			await database.admin.query(
+				"UPDATE posters SET status = 'antre', worker_id = NULL, error_code = NULL WHERE id = $1",
+				[posterId]
+			);
+			const oomOutcome = await executeRender({
+				pool: database.worker,
+				posterId,
+				workerId: 'worker-oom-child',
+				figcraftBin: 'biner-figcraft-tidak-ada',
+				timeoutMs: 5000,
+				konvaMaxRssMb: 64,
+				konvaChildScript: oomScript
+			});
+			expect(oomOutcome).toBe('gagal');
+			const afterOom = await a.run((db) => getPoster(db, posterId));
+			expect(afterOom?.status).toBe('gagal');
+			expect(afterOom?.errorCode).toBe('konva_memori');
+		} finally {
+			await rm(tmpDir, { recursive: true, force: true });
+		}
 	});
 });

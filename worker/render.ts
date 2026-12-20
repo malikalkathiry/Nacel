@@ -12,7 +12,11 @@ import {
 	readCreatedIds,
 	type SlotValues
 } from '../src/lib/studio/templates.ts';
-import { KonvaRenderError, renderSceneToPng, type SceneImageAsset } from './konva-render.ts';
+import {
+	KonvaRenderError,
+	renderIsolatedSceneToPng,
+	type SceneImageAsset
+} from './konva-render.ts';
 
 const run = promisify(execFile);
 
@@ -62,6 +66,8 @@ export type RenderInput = {
 	workerId: string;
 	figcraftBin: string;
 	timeoutMs?: number;
+	konvaChildScript?: string;
+	konvaMaxRssMb?: number;
 };
 
 export async function executeRender({
@@ -69,7 +75,9 @@ export async function executeRender({
 	posterId,
 	workerId,
 	figcraftBin,
-	timeoutMs = renderTimeoutMs
+	timeoutMs = renderTimeoutMs,
+	konvaChildScript,
+	konvaMaxRssMb
 }: RenderInput) {
 	const claimed = await pool.query<{
 		template_key: string;
@@ -110,7 +118,12 @@ export async function executeRender({
 				images.set(fileId, file.rows[0]);
 			}
 
-			const png = await renderSceneToPng(checked.scene, { images, timeoutMs });
+			const png = await renderIsolatedSceneToPng(checked.scene, {
+				images,
+				timeoutMs,
+				childScript: konvaChildScript,
+				maxRssMb: konvaMaxRssMb
+			});
 			const stored = await pool.query<{ ok: boolean }>(
 				'SELECT finish_poster_render($1, $2, $3, $4, $5) AS ok',
 				[posterId, claim.version, workerId, png, JSON.stringify(scenePrices)]
