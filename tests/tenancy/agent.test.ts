@@ -15,7 +15,10 @@ import {
 	contacts,
 	deals,
 	leads,
-	proposals
+	proposals,
+	shiftAssignments,
+	shiftTypes,
+	staffMembers
 } from '../../src/lib/server/db/schema.ts';
 import { setAgentPaused } from '../../src/lib/server/gateway/service.ts';
 import { useDatabase } from '../support/database.ts';
@@ -431,6 +434,92 @@ describe('Tool API', () => {
 			ok: false,
 			error: 'Parameter tool tidak valid.'
 		});
+	});
+
+	it('alat baca staf dan shift terisolasi per workspace, menyaring, dan menolak bulan tidak valid', async () => {
+		const a = await tenant('staf-a');
+		const b = await tenant('staf-b');
+		const seed = async (t: typeof a, name: string, staffName: string) => {
+			const [member] = await t.run((db) =>
+				db
+					.insert(staffMembers)
+					.values({ workspaceId: t.workspaceId, name: staffName, roleTitle: 'Kasir' })
+					.returning()
+			);
+			const [archived] = await t.run((db) =>
+				db
+					.insert(staffMembers)
+					.values({ workspaceId: t.workspaceId, name: `${staffName} Lama`, archivedAt: new Date() })
+					.returning()
+			);
+			const [type] = await t.run((db) =>
+				db
+					.insert(shiftTypes)
+					.values({ workspaceId: t.workspaceId, name, startTime: '22:00', endTime: '06:00' })
+					.returning()
+			);
+			await t.run((db) =>
+				db.insert(shiftAssignments).values([
+					{
+						workspaceId: t.workspaceId,
+						staffId: member.id,
+						shiftTypeId: type.id,
+						workDate: '2026-12-21',
+						startTime: '22:00',
+						endTime: '06:00'
+					},
+					{
+						workspaceId: t.workspaceId,
+						staffId: archived.id,
+						shiftTypeId: type.id,
+						workDate: '2026-12-22',
+						startTime: '22:00',
+						endTime: '06:00',
+						status: 'dirilis'
+					}
+				])
+			);
+			return member;
+		};
+		const memberA = await seed(a, 'Malam A', 'Rina');
+		await seed(b, 'Malam Rahasia B', 'Staf Rahasia B');
+		const { token } = await a.start();
+		type Body = { ok: boolean; data: unknown };
+		const data = async (name: string, body?: unknown) =>
+			(await a.tool(token, name, body)).body as Body;
+
+		expect((await data('list_staff')).data).toMatchObject([{ name: 'Rina', roleTitle: 'Kasir' }]);
+		expect((await data('list_shift_types')).data).toMatchObject([
+			{ name: 'Malam A', startTime: '22:00', endTime: '06:00' }
+		]);
+		const december = (await data('list_shifts', { month: '2026-12' })).data as {
+			total: number;
+			shifts: { staffName: string; status: string; startTime: string }[];
+		};
+		expect(december.total).toBe(2);
+		expect(december.shifts.map((shift) => [shift.staffName, shift.status])).toEqual([
+			['Rina', 'draf'],
+			['Rina Lama', 'dirilis']
+		]);
+		expect(december.shifts[0].startTime).toBe('22:00');
+		const released = (await data('list_shifts', { month: '2026-12', status: 'dirilis' })).data as {
+			total: number;
+		};
+		expect(released.total).toBe(1);
+		const byStaff = (await data('list_shifts', { month: '2026-12', staffId: memberA.id })).data as {
+			total: number;
+		};
+		expect(byStaff.total).toBe(1);
+		expect((await data('list_shifts', { month: '2027-01' })).data).toMatchObject({ total: 0 });
+		for (const name of ['list_staff', 'list_shift_types', 'list_shifts'])
+			expect(
+				JSON.stringify(await data(name, name === 'list_shifts' ? { month: '2026-12' } : {}))
+			).not.toContain('Rahasia B');
+		expect(await data('list_shifts', { month: '2026-13' })).toMatchObject({
+			ok: false,
+			error: 'Parameter tool tidak valid.'
+		});
+		expect(await data('list_shifts', {})).toMatchObject({ ok: false });
 	});
 
 	it('batas langkah tool ditegakkan walau panggilan datang paralel', async () => {

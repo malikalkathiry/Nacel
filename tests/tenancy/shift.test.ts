@@ -479,6 +479,25 @@ describe('roster: halaman', () => {
 	});
 });
 
+describe('roster: usulan agen', () => {
+	it('shift.assign dari agen berjalan otomatis sebagai draf dan ditolak bila bertabrakan', async () => {
+		const { t, rina, type, month } = await withRoster('roster-agen');
+		const context = { workspaceId: t.workspaceId, actor: { type: 'agent', id: t.userId } } as const;
+		const propose = (shiftType: string) =>
+			t.run((db) =>
+				submitProposal(db, context, {
+					actionType: 'shift.assign',
+					params: { staffId: rina.id, shiftTypeId: type(shiftType).id, workDate: '2026-12-21' },
+					idempotencyKey: crypto.randomUUID(),
+					mode: 'propose'
+				})
+			);
+		expect((await propose('Pagi')).kind).toBe('executed');
+		expect((await propose('Subuh')).kind).toBe('failed');
+		expect((await month('2026-12')).shifts).toHaveLength(1);
+	});
+});
+
 describe('roster: hapus shift', () => {
 	it('menghapus shift draf dan mencatat isinya di Audit', async () => {
 		const { t, rina, assign, month } = await withRoster('roster-hapus');

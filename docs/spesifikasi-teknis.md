@@ -281,6 +281,7 @@ Token opak berformat `api-` + 40 karakter base32, berlaku 180 detik, dikirim wor
 | -------------------------------------------------------------------------------------------- | ----- | ------------------------------------- |
 | `list_products`, `get_stock`, `list_suppliers`, `list_purchase_orders`, `get_purchase_order` | R0    | Baca                                  |
 | `list_leads`, `get_lead`, `list_deals`, `get_deal`, `get_contact`                            | R0    | Baca                                  |
+| `list_staff`, `list_shift_types`, `list_shifts` (per bulan)                                  | R0    | Baca                                  |
 | `get_agent_context`                                                                          | R0    | Ringkasan workspace dan versi entitas |
 | `submit_proposal(action_type, params, idempotency_key)`                                      | R1/R2 | Satu-satunya jalur tulis              |
 

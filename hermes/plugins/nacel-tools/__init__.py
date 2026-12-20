@@ -93,6 +93,15 @@ _TOOLS = [
          "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("get_deal", "Detail satu deal. Hanya baca.",
      {"type": "object", "properties": {"dealId": {"type": "string"}}, "required": ["dealId"], "additionalProperties": False}),
+    ("list_staff", "Daftar staf aktif beserta jabatan. Hanya baca.", _SEARCH),
+    ("list_shift_types", "Daftar jenis shift aktif dengan jam mulai dan selesai (selesai lebih awal dari mulai berarti lewat tengah malam). Hanya baca.", _NO_PARAMS),
+    ("list_shifts", "Daftar shift satu bulan dengan staf, jam, dan status draf atau dirilis; bisa disaring per staf atau status. Hanya baca.",
+     {"type": "object", "properties": {
+         "month": {"type": "string", "description": "Bulan, format YYYY-MM."},
+         "staffId": {"type": "string"},
+         "status": {"type": "string", "enum": ["draf", "dirilis"]},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 500}},
+      "required": ["month"], "additionalProperties": False}),
     ("submit_proposal",
      "Satu-satunya cara mengubah data. Parameter per aksi: "
      "contact.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?, organizationId?}; "
@@ -106,6 +115,15 @@ _TOOLS = [
      "lead.convert {leadId, version, dealTitle? (bila diisi, deal ikut dibuat), valueIdr?, expectedCloseDate? (YYYY-MM-DD)} (lead menjadi kontak); "
      "deal.create {title, contactId?, organizationId?, valueIdr? (angka rupiah), expectedCloseDate? (YYYY-MM-DD)}; "
      "deal.move_stage {dealId, version, stage: kualifikasi|kirim_contoh|penawaran|negosiasi|siap_ditutup|menang|kalah, lostReason? (wajib bila kalah)}; "
+     "staff.create {name, phoneE164? (+62...), roleTitle?, notes?}; "
+     "staff.update {staffId, version, name?, phoneE164?, roleTitle?, notes? (null mengosongkan)}; "
+     "staff.archive {staffId, version}; "
+     "shift_type.create {name, startTime (HH:MM), endTime (HH:MM, beda dari mulai; lebih awal dari mulai berarti lewat tengah malam)}; "
+     "shift_type.update {shiftTypeId, version, name?, startTime?, endTime?} (jam baru hanya berlaku untuk shift berikutnya); "
+     "shift_type.archive {shiftTypeId, version}; "
+     "shift.assign {staffId, shiftTypeId, workDate (YYYY-MM-DD)} (membuat shift draf; ditolak bila bertabrakan dengan shift lain staf itu); "
+     "shift.remove {shiftId, version} (hanya shift draf); "
+     "roster.release {month (YYYY-MM), shiftIds: [semua id shift draf bulan itu dari list_shifts status draf]} (draf menjadi dirilis; tidak mengirim jadwal ke staf); "
      "product.create {name, sku?, unit?, minStock?, reorderQty?, sellPriceIdr? (angka rupiah)}; "
      "product.set_price {productId, sellPriceIdr (angka rupiah)}; "
      "poster.create_draft {title, templateKey: promo-feed|promo-story, slotValues: {judul (teks), subjudul? (teks), harga: {productId}, foto?: {fileId} (hanya foto yang dilampirkan operator), warnaLatar? (#RRGGBB), warnaAksen? (#RRGGBB)}} (harga poster selalu dari harga jual produk, produk harus punya harga jual); "
@@ -118,7 +136,7 @@ _TOOLS = [
      "po.create_draft {supplierId, lines: [{productId, qty (string), unitPriceIdr (angka rupiah)}], expectedOn?, note?}; "
      "po.place {poId} (Draf menjadi Dipesan, tidak mengirim apa pun ke pemasok); "
      "po.receive {poId, lines: [{lineId, qty (string), locationId?, batch?, expiresOn?}]}. "
-     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, dan menutup deal (menang atau kalah) menunggu persetujuan operator. Jangan pernah menyatakan "
+     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, menutup deal (menang atau kalah), dan merilis roster menunggu persetujuan operator. Jangan pernah menyatakan "
      "perubahan sudah terjadi sebelum status usulan berhasil.",
      {"type": "object",
       "properties": {"actionType": {"type": "string"}, "params": {"type": "object"}},

@@ -12,9 +12,12 @@ import {
 	purchaseOrders,
 	stockLevels,
 	stockMovements,
+	staffMembers,
 	suppliers
 } from '../db/schema.js';
 import { dealStages } from '../../crm/deals.js';
+import { clock, monthPattern } from '../../shift/times.js';
+import { listRosterStaff, listShiftsInMonth, listShiftTypes } from '../shift/read.js';
 import { canonicalJson } from '../gateway/canonical.js';
 import { findAction } from '../gateway/registry.js';
 import { submitProposal } from '../gateway/service.js';
@@ -45,6 +48,16 @@ const schemas = {
 	get_lead: z.object({ leadId: z.uuid() }).strict(),
 	list_deals: z.object({ stage: z.enum(dealStages).optional(), limit }).strict(),
 	get_deal: z.object({ dealId: z.uuid() }).strict(),
+	list_staff: z.object({ search, limit }).strict(),
+	list_shift_types: z.object({}).strict(),
+	list_shifts: z
+		.object({
+			month: z.string().regex(monthPattern),
+			staffId: z.uuid().optional(),
+			status: z.enum(['draf', 'dirilis']).optional(),
+			limit: z.number().int().min(1).max(500).default(300)
+		})
+		.strict(),
 	submit_proposal: z
 		.object({
 			actionType: z.string().trim().min(1).max(60),
@@ -241,6 +254,60 @@ async function listLeads(db: Database, input: z.infer<typeof schemas.list_leads>
 		.limit(input.limit);
 }
 
+async function listStaff(db: Database, input: z.infer<typeof schemas.list_staff>) {
+	return db
+		.select({
+			id: staffMembers.id,
+			name: staffMembers.name,
+			roleTitle: staffMembers.roleTitle,
+			version: staffMembers.version
+		})
+		.from(staffMembers)
+		.where(
+			and(
+				isNull(staffMembers.archivedAt),
+				input.search ? ilike(staffMembers.name, `%${escapeLike(input.search)}%`) : undefined
+			)
+		)
+		.orderBy(staffMembers.name, staffMembers.id)
+		.limit(input.limit);
+}
+
+async function listShiftTypeTools(db: Database) {
+	const rows = await listShiftTypes(db);
+	return rows.map((row) => ({
+		...row,
+		startTime: clock(row.startTime),
+		endTime: clock(row.endTime)
+	}));
+}
+
+async function listShifts(db: Database, input: z.infer<typeof schemas.list_shifts>) {
+	const shifts = await listShiftsInMonth(db, input.month);
+	const staff = await listRosterStaff(db, [...new Set(shifts.map((shift) => shift.staffId))]);
+	const names = new Map(staff.map((member) => [member.id, member.name]));
+	const matching = shifts.filter(
+		(shift) =>
+			(!input.staffId || shift.staffId === input.staffId) &&
+			(!input.status || shift.status === input.status)
+	);
+	return {
+		month: input.month,
+		total: matching.length,
+		shifts: matching.slice(0, input.limit).map((shift) => ({
+			id: shift.id,
+			staffId: shift.staffId,
+			staffName: names.get(shift.staffId) ?? null,
+			shiftTypeName: shift.shiftTypeName,
+			workDate: shift.workDate,
+			startTime: clock(shift.startTime),
+			endTime: clock(shift.endTime),
+			status: shift.status,
+			version: shift.version
+		}))
+	};
+}
+
 async function getLead(db: Database, input: z.infer<typeof schemas.get_lead>) {
 	const [row] = await db
 		.select({
@@ -378,6 +445,12 @@ export async function runTool(
 			const data = await getDeal(db, input);
 			return data ? { ok: true, data } : { ok: false, error: 'Deal tidak ditemukan.' };
 		}
+		case 'list_staff':
+			return { ok: true, data: await listStaff(db, input) };
+		case 'list_shift_types':
+			return { ok: true, data: await listShiftTypeTools(db) };
+		case 'list_shifts':
+			return { ok: true, data: await listShifts(db, input) };
 		case 'submit_proposal':
 			return submit(db, context, input);
 	}
