@@ -14,7 +14,7 @@ export type RunTiming = {
 export const defaultTiming: RunTiming = {
 	timeoutMs: runTimeoutMs,
 	heartbeatMs: 15_000,
-	flushMs: 1000,
+	flushMs: 400,
 	circuitSeconds: 90
 };
 

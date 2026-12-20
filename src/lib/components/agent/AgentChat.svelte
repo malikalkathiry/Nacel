@@ -76,7 +76,7 @@
 
 	$effect(() => {
 		if (!runActive) return;
-		const timer = setInterval(() => void refresh(), 1500);
+		const timer = setInterval(() => void refresh(), 700);
 		return () => clearInterval(timer);
 	});
 
