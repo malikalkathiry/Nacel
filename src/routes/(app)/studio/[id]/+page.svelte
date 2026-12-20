@@ -8,6 +8,7 @@
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import PosterFields from '#lib/components/studio/PosterFields.svelte';
 	import StudioEditor from '#lib/components/studio/StudioEditor.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { posterErrorLabels, posterStatusClasses, posterStatusLabels } from '#lib/format.js';
 	import type { PageProps } from './$types';
@@ -61,22 +62,27 @@
 					{posterStatusLabels[poster.status] ?? poster.status}
 				</span>
 			</div>
-			{#if poster.status === 'siap'}
-				<ActionSheet
-					label="Setujui poster"
-					title={`Setujui ${poster.title}`}
-					description="Poster ditandai disetujui. Harga di gambar dicek ulang ke harga jual produk. Tidak ada yang diposting ke medsos."
-					action="?/setujui"
-					submitLabel="Setujui"
-				>
-					{#snippet fields()}
-						<input type="hidden" name="version" value={poster.version} />
-						<p class="text-sm">
-							Pastikan gambar sudah benar. Mengubah isi poster membatalkan persetujuan.
-						</p>
-					{/snippet}
-				</ActionSheet>
-			{/if}
+			<div class="flex flex-wrap items-center gap-2">
+				<form method="POST" action="?/salinKanvas">
+					<Button type="submit" variant="outline" class="h-11">Salin ke editor kanvas</Button>
+				</form>
+				{#if poster.status === 'siap'}
+					<ActionSheet
+						label="Setujui poster"
+						title={`Setujui ${poster.title}`}
+						description="Poster ditandai disetujui. Harga di gambar dicek ulang ke harga jual produk. Tidak ada yang diposting ke medsos."
+						action="?/setujui"
+						submitLabel="Setujui"
+					>
+						{#snippet fields()}
+							<input type="hidden" name="version" value={poster.version} />
+							<p class="text-sm">
+								Pastikan gambar sudah benar. Mengubah isi poster membatalkan persetujuan.
+							</p>
+						{/snippet}
+					</ActionSheet>
+				{/if}
+			</div>
 		</header>
 
 		<SavedNotice done={form?.done} />

@@ -1,4 +1,4 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getPoster, listPosterUploads, listPriceableProducts } from '#lib/server/catalog/read.js';
@@ -145,5 +145,42 @@ export const actions: Actions = {
 		handleUserForm(event, 'poster.approve', ({ version }) => ({
 			posterId: event.params.id,
 			version: Number(version)
-		}))
+		})),
+	salinKanvas: async ({ request, locals, params }) => {
+		const data = await request.formData();
+		const session = locals.session;
+		if (!session || !z.uuid().safeParse(params.id).success) {
+			return fail(400, { message: 'Permintaan tidak valid.' });
+		}
+		const rawKey = data.get('idempotencyKey');
+		const idempotencyKey =
+			typeof rawKey === 'string' && z.uuid().safeParse(rawKey).success
+				? rawKey
+				: crypto.randomUUID();
+		const outcome = await locals.withWorkspace((db) =>
+			submitProposal(
+				db,
+				{ workspaceId: session.workspaceId, actor: { type: 'user', id: session.userId } },
+				{
+					actionType: 'studio.from_legacy',
+					params: { posterId: params.id },
+					idempotencyKey,
+					mode: 'direct'
+				}
+			)
+		);
+		if (outcome.kind === 'executed') {
+			const res = outcome.proposal.result as { entityId?: string } | null;
+			if (res?.entityId) {
+				redirect(303, `/studio/${res.entityId}`);
+			}
+		}
+		if (outcome.kind === 'rejected') {
+			return fail(outcome.code === 'invalid_params' ? 400 : 409, { message: outcome.message });
+		}
+		if (outcome.kind === 'failed') {
+			return fail(422, { message: outcome.proposal.error ?? 'Gagal menyalin ke editor kanvas.' });
+		}
+		return fail(409, { message: 'Penyalinan menunggu persetujuan.' });
+	}
 };

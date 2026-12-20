@@ -12,6 +12,7 @@ import {
 	validateStudioScene,
 	type StudioScene
 } from '../../../studio/scene.js';
+import { convertLegacyPosterToScene } from '../../../studio/convert.js';
 import { findTemplate, invalidSlotKeys, type SlotValues } from '../../../studio/templates.js';
 import type { Database } from '../../db/context.js';
 import { posterFiles, posters, products } from '../../db/schema.js';
@@ -595,6 +596,115 @@ const studioRender = define({
 	}
 });
 
+const studioFromLegacy = define({
+	type: 'studio.from_legacy',
+	risk: 'R1',
+	schema: z
+		.object({
+			posterId: z.uuid(),
+			title: optionalText(120)
+		})
+		.strict(),
+	baseTargets: (params) => [{ table: 'posters', id: params.posterId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ title: posters.title })
+			.from(posters)
+			.where(eq(posters.id, params.posterId));
+		return {
+			summary: `Salin poster template "${row?.title ?? 'poster'}" ke editor kanvas`,
+			impacts: ['Membuat draf kanvas baru tanpa mengubah atau merusak poster template lama.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [row] = await db
+			.select()
+			.from(posters)
+			.where(and(eq(posters.workspaceId, context.workspaceId), eq(posters.id, params.posterId)));
+		if (!row) throw new ActionError('Poster tidak ditemukan');
+		if (row.scene) {
+			throw new ActionError('Poster ini sudah memakai format scene kanvas.');
+		}
+		const template = findTemplate(row.templateKey);
+		if (!template) throw new ActionError('Template poster lama tidak dikenal.');
+
+		const slotValues = row.slotValues as SlotValues;
+		const hargaVal = slotValues.harga;
+		const productId =
+			hargaVal && typeof hargaVal === 'object' && 'productId' in hargaVal
+				? hargaVal.productId
+				: undefined;
+		let priceIdr: number | null =
+			typeof row.renderedPrices?.harga === 'number' ? row.renderedPrices.harga : null;
+		let includeProductLink = false;
+		if (productId) {
+			const [prod] = await db
+				.select({ sellPriceIdr: products.sellPriceIdr, archivedAt: products.archivedAt })
+				.from(products)
+				.where(and(eq(products.workspaceId, context.workspaceId), eq(products.id, productId)));
+			if (prod && !prod.archivedAt && prod.sellPriceIdr !== null) {
+				priceIdr = prod.sellPriceIdr;
+				includeProductLink = true;
+			}
+		}
+
+		const fotoVal = slotValues.foto;
+		const fileId =
+			fotoVal && typeof fotoVal === 'object' && 'fileId' in fotoVal ? fotoVal.fileId : undefined;
+		let includeFile = false;
+		if (fileId) {
+			const [fileRow] = await db
+				.select({ id: posterFiles.id })
+				.from(posterFiles)
+				.where(
+					and(
+						eq(posterFiles.workspaceId, context.workspaceId),
+						eq(posterFiles.kind, 'upload'),
+						eq(posterFiles.id, fileId)
+					)
+				);
+			includeFile = Boolean(fileRow);
+		}
+
+		const candidate = convertLegacyPosterToScene(template, slotValues, {
+			priceIdr,
+			includeFile,
+			includeProductLink
+		});
+		const checked = validateStudioScene(candidate);
+		if (!checked.ok) throw new ActionError(checked.error);
+		await validateSceneAssetsInDb(db, context.workspaceId, checked.scene);
+
+		const copyTitle = params.title ?? `${row.title} (Kanvas)`.slice(0, 120);
+		const [created] = await db
+			.insert(posters)
+			.values({
+				workspaceId: context.workspaceId,
+				title: copyTitle,
+				templateKey: row.templateKey,
+				slotValues: {},
+				scene: checked.scene,
+				status: 'draf',
+				revisionOf: row.id,
+				...provenance(context)
+			})
+			.returning({ id: posters.id, title: posters.title, version: posters.version });
+
+		return {
+			entityType: 'poster',
+			entityId: created.id,
+			before: null,
+			after: {
+				title: created.title,
+				version: created.version,
+				revisionOf: row.id,
+				width: checked.scene.width,
+				height: checked.scene.height
+			}
+		};
+	}
+});
+
 export const catalogStudioActions: ActionDefinition[] = [
 	productCreate,
 	productSetPrice,
@@ -603,5 +713,6 @@ export const catalogStudioActions: ActionDefinition[] = [
 	posterApprove,
 	studioCreateDesign,
 	studioApplyOps,
-	studioRender
+	studioRender,
+	studioFromLegacy
 ];
