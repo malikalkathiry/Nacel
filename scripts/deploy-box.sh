@@ -2,7 +2,7 @@
 set -euo pipefail
 
 BOX="${NACEL_BOX:-box-2432c9}"
-PUBLIC_URL="${NACEL_PUBLIC_URL:-https://nacel-gray.vercel.app}"
+PUBLIC_URL="${NACEL_PUBLIC_URL:-https://nacell-id.vercel.app}"
 SECRETS_FILE="${NACEL_SECRETS_FILE:-$HOME/.nacel-prod.env}"
 
 cd "$(git rev-parse --show-toplevel)"

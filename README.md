@@ -2,7 +2,7 @@
 
 Business OS (ERP + CRM) open-source untuk UMKM Indonesia. Satu operator dan satu agen AI (Hermes) menjalankan toko: agen menyiapkan data dan usulan, operator menyetujui setiap aksi yang berdampak, server yang mengeksekusi, dan semuanya tercatat di Audit.
 
-- Aplikasi berjalan: https://nacel-gray.vercel.app
+- Aplikasi berjalan: https://nacell-id.vercel.app
 - Lisensi: AGPL-3.0
 
 ## Fitur utama
@@ -69,10 +69,10 @@ Panduan deploy web, worker, dan Hermes ada di `docs/deploy.md`.
 
 Workspace demo ("Toko Demo") sengaja kosong, tanpa data contoh.
 
-- Alamat masuk: https://nacel-gray.vercel.app/masuk
+- Alamat masuk: https://nacell-id.vercel.app/masuk
 - Email: `demo@nacel.example`
 - Kata sandi: `NacelDemo2026`
-- Tautan masuk sekali pakai (berlaku sampai 1 Maret 2027): https://nacel-gray.vercel.app/demo/enter#DDwqq_NxAhECzrp6vSlx-nqy7UNf1rO7e-d107y-66E
+- Tautan masuk sekali pakai (berlaku sampai 1 Maret 2027): https://nacell-id.vercel.app/demo/enter#DDwqq_NxAhECzrp6vSlx-nqy7UNf1rO7e-d107y-66E
 
 Akun demo tidak bisa mengganti kata sandi atau nama.
 
