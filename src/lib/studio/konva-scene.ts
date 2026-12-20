@@ -1,5 +1,10 @@
 import { resolveStudioFontStyle } from './fonts.ts';
-import type { StudioImageLayer, StudioShapeLayer, StudioTextLayer } from './scene.ts';
+import type {
+	StudioFontName,
+	StudioImageLayer,
+	StudioShapeLayer,
+	StudioTextLayer
+} from './scene.ts';
 import { ARROW_RIGHT_PATH, badgeLabelForShape, badgeTextColor } from './shapes.ts';
 
 export type ImageBoxLayout = {
@@ -81,6 +86,53 @@ export function computeTextConfig(layer: StudioTextLayer) {
 	};
 }
 
+export type ShapeLabelSpec = {
+	text: string;
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+	fontFamily: StudioFontName;
+	fontSize: number;
+	fontStyle: 'bold' | 'normal';
+	fill: string;
+	align: 'center';
+	verticalAlign: 'middle';
+	wrap: 'word';
+};
+
+export function computeShapeLabel(layer: StudioShapeLayer): ShapeLabelSpec | null {
+	const customText = typeof layer.label === 'string' && layer.label.trim() ? layer.label : null;
+	const fallbackText = badgeLabelForShape(layer.shape);
+	const text = customText ?? fallbackText;
+	if (!text) return null;
+
+	const isDefaultBadge = !customText && Boolean(fallbackText);
+	const defaultSize = isDefaultBadge
+		? Math.max(10, Math.round(layer.height * 0.44))
+		: Math.max(12, Math.min(72, Math.round(Math.min(layer.width * 0.22, layer.height * 0.36))));
+	const fontSize = layer.labelFontSize ?? defaultSize;
+	const fontFamily = layer.labelFontFamily ?? 'Plus Jakarta Sans';
+	const fill =
+		layer.labelColor ?? (layer.shape === 'line' ? '#1B1B1B' : badgeTextColor(layer.fill));
+	const padX = Math.round(layer.width * 0.06);
+
+	return {
+		text,
+		x: padX,
+		y: 0,
+		width: Math.max(1, layer.width - padX * 2),
+		height: Math.max(1, layer.height),
+		fontFamily,
+		fontSize,
+		fontStyle: resolveStudioFontStyle(fontFamily, 700),
+		fill,
+		align: 'center',
+		verticalAlign: 'middle',
+		wrap: 'word'
+	};
+}
+
 export type ShapeRenderSpec =
 	| {
 			kind: 'rect';
@@ -90,7 +142,6 @@ export type ShapeRenderSpec =
 			stroke?: string;
 			strokeWidth: number;
 			cornerRadius: number;
-			badge?: { text: string; y: number; fontSize: number; fill: string };
 	  }
 	| {
 			kind: 'ellipse';
@@ -214,8 +265,6 @@ export function computeShapeSpec(layer: StudioShapeLayer): ShapeRenderSpec {
 				layer.cornerRadius > 0
 					? Math.min(layer.cornerRadius, Math.min(layer.width, layer.height) / 2)
 					: Math.round(Math.min(layer.width, layer.height) * 0.25);
-			const label = badgeLabelForShape(layer.shape);
-			const fontSize = Math.max(10, Math.round(layer.height * 0.44));
 			return {
 				kind: 'rect',
 				width: layer.width,
@@ -223,17 +272,7 @@ export function computeShapeSpec(layer: StudioShapeLayer): ShapeRenderSpec {
 				fill: layer.fill,
 				stroke,
 				strokeWidth,
-				cornerRadius: pillRadius,
-				...(label
-					? {
-							badge: {
-								text: label,
-								y: Math.max(0, Math.round((layer.height - fontSize) / 2)),
-								fontSize,
-								fill: badgeTextColor(layer.fill)
-							}
-						}
-					: {})
+				cornerRadius: pillRadius
 			};
 		}
 	}

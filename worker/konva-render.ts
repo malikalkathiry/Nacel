@@ -10,6 +10,7 @@ import { STUDIO_FONT_FILES } from '../src/lib/studio/fonts.ts';
 import {
 	clipRoundedRect,
 	computeImageBox,
+	computeShapeLabel,
 	computeShapeSpec,
 	computeTextConfig
 } from '../src/lib/studio/konva-scene.ts';
@@ -282,6 +283,14 @@ async function decodeImages(
 	return decoded;
 }
 
+function addShapeLabelNode(group: Konva.Group, layer: Extract<StudioLayer, { type: 'shape' }>) {
+	const labelSpec = computeShapeLabel(layer);
+	if (labelSpec) {
+		group.add(new Konva.Text(labelSpec));
+	}
+	return group;
+}
+
 function buildShapeNode(layer: Extract<StudioLayer, { type: 'shape' }>): Konva.Group {
 	const group = new Konva.Group({
 		x: layer.x,
@@ -307,23 +316,7 @@ function buildShapeNode(layer: Extract<StudioLayer, { type: 'shape' }>): Konva.G
 					cornerRadius: spec.cornerRadius
 				})
 			);
-			if (spec.badge) {
-				group.add(
-					new Konva.Text({
-						x: 0,
-						y: spec.badge.y,
-						width: spec.width,
-						height: spec.height,
-						text: spec.badge.text,
-						fontFamily: 'Plus Jakarta Sans',
-						fontSize: spec.badge.fontSize,
-						fontStyle: 'bold',
-						fill: spec.badge.fill,
-						align: 'center'
-					})
-				);
-			}
-			return group;
+			return addShapeLabelNode(group, layer);
 		}
 		case 'ellipse': {
 			group.add(
@@ -337,7 +330,7 @@ function buildShapeNode(layer: Extract<StudioLayer, { type: 'shape' }>): Konva.G
 					strokeWidth: spec.strokeWidth
 				})
 			);
-			return group;
+			return addShapeLabelNode(group, layer);
 		}
 		case 'line': {
 			group.add(
@@ -348,7 +341,7 @@ function buildShapeNode(layer: Extract<StudioLayer, { type: 'shape' }>): Konva.G
 					lineCap: 'round'
 				})
 			);
-			return group;
+			return addShapeLabelNode(group, layer);
 		}
 		case 'polygon': {
 			group.add(
@@ -362,7 +355,7 @@ function buildShapeNode(layer: Extract<StudioLayer, { type: 'shape' }>): Konva.G
 					strokeWidth: spec.strokeWidth
 				})
 			);
-			return group;
+			return addShapeLabelNode(group, layer);
 		}
 		case 'star': {
 			group.add(
@@ -377,7 +370,7 @@ function buildShapeNode(layer: Extract<StudioLayer, { type: 'shape' }>): Konva.G
 					strokeWidth: spec.strokeWidth
 				})
 			);
-			return group;
+			return addShapeLabelNode(group, layer);
 		}
 		case 'path': {
 			group.add(
@@ -392,7 +385,7 @@ function buildShapeNode(layer: Extract<StudioLayer, { type: 'shape' }>): Konva.G
 					strokeWidth: spec.strokeWidth
 				})
 			);
-			return group;
+			return addShapeLabelNode(group, layer);
 		}
 	}
 }

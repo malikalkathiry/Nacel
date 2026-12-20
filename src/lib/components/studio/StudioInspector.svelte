@@ -44,6 +44,8 @@
 		products,
 		onSelect,
 		onUpdateLayer,
+		onLiveText,
+		onFinishText,
 		onSetBackground,
 		onMoveLayer,
 		onDuplicateLayer,
@@ -55,6 +57,8 @@
 		products: { id: string; name: string; sellPriceIdr: number | null }[];
 		onSelect: (id: string | null) => void;
 		onUpdateLayer: (id: string, patch: Partial<StudioLayer>) => void;
+		onLiveText: (id: string, field: 'text' | 'label', value: string) => void;
+		onFinishText: (id: string, field: 'text' | 'label') => void;
 		onSetBackground: (color: string) => void;
 		onMoveLayer: (id: string, delta: -1 | 1) => void;
 		onDuplicateLayer: (id: string) => void;
@@ -65,7 +69,8 @@
 		if (layer.name) return layer.name;
 		if (layer.type === 'text') return layer.text.slice(0, 24) || `Teks ${index + 1}`;
 		if (layer.type === 'image') return `Gambar ${index + 1}`;
-		return shapeLabels[layer.shape] ?? `Bentuk ${index + 1}`;
+		const base = shapeLabels[layer.shape] ?? `Bentuk ${index + 1}`;
+		return layer.label ? `${base}: ${layer.label.slice(0, 14)}` : base;
 	}
 
 	function num(value: string, fallback: number, min: number, max: number) {
@@ -193,16 +198,18 @@
 		</div>
 
 		{#if selectedLayer.type === 'text'}
-			<Field label="Isi teks" id="prop-text">
+			<Field
+				label="Isi teks"
+				id="prop-text"
+				hint="Ketik langsung agar tampil di kanvas; bila dibiarkan kosong saat keluar, teks sebelumnya dikembalikan."
+			>
 				<Textarea
 					id="prop-text"
 					rows={3}
 					maxlength={STUDIO_LIMITS.maxTextLength}
 					value={selectedLayer.text}
-					onchange={(e: Event) => {
-						const val = textValue(e);
-						if (val.trim()) onUpdateLayer(selectedLayer.id, { text: val });
-					}}
+					oninput={(e: Event) => onLiveText(selectedLayer.id, 'text', textValue(e))}
+					onblur={() => onFinishText(selectedLayer.id, 'text')}
 				/>
 			</Field>
 
@@ -409,6 +416,83 @@
 					/>
 				</Field>
 			</div>
+
+			<Field
+				label="Label di dalam bentuk (opsional)"
+				id="prop-shape-label"
+				hint="Kosongkan saat keluar untuk menghapus label."
+			>
+				<Textarea
+					id="prop-shape-label"
+					rows={2}
+					maxlength={STUDIO_LIMITS.maxTextLength}
+					placeholder="Misalnya: PROMO 50%"
+					value={selectedLayer.label ?? ''}
+					oninput={(e: Event) => onLiveText(selectedLayer.id, 'label', textValue(e))}
+					onblur={() => onFinishText(selectedLayer.id, 'label')}
+				/>
+			</Field>
+
+			<div class="grid grid-cols-2 gap-2">
+				<Field label="Huruf label" id="prop-label-font">
+					<Select
+						id="prop-label-font"
+						value={selectedLayer.labelFontFamily ?? 'Plus Jakarta Sans'}
+						onchange={(e: Event) =>
+							onUpdateLayer(selectedLayer.id, {
+								labelFontFamily: selectValue(e) as (typeof STUDIO_FONT_NAMES)[number]
+							})}
+					>
+						{#each STUDIO_FONT_NAMES as font (font)}
+							<option value={font}>{font}</option>
+						{/each}
+					</Select>
+				</Field>
+				<Field label="Ukuran label" id="prop-label-size">
+					<Input
+						id="prop-label-size"
+						type="number"
+						min={8}
+						max={400}
+						placeholder="Otomatis"
+						value={selectedLayer.labelFontSize ?? ''}
+						onchange={(e: Event) => {
+							const raw = inputValue(e).trim();
+							onUpdateLayer(selectedLayer.id, {
+								labelFontSize: raw ? num(raw, 28, 8, 400) : undefined
+							});
+						}}
+					/>
+				</Field>
+			</div>
+
+			<Field label="Warna label (opsional)" id="prop-label-color">
+				<div class="flex items-center gap-2">
+					<Input
+						id="prop-label-color"
+						type="color"
+						class="h-10 w-16 cursor-pointer p-1"
+						value={(selectedLayer.labelColor ?? '#FFFFFF').slice(0, 7)}
+						onchange={(e: Event) =>
+							onUpdateLayer(selectedLayer.id, {
+								labelColor: inputValue(e)
+							})}
+					/>
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						class="h-9 text-xs"
+						onclick={() =>
+							onUpdateLayer(selectedLayer.id, {
+								labelColor: undefined,
+								labelFontSize: undefined
+							})}
+					>
+						Kontras otomatis
+					</Button>
+				</div>
+			</Field>
 		{:else if selectedLayer.type === 'image'}
 			<div class="grid grid-cols-2 gap-2">
 				<Field label="Penyesuaian" id="prop-fit">

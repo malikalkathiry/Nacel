@@ -35,6 +35,7 @@
 		markOwnSave,
 		markOwnVersionBump,
 		pushHistoryScene,
+		replaceTopHistoryScene,
 		stepRedo,
 		stepUndo,
 		syncServerPoster,
@@ -100,6 +101,9 @@
 	let feedback = $state('');
 	let errorMsg = $state('');
 	let zoom = $state(0.45);
+	let autoEditId = $state<string | null>(null);
+	let typingKey: string | null = null;
+	let typingFallback = '';
 	let canvasBox = $state<HTMLDivElement>();
 	let exportCanvasPng: (() => string | null) | null = null;
 
@@ -148,10 +152,94 @@
 	});
 
 	function commitScene(next: StudioScene) {
+		typingKey = null;
 		const res = pushHistoryScene($state.snapshot(histState), $state.snapshot(next));
 		histState = res.state;
 		scene = res.scene;
 		errorMsg = '';
+	}
+
+	function commitLiveText(id: string, field: 'text' | 'label', value: string) {
+		const snapScene = $state.snapshot(scene);
+		const idx = snapScene.layers.findIndex((entry) => entry.id === id);
+		if (idx === -1) return;
+		const target = snapScene.layers[idx];
+		const key = `${id}:${field}`;
+		const nextLayers = [...snapScene.layers];
+		if (field === 'text' && target.type === 'text') {
+			if (typingKey !== key) typingFallback = target.text;
+			nextLayers[idx] = { ...target, text: value };
+		} else if (field === 'label' && target.type === 'shape') {
+			if (typingKey !== key) typingFallback = target.label ?? '';
+			nextLayers[idx] = { ...target, label: value };
+		} else {
+			return;
+		}
+		const nextScene: StudioScene = { ...snapScene, layers: nextLayers };
+		const currentHist = $state.snapshot(histState);
+		const res =
+			typingKey === key
+				? replaceTopHistoryScene(currentHist, nextScene)
+				: pushHistoryScene(currentHist, nextScene);
+		typingKey = key;
+		histState = res.state;
+		scene = res.scene;
+		errorMsg = '';
+	}
+
+	function finishLiveText(id: string, field: 'text' | 'label') {
+		const key = `${id}:${field}`;
+		const fallback = typingFallback;
+		if (typingKey === key) typingKey = null;
+		const snapScene = $state.snapshot(scene);
+		const idx = snapScene.layers.findIndex((entry) => entry.id === id);
+		if (idx === -1) return;
+		const target = snapScene.layers[idx];
+		const nextLayers = [...snapScene.layers];
+		if (field === 'text' && target.type === 'text') {
+			if (target.text.trim()) return;
+			const restored = fallback.trim() ? fallback : 'Teks baru';
+			nextLayers[idx] = { ...target, text: restored };
+			feedback = 'Teks kosong dikembalikan ke isi sebelumnya.';
+		} else if (field === 'label' && target.type === 'shape') {
+			const clean = (target.label ?? '').trim();
+			if (clean === (target.label ?? '') && (clean.length > 0 || target.label === undefined)) {
+				return;
+			}
+			const updated = { ...target };
+			if (clean) updated.label = clean;
+			else delete updated.label;
+			nextLayers[idx] = updated;
+		} else {
+			return;
+		}
+		const nextScene: StudioScene = { ...snapScene, layers: nextLayers };
+		const res = replaceTopHistoryScene($state.snapshot(histState), nextScene);
+		histState = res.state;
+		scene = res.scene;
+	}
+
+	function cancelLiveText(id: string, field: 'text' | 'label', originalValue: string) {
+		const key = `${id}:${field}`;
+		if (typingKey === key) {
+			typingKey = null;
+			undo();
+			return;
+		}
+		const snapScene = $state.snapshot(scene);
+		const idx = snapScene.layers.findIndex((entry) => entry.id === id);
+		if (idx === -1) return;
+		const target = snapScene.layers[idx];
+		const nextLayers = [...snapScene.layers];
+		if (field === 'text' && target.type === 'text') {
+			nextLayers[idx] = { ...target, text: originalValue };
+		} else if (field === 'label' && target.type === 'shape') {
+			const updated = { ...target };
+			if (originalValue) updated.label = originalValue;
+			else delete updated.label;
+			nextLayers[idx] = updated;
+		}
+		scene = { ...snapScene, layers: nextLayers };
 	}
 
 	async function persistScene(targetScene: StudioScene) {
@@ -196,6 +284,7 @@
 	}
 
 	function undo() {
+		typingKey = null;
 		const res = stepUndo($state.snapshot(histState));
 		if (!res) return;
 		histState = res.state;
@@ -207,6 +296,7 @@
 	}
 
 	function redo() {
+		typingKey = null;
 		const res = stepRedo($state.snapshot(histState));
 		if (!res) return;
 		histState = res.state;
@@ -300,6 +390,7 @@
 			letterSpacing: 0
 		};
 		selectedId = layer.id;
+		autoEditId = layer.id;
 		commitScene({ ...scene, layers: [...scene.layers, layer] });
 	}
 
@@ -897,10 +988,17 @@
 						{selectedId}
 						editable={true}
 						{zoom}
+						{autoEditId}
 						onSelect={(id: string | null) => {
 							selectedId = id;
 						}}
 						onUpdateLayer={updateLayer}
+						onLiveText={commitLiveText}
+						onFinishText={finishLiveText}
+						onCancelInlineText={cancelLiveText}
+						onAutoEditConsumed={() => {
+							autoEditId = null;
+						}}
 						onReadyExport={(fn: (() => string | null) | null) => {
 							exportCanvasPng = fn;
 						}}
@@ -928,6 +1026,8 @@
 				selectedId = id;
 			}}
 			onUpdateLayer={updateLayer}
+			onLiveText={commitLiveText}
+			onFinishText={finishLiveText}
 			onSetBackground={(color: string) => commitScene({ ...scene, background: { color } })}
 			onMoveLayer={moveLayer}
 			onDuplicateLayer={duplicateLayer}

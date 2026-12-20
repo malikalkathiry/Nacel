@@ -39,6 +39,18 @@ export function pushHistoryScene(
 	};
 }
 
+export function replaceTopHistoryScene(
+	state: StudioHistoryState,
+	nextScene: StudioScene
+): { state: StudioHistoryState; scene: StudioScene } {
+	const snap = structuredClone(nextScene);
+	const entries = [...state.entries.slice(0, state.index), snap];
+	return {
+		state: { ...state, entries, index: entries.length - 1, dirty: true },
+		scene: structuredClone(snap)
+	};
+}
+
 export function stepUndo(
 	state: StudioHistoryState
 ): { state: StudioHistoryState; scene: StudioScene } | null {
