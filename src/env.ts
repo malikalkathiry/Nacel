@@ -7,5 +7,8 @@ export const variables = defineEnvVars({
 	AGENT_GLOBAL_ENABLED: { schema: (value) => value !== 'false' },
 	AGENT_TOOL_KEY: { schema: (value) => value },
 	AGENT_DAILY_LIMIT_WORKSPACE: { schema: (value) => Number(value) || 40 },
-	AGENT_DAILY_LIMIT_GLOBAL: { schema: (value) => Number(value) || 300 }
+	AGENT_DAILY_LIMIT_GLOBAL: { schema: (value) => Number(value) || 300 },
+	SECRETS_KEY: { schema: (value) => value },
+	SECRETS_KEY_VERSION: { schema: (value) => value },
+	SECRETS_PREVIOUS_KEYS: { schema: (value) => value }
 });

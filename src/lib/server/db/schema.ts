@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
 	bigint,
 	boolean,
+	customType,
 	date,
 	integer,
 	jsonb,
@@ -14,6 +15,12 @@ import {
 	timestamp,
 	uuid
 } from 'drizzle-orm/pg-core';
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+	dataType() {
+		return 'bytea';
+	}
+});
 
 export const users = pgTable('users', {
 	id: uuid('id').primaryKey().defaultRandom(),
@@ -851,4 +858,19 @@ export const socialPostTargets = pgTable(
 		channelId: uuid('channel_id').notNull()
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.postId, table.channelId] })]
+);
+
+export const workspaceSecrets = pgTable(
+	'workspace_secrets',
+	{
+		workspaceId: uuid('workspace_id').notNull(),
+		kind: text('kind').notNull(),
+		label: text('label'),
+		ciphertext: bytea('ciphertext').notNull(),
+		nonce: bytea('nonce').notNull(),
+		keyVersion: integer('key_version').notNull().default(1),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		rotatedAt: timestamp('rotated_at', { withTimezone: true })
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.kind] })]
 );

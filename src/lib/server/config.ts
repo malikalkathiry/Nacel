@@ -6,8 +6,14 @@ import {
 	AGENT_TOOL_KEY,
 	DATABASE_URL,
 	DEMO_LOGIN_ENABLED,
-	RATE_LIMIT_PEPPER
+	RATE_LIMIT_PEPPER,
+	SECRETS_KEY,
+	SECRETS_KEY_VERSION,
+	SECRETS_PREVIOUS_KEYS
 } from '$app/env/private';
+import { createSecretsKeyRingFromEnv } from './vault/crypto.js';
+
+const devSecretsKey = Buffer.from('dev-only-secrets-key-32-bytes-00').toString('base64');
 
 export const config = {
 	get databaseUrl() {
@@ -27,5 +33,17 @@ export const config = {
 		if (RATE_LIMIT_PEPPER) return RATE_LIMIT_PEPPER;
 		if (!dev) throw new Error('RATE_LIMIT_PEPPER belum diisi');
 		return 'dev-only-pepper';
+	},
+	get secretsKey() {
+		if (SECRETS_KEY) return SECRETS_KEY;
+		if (!dev) throw new Error('SECRETS_KEY belum diisi');
+		return devSecretsKey;
+	},
+	get secretsKeyRing() {
+		return createSecretsKeyRingFromEnv({
+			SECRETS_KEY: this.secretsKey,
+			SECRETS_KEY_VERSION,
+			SECRETS_PREVIOUS_KEYS
+		});
 	}
 };
