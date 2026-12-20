@@ -35,13 +35,31 @@
 		return Math.min(Math.max(value, margin), limit - size - margin);
 	}
 
+	function readSavedOffset() {
+		try {
+			const parsed: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
+			if (
+				parsed &&
+				typeof parsed === 'object' &&
+				'right' in parsed &&
+				'bottom' in parsed &&
+				Number.isFinite(parsed.right) &&
+				Number.isFinite(parsed.bottom)
+			) {
+				return { right: Number(parsed.right), bottom: Number(parsed.bottom) };
+			}
+		} catch {
+			localStorage.removeItem(storageKey);
+		}
+		return null;
+	}
+
 	onMount(() => {
-		const saved = localStorage.getItem(storageKey);
+		const saved = readSavedOffset();
 		if (saved) {
-			const parsed = JSON.parse(saved) as { right: number; bottom: number };
 			offset = {
-				right: clamp(parsed.right, window.innerWidth),
-				bottom: clamp(parsed.bottom, window.innerHeight)
+				right: clamp(saved.right, window.innerWidth),
+				bottom: clamp(saved.bottom, window.innerHeight)
 			};
 		} else if (window.innerWidth >= 768) {
 			offset = { right: 24, bottom: 24 };
