@@ -12,6 +12,9 @@ export const auth = {
 		service.resolveSession(getPool(), ...args),
 	revokeSession: (...args: Rest<typeof service.revokeSession>) =>
 		service.revokeSession(getPool(), ...args),
+	renameUser: (...args: Rest<typeof service.renameUser>) => service.renameUser(getPool(), ...args),
+	changePassword: (...args: Rest<typeof service.changePassword>) =>
+		service.changePassword(getPool(), ...args),
 	checkRateLimit: (...args: Rest<typeof service.checkRateLimit>) =>
 		service.checkRateLimit(getPool(), ...args)
 };

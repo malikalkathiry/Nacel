@@ -1,11 +1,16 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import Moon from '@lucide/svelte/icons/moon';
 	import Sun from '@lucide/svelte/icons/sun';
 	import { mode, toggleMode } from 'mode-watcher';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import type { PageData } from './$types';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
+	import type { ActionData, PageData } from './$types';
 
-	let { data }: { data: PageData } = $props();
+	let { data, form }: { data: PageData; form: ActionData } = $props();
+	let savingName = $state(false);
+	let savingPassword = $state(false);
 	const account = $derived(data.account);
 
 	const details = $derived([
@@ -37,6 +42,94 @@
 			{/each}
 		</dl>
 	</section>
+
+	{#if !account.isDemo}
+		<section class="flex flex-col gap-4 rounded-xl border bg-card p-5" aria-labelledby="ubah-nama">
+			<h2 id="ubah-nama" class="text-base font-medium">Ubah nama</h2>
+			<form
+				method="POST"
+				action="?/rename"
+				class="flex flex-col gap-3"
+				use:enhance={() => {
+					savingName = true;
+					return async ({ update }) => {
+						await update({ reset: false });
+						savingName = false;
+					};
+				}}
+			>
+				<div class="flex flex-col gap-2">
+					<Label for="nama">Nama</Label>
+					<Input
+						id="nama"
+						name="name"
+						required
+						maxlength={120}
+						value={account.name ?? ''}
+						class="h-11"
+					/>
+				</div>
+				{#if form?.rename}
+					<p class="text-sm text-destructive" role="alert">{form.rename}</p>
+				{:else if form?.renamed}
+					<p class="text-sm text-muted-foreground" role="status">Nama tersimpan.</p>
+				{/if}
+				<Button type="submit" class="h-11 w-fit" disabled={savingName}>Simpan nama</Button>
+			</form>
+		</section>
+
+		<section
+			class="flex flex-col gap-4 rounded-xl border bg-card p-5"
+			aria-labelledby="ganti-sandi"
+		>
+			<h2 id="ganti-sandi" class="text-base font-medium">Ganti kata sandi</h2>
+			<form
+				method="POST"
+				action="?/password"
+				class="flex flex-col gap-3"
+				use:enhance={() => {
+					savingPassword = true;
+					return async ({ update }) => {
+						await update();
+						savingPassword = false;
+					};
+				}}
+			>
+				<div class="flex flex-col gap-2">
+					<Label for="sandi-lama">Kata sandi saat ini</Label>
+					<Input
+						id="sandi-lama"
+						name="currentPassword"
+						type="password"
+						required
+						autocomplete="current-password"
+						class="h-11"
+					/>
+				</div>
+				<div class="flex flex-col gap-2">
+					<Label for="sandi-baru">Kata sandi baru</Label>
+					<Input
+						id="sandi-baru"
+						name="newPassword"
+						type="password"
+						required
+						minlength={10}
+						autocomplete="new-password"
+						class="h-11"
+					/>
+					<p class="text-xs text-muted-foreground">
+						Minimal 10 karakter. Perangkat lain akan keluar otomatis.
+					</p>
+				</div>
+				{#if form?.password}
+					<p class="text-sm text-destructive" role="alert">{form.password}</p>
+				{:else if form?.passwordChanged}
+					<p class="text-sm text-muted-foreground" role="status">Kata sandi diganti.</p>
+				{/if}
+				<Button type="submit" class="h-11 w-fit" disabled={savingPassword}>Ganti kata sandi</Button>
+			</form>
+		</section>
+	{/if}
 
 	<section class="flex flex-col gap-4 rounded-xl border bg-card p-5" aria-labelledby="tampilan">
 		<h2 id="tampilan" class="text-base font-medium">Tampilan</h2>

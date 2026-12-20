@@ -112,3 +112,31 @@ export async function checkRateLimit(
 }
 
 export { hashPassword };
+
+export async function renameUser(pool: pg.Pool, userId: string, name: string) {
+	const { rows } = await pool.query<{ renamed: boolean }>('SELECT rename_user($1, $2) AS renamed', [
+		userId,
+		name
+	]);
+	return rows[0]?.renamed === true;
+}
+
+export type PasswordChangeResult = 'changed' | 'wrong_password' | 'no_password';
+
+export async function changePassword(
+	pool: pg.Pool,
+	input: { userId: string; currentPassword: string; newPassword: string; keepSessionToken: string }
+): Promise<PasswordChangeResult> {
+	const { rows } = await pool.query<{ hash: string | null }>(
+		'SELECT get_user_password_hash($1) AS hash',
+		[input.userId]
+	);
+	const stored = rows[0]?.hash;
+	if (!stored) return 'no_password';
+	if (!(await verifyPassword(input.currentPassword, stored))) return 'wrong_password';
+	const updated = await pool.query<{ changed: boolean }>(
+		'SELECT set_user_password($1, $2, $3) AS changed',
+		[input.userId, await hashPassword(input.newPassword), hashToken(input.keepSessionToken)]
+	);
+	return updated.rows[0]?.changed ? 'changed' : 'no_password';
+}
