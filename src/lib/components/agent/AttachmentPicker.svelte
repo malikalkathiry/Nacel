@@ -1,5 +1,7 @@
 <script lang="ts">
-	// Diadaptasi dari SikandarJODD/ai-elements (MIT, Copyright (c) 2026 Sikandar Bhide), https://github.com/SikandarJODD/ai-elements: prompt-input/attachments. Perbedaan: tanpa konteks prompt-input, tombol + membuka pemilih berkas langsung (menu bits-ui tidak berfungsi di dalam Sheet modal), input berkas bawaan.
+	// Diadaptasi dari SikandarJODD/ai-elements (MIT, Copyright (c) 2026 Sikandar Bhide), https://github.com/SikandarJODD/ai-elements: prompt-input/action-menu dan prompt-input/attachments. Perbedaan: tanpa konteks prompt-input, bits-ui langsung, input berkas bawaan.
+	import { DropdownMenu } from 'bits-ui';
+	import ImageIcon from '@lucide/svelte/icons/image';
 	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -17,6 +19,7 @@
 	const accepted = /^(image\/(jpeg|png|webp)|.*\.(csv|txt))$/i;
 
 	let input: HTMLInputElement | undefined = $state();
+	let menuOpen = $state(false);
 
 	const previews = $derived(
 		files.map((file) => (file.type.startsWith('image/') ? URL.createObjectURL(file) : null))
@@ -64,17 +67,38 @@
 	onchange={(event) => addFiles(event.currentTarget.files)}
 />
 
-<Button
-	type="button"
-	variant="outline"
-	size="icon"
-	class="size-12 shrink-0 rounded-xl"
-	aria-label="Tambah foto atau berkas"
-	{disabled}
-	onclick={() => input?.click()}
->
-	<PlusIcon class="size-5" />
-</Button>
+<DropdownMenu.Root bind:open={menuOpen}>
+	<DropdownMenu.Trigger>
+		{#snippet child({ props })}
+			<Button
+				{...props}
+				type="button"
+				variant="outline"
+				size="icon"
+				class="size-12 shrink-0 rounded-xl"
+				aria-label="Tambah lampiran"
+				{disabled}
+			>
+				<PlusIcon class="size-5" />
+			</Button>
+		{/snippet}
+	</DropdownMenu.Trigger>
+	<DropdownMenu.Portal>
+		<DropdownMenu.Content
+			side="top"
+			align="start"
+			sideOffset={8}
+			class="z-50 min-w-48 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
+		>
+			<DropdownMenu.Item
+				class="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm outline-none data-highlighted:bg-accent"
+				onSelect={() => input?.click()}
+			>
+				<ImageIcon class="size-4" /> Foto atau berkas
+			</DropdownMenu.Item>
+		</DropdownMenu.Content>
+	</DropdownMenu.Portal>
+</DropdownMenu.Root>
 
 {#if files.length > 0}
 	<ul class="order-first flex w-full flex-wrap gap-2" aria-label="Lampiran">
