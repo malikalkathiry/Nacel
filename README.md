@@ -2,12 +2,12 @@
 
 Business OS (ERP + CRM) open-source untuk UMKM Indonesia, dioperasikan satu operator dan satu agen (Hermes). Agen menyiapkan data dan usulan, operator menyetujui aksi yang berdampak, server mengeksekusi, dan semuanya tercatat di Audit.
 
-Status: M0 (fondasi). Kerangka aplikasi, isolasi antar-workspace di basis data, dan lima tes isolasi. Fitur bisnis dibangun bertahap, lihat `docs/spesifikasi-teknis.md` bagian 12.
+Status: M0 (fondasi). Kerangka aplikasi, isolasi antar-workspace di basis data, dan lima tes isolasi. Fitur bisnis dibangun bertahap.
 
 ## Dokumen
 
 - `PRODUCT.md`: keputusan produk dan lingkup MVP.
-- `docs/spesifikasi-teknis.md`: arsitektur, model data, gerbang aksi, integrasi Hermes, tahap pembangunan.
+- `docs/deploy.md`: panduan deploy web, worker, dan Hermes.
 
 ## Pengembangan
 
