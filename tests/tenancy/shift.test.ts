@@ -4,6 +4,7 @@ import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
 import { findAction } from '../../src/lib/server/gateway/registry.ts';
 import { decideAndExecute, submitProposal } from '../../src/lib/server/gateway/service.ts';
+import { dateLabel } from '../../src/lib/shift/times.ts';
 import { listShiftTypes, listStaff, rosterOverview } from '../../src/lib/server/shift/read.ts';
 import {
 	actions as rosterActions,
@@ -496,6 +497,13 @@ describe('roster: usulan agen', () => {
 		expect((await propose('Pagi')).kind).toBe('executed');
 		expect((await propose('Subuh')).kind).toBe('failed');
 		expect((await month('2026-12')).shifts).toHaveLength(1);
+	});
+});
+
+describe('roster: label tanggal', () => {
+	it('menulis tanggal dalam bahasa Indonesia dengan nama hari', () => {
+		expect(dateLabel('2026-12-21')).toBe('Senin, 21 Desember 2026');
+		expect(dateLabel('2027-01-01')).toBe('Jumat, 1 Januari 2027');
 	});
 });
 

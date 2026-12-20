@@ -15,7 +15,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
-	import { clock, crossesMidnight, monthBounds, monthLabel } from '#lib/shift/times.js';
+	import { clock, crossesMidnight, dateLabel, monthBounds, monthLabel } from '#lib/shift/times.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -173,7 +173,7 @@
 								<button
 									type="button"
 									onclick={() => openCell(member.id, member.name, day.date)}
-									aria-label={`${member.name}, ${day.date}: ${shifts.length} shift`}
+									aria-label={`${member.name}, ${dateLabel(day.date)}: ${shifts.length} shift`}
 									class="flex min-h-11 w-full flex-col gap-1 p-1 text-left hover:bg-muted/70"
 								>
 									{#each shifts as shift (shift.id)}
@@ -209,11 +209,20 @@
 		{#if selected}
 			<Sheet.Header>
 				<Sheet.Title>{selected.staffName}</Sheet.Title>
-				<Sheet.Description>{selected.date}</Sheet.Description>
+				<Sheet.Description>{dateLabel(selected.date)}</Sheet.Description>
 			</Sheet.Header>
 			<div class="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
 				{#if selectedShifts.length === 0}
 					<p class="text-sm text-muted-foreground">Belum ada shift pada tanggal ini.</p>
+					{#if data.shiftTypes.length === 0}
+						<p class="rounded-lg border bg-muted px-3 py-2 text-sm" role="note">
+							Belum ada jenis shift.
+							<a class="underline underline-offset-4" href={resolve('/(app)/shift/jenis')}>
+								Tambah jenis shift
+							</a>
+							dulu, lalu pilih di sini.
+						</p>
+					{/if}
 				{:else}
 					<ul class="flex flex-col divide-y rounded-lg border">
 						{#each selectedShifts as shift (shift.id)}
