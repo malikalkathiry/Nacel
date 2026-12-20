@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { GlobalFonts, loadImage, type Image as NapiImage } from '@napi-rs/canvas';
 import Konva from 'konva';
@@ -60,7 +61,8 @@ export type IsolatedRenderOptions = RenderSceneOptions & {
 	childScript?: string;
 };
 
-const defaultFontsDir = resolve(import.meta.dirname, '..', 'static', 'fonts');
+const repoRoot = resolve(import.meta.dirname, '..');
+const defaultFontsDir = resolve(repoRoot, 'static', 'fonts');
 const defaultChildScript = resolve(import.meta.dirname, 'konva-child.ts');
 let registeredDir: string | null = null;
 
@@ -497,6 +499,38 @@ async function readProcessRssBytes(pid: number): Promise<number | null> {
 
 type ChildReply = { ok: true; pngBase64: string } | { ok: false; code?: string; message?: string };
 
+export function buildIsolatedChildEnv(maxRssMb: number): NodeJS.ProcessEnv {
+	return {
+		NODE_ENV: process.env.NODE_ENV ?? 'production',
+		PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
+		LANG: process.env.LANG ?? 'C.UTF-8',
+		TZ: process.env.TZ ?? 'Asia/Jakarta',
+		HOME: tmpdir(),
+		NACEL_KONVA_MAX_RSS_MB: String(maxRssMb)
+	};
+}
+
+export function buildIsolatedChildArgs(options: {
+	childScript: string;
+	maxOldSpaceMb: number;
+	fontsDir?: string;
+}): string[] {
+	const readRoots = [
+		resolve(repoRoot, 'worker'),
+		resolve(repoRoot, 'src', 'lib', 'studio'),
+		resolve(repoRoot, 'node_modules'),
+		resolve(options.fontsDir ?? defaultFontsDir),
+		resolve(options.childScript)
+	];
+	return [
+		'--permission',
+		'--allow-addons',
+		...new Set(readRoots).values().map((root) => `--allow-fs-read=${root}`),
+		`--max-old-space-size=${options.maxOldSpaceMb}`,
+		options.childScript
+	];
+}
+
 export async function renderIsolatedSceneToPng(
 	rawScene: unknown,
 	options: IsolatedRenderOptions = {}
@@ -516,11 +550,16 @@ export async function renderIsolatedSceneToPng(
 	const maxOldSpaceMb = options.maxOldSpaceMb ?? STUDIO_WORKER_LIMITS.maxOldSpaceMb;
 	const childScript = options.childScript ?? defaultChildScript;
 	const maxRssBytes = maxRssMb * 1024 * 1024;
+	const childArgs = buildIsolatedChildArgs({
+		childScript,
+		maxOldSpaceMb,
+		fontsDir: options.fontsDir
+	});
 
 	return await new Promise<Buffer>((resolvePng, rejectPng) => {
-		const child = spawn(process.execPath, [`--max-old-space-size=${maxOldSpaceMb}`, childScript], {
+		const child = spawn(process.execPath, childArgs, {
 			stdio: ['pipe', 'ignore', 'pipe', 'ipc'],
-			env: { ...process.env, NACEL_KONVA_MAX_RSS_MB: String(maxRssMb) }
+			env: buildIsolatedChildEnv(maxRssMb)
 		});
 		let settled = false;
 		let stderrBuf = '';

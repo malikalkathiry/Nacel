@@ -16,6 +16,7 @@ import {
 	type StudioTextLayer
 } from '../../src/lib/studio/scene.ts';
 import {
+	buildIsolatedChildEnv,
 	inspectRasterDimensions,
 	KonvaRenderError,
 	preflightSceneImages,
@@ -681,6 +682,63 @@ describe('worker/render.ts jalur scene DB dan perlindungan versi basi', () => {
 			expect(afterOom?.status).toBe('gagal');
 			expect(afterOom?.errorCode).toBe('konva_memori');
 		} finally {
+			await rm(tmpDir, { recursive: true, force: true });
+		}
+	});
+
+	it('menjalankan proses anak dengan env minimal tanpa rahasia dan izin baca terbatas', async () => {
+		const prevDb = process.env.DATABASE_URL;
+		const prevHermes = process.env.HERMES_API_KEY;
+		const prevTool = process.env.AGENT_TOOL_KEY;
+		const prevSecrets = process.env.SECRETS_KEY;
+		process.env.DATABASE_URL = 'postgres://rahasia:rahasia@localhost/prod';
+		process.env.HERMES_API_KEY = 'hermes-secret-test';
+		process.env.AGENT_TOOL_KEY = 'tool-secret-test';
+		process.env.SECRETS_KEY = 'secrets-key-test';
+
+		const env = buildIsolatedChildEnv(512);
+		expect(env.DATABASE_URL).toBeUndefined();
+		expect(env.HERMES_API_KEY).toBeUndefined();
+		expect(env.AGENT_TOOL_KEY).toBeUndefined();
+		expect(env.SECRETS_KEY).toBeUndefined();
+		expect(env.NACEL_KONVA_MAX_RSS_MB).toBe('512');
+
+		const tmpDir = await mkdtemp(join(tmpdir(), 'nacel-konva-env-'));
+		try {
+			const probeScript = join(tmpDir, 'probe-child.mjs');
+			await writeFile(
+				probeScript,
+				`import { readFileSync } from 'node:fs';
+let fsBlocked = false;
+try {
+  readFileSync('/etc/hosts', 'utf8');
+} catch (err) {
+  fsBlocked = err?.code === 'ERR_ACCESS_DENIED';
+}
+const hasLeak = Boolean(process.env.DATABASE_URL || process.env.HERMES_API_KEY || process.env.AGENT_TOOL_KEY || process.env.SECRETS_KEY);
+if (!fsBlocked || hasLeak) {
+  process.send({ ok: false, code: hasLeak ? 'env_leak' : 'fs_not_blocked', message: String({ fsBlocked, hasLeak }) }, () => process.exit(1));
+} else {
+  const minPng = Buffer.from('${onePixelPng.toString('base64')}', 'base64');
+  process.send({ ok: true, pngBase64: minPng.toString('base64') }, () => process.exit(0));
+}
+`,
+				'utf8'
+			);
+			const res = await renderIsolatedSceneToPng(createStarterScene('canvas-v1'), {
+				childScript: probeScript,
+				timeoutMs: 5000
+			});
+			expect(res.equals(onePixelPng)).toBe(true);
+		} finally {
+			if (prevDb === undefined) delete process.env.DATABASE_URL;
+			else process.env.DATABASE_URL = prevDb;
+			if (prevHermes === undefined) delete process.env.HERMES_API_KEY;
+			else process.env.HERMES_API_KEY = prevHermes;
+			if (prevTool === undefined) delete process.env.AGENT_TOOL_KEY;
+			else process.env.AGENT_TOOL_KEY = prevTool;
+			if (prevSecrets === undefined) delete process.env.SECRETS_KEY;
+			else process.env.SECRETS_KEY = prevSecrets;
 			await rm(tmpDir, { recursive: true, force: true });
 		}
 	});
