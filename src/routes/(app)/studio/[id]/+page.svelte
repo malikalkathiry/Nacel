@@ -90,6 +90,14 @@
 					{posterErrorLabels[poster.errorCode ?? ''] ?? 'Render gagal.'} Gambar di atas adalah hasil sebelumnya.
 				</p>
 			{/if}
+			{#if poster.status === 'disetujui'}
+				<a
+					class="inline-flex h-11 w-fit items-center text-sm underline underline-offset-4"
+					href="{resolve('/(app)/medsos')}?poster={poster.id}"
+				>
+					Buat posting di Medsos
+				</a>
+			{/if}
 			{#if poster.renderFileId && (poster.status === 'siap' || poster.status === 'disetujui')}
 				<a
 					class="inline-flex h-11 w-fit items-center text-sm underline underline-offset-4"

@@ -13,7 +13,8 @@
 		description,
 		action,
 		submitLabel,
-		fields
+		fields,
+		startOpen = false
 	}: {
 		label: string;
 		icon?: Component<{ class?: string }>;
@@ -24,9 +25,14 @@
 		action: string;
 		submitLabel: string;
 		fields: Snippet;
+		startOpen?: boolean;
 	} = $props();
 
 	let open = $state(false);
+
+	$effect(() => {
+		if (startOpen) open = true;
+	});
 </script>
 
 <Button

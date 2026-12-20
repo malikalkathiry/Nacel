@@ -49,10 +49,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		locals.withWorkspace(listSelectablePosters)
 	]);
 
+	const posterParam = url.searchParams.get('poster');
+	const prefillPosterId = posters.some((poster) => poster.id === posterParam) ? posterParam : null;
+
 	return {
 		channels,
 		posts,
 		posters,
+		prefillPosterId,
 		view,
 		weekStart,
 		currentWeekStart: weekStartMonday(today),

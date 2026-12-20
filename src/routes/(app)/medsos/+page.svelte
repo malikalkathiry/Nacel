@@ -662,6 +662,7 @@
 		description="Menyimpan draf internal. Penjadwalan tetap melalui konfirmasi eksplisit dan tidak mengirim keluar di MVP."
 		action="?/createPost"
 		submitLabel="Simpan draf"
+		startOpen={data.prefillPosterId !== null}
 	>
 		{#snippet fields()}
 			<Field label="Judul posting" id="post-title">
@@ -712,7 +713,7 @@
 					<Select id="post-poster" name="posterId">
 						<option value="">Tanpa poster</option>
 						{#each data.posters as p (p.id)}
-							<option value={p.id}>
+							<option value={p.id} selected={p.id === data.prefillPosterId}>
 								{p.title} ({posterStatusLabels[p.status] ?? p.status})
 							</option>
 						{/each}
