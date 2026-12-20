@@ -603,6 +603,11 @@ describe('roster: rilis', () => {
 			db.execute(sql`DELETE FROM shift_assignments WHERE status = 'dirilis'`)
 		);
 		expect(direct.rowCount).toBe(0);
+		await expect(
+			t.run((db) =>
+				db.execute(sql`UPDATE shift_assignments SET status = 'draf' WHERE status = 'dirilis'`)
+			)
+		).rejects.toThrow();
 		expect((await month('2026-12')).shifts).toHaveLength(2);
 	});
 
