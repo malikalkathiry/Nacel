@@ -1,5 +1,5 @@
 UPDATE shift_types t
-SET name = t.name || ' (' || d.rn || ')'
+SET name = left(btrim(t.name), 51) || ' ' || left(t.id::text, 8)
 FROM (
   SELECT workspace_id, id,
     row_number() OVER (PARTITION BY workspace_id, lower(btrim(name)) ORDER BY created_at, id) AS rn
