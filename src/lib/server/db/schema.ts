@@ -177,6 +177,27 @@ export const shiftTypes = pgTable(
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
 );
 
+export const shiftAssignments = pgTable(
+	'shift_assignments',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		staffId: uuid('staff_id').notNull(),
+		shiftTypeId: uuid('shift_type_id').notNull(),
+		workDate: date('work_date').notNull(),
+		startTime: time('start_time').notNull(),
+		endTime: time('end_time').notNull(),
+		status: text('status').notNull().default('draf'),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
 export const products = pgTable(
 	'products',
 	{

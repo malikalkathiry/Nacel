@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	contacts,
@@ -11,6 +11,7 @@ import {
 	purchaseOrderLines,
 	purchaseOrders,
 	stockLocations,
+	shiftAssignments,
 	shiftTypes,
 	staffMembers,
 	stockMovements,
@@ -20,7 +21,17 @@ import {
 import type { Database } from '../db/context.js';
 import { dealStageLabels, dealStages } from '../../crm/deals.js';
 import { leadStatusLabels, leadStatuses } from '../../crm/leads.js';
-import { clock, clockPattern } from '../../shift/times.js';
+import {
+	clock,
+	clockPattern,
+	isRealDate,
+	datePattern,
+	monthBounds,
+	monthLabel,
+	monthPattern,
+	shiftDate,
+	shiftsOverlap
+} from '../../shift/times.js';
 import { findTemplate, invalidSlotKeys, type SlotValues } from '../../studio/templates.js';
 import { ActionError, type ActionContext, type ActionDefinition } from './types.js';
 
@@ -1608,6 +1619,218 @@ const shiftTypeArchive = define({
 	}
 });
 
+const workDate = z.string().regex(datePattern).refine(isRealDate);
+
+const shiftAssign = define({
+	type: 'shift.assign',
+	risk: 'R1',
+	schema: z.object({ staffId: z.uuid(), shiftTypeId: z.uuid(), workDate }).strict(),
+	baseTargets: (params) => [
+		{ table: 'staff_members', id: params.staffId },
+		{ table: 'shift_types', id: params.shiftTypeId }
+	],
+	describe: async (params, db) => {
+		const [member] = await db
+			.select({ name: staffMembers.name })
+			.from(staffMembers)
+			.where(eq(staffMembers.id, params.staffId));
+		const [type] = await db
+			.select({ name: shiftTypes.name })
+			.from(shiftTypes)
+			.where(eq(shiftTypes.id, params.shiftTypeId));
+		return {
+			summary: `Jadwalkan ${member?.name ?? ''} shift ${type?.name ?? ''} pada ${params.workDate}`,
+			impacts: ['Membuat satu shift berstatus draf. Draf bisa dihapus sebelum roster dirilis.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [member] = await db
+			.select({ archivedAt: staffMembers.archivedAt })
+			.from(staffMembers)
+			.where(
+				and(eq(staffMembers.workspaceId, context.workspaceId), eq(staffMembers.id, params.staffId))
+			)
+			.for('update');
+		if (!member || member.archivedAt) throw new ActionError('Staf tidak ditemukan');
+		const [type] = await db
+			.select({
+				archivedAt: shiftTypes.archivedAt,
+				startTime: shiftTypes.startTime,
+				endTime: shiftTypes.endTime
+			})
+			.from(shiftTypes)
+			.where(
+				and(eq(shiftTypes.workspaceId, context.workspaceId), eq(shiftTypes.id, params.shiftTypeId))
+			)
+			.for('share');
+		if (!type || type.archivedAt) throw new ActionError('Jenis shift tidak ditemukan');
+		const candidate = {
+			workDate: params.workDate,
+			startTime: type.startTime,
+			endTime: type.endTime
+		};
+		const neighbours = await db
+			.select({
+				workDate: shiftAssignments.workDate,
+				startTime: shiftAssignments.startTime,
+				endTime: shiftAssignments.endTime
+			})
+			.from(shiftAssignments)
+			.where(
+				and(
+					eq(shiftAssignments.workspaceId, context.workspaceId),
+					eq(shiftAssignments.staffId, params.staffId),
+					gte(shiftAssignments.workDate, shiftDate(params.workDate, -1)),
+					lt(shiftAssignments.workDate, shiftDate(params.workDate, 2))
+				)
+			);
+		const clash = neighbours.find((existing) => shiftsOverlap(candidate, existing));
+		if (clash)
+			throw new ActionError(
+				`Staf sudah punya shift ${clock(clash.startTime)}-${clock(clash.endTime)} pada ${clash.workDate} yang bertabrakan`
+			);
+		const [row] = await db
+			.insert(shiftAssignments)
+			.values({
+				workspaceId: context.workspaceId,
+				...params,
+				startTime: type.startTime,
+				endTime: type.endTime,
+				...provenance(context)
+			})
+			.returning({
+				id: shiftAssignments.id,
+				workDate: shiftAssignments.workDate,
+				version: shiftAssignments.version
+			});
+		return { entityType: 'shift_assignment', entityId: row.id, before: null, after: row };
+	}
+});
+
+const shiftRemove = define({
+	type: 'shift.remove',
+	risk: 'R1',
+	schema: z.object({ shiftId: z.uuid(), version: z.number().int().min(1) }).strict(),
+	baseTargets: (params) => [{ table: 'shift_assignments', id: params.shiftId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ name: staffMembers.name, workDate: shiftAssignments.workDate })
+			.from(shiftAssignments)
+			.innerJoin(
+				staffMembers,
+				and(
+					eq(staffMembers.workspaceId, shiftAssignments.workspaceId),
+					eq(staffMembers.id, shiftAssignments.staffId)
+				)
+			)
+			.where(eq(shiftAssignments.id, params.shiftId));
+		return {
+			summary: `Hapus shift ${row?.name ?? ''} pada ${row?.workDate ?? ''}`,
+			impacts: ['Menghapus satu shift draf. Shift yang sudah dirilis tidak bisa dihapus.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [before] = await db
+			.select({
+				version: shiftAssignments.version,
+				status: shiftAssignments.status,
+				staffId: shiftAssignments.staffId,
+				workDate: shiftAssignments.workDate,
+				startTime: shiftAssignments.startTime,
+				endTime: shiftAssignments.endTime
+			})
+			.from(shiftAssignments)
+			.where(
+				and(
+					eq(shiftAssignments.workspaceId, context.workspaceId),
+					eq(shiftAssignments.id, params.shiftId)
+				)
+			)
+			.for('update');
+		if (!before) throw new ActionError('Shift tidak ditemukan');
+		if (before.version !== params.version)
+			throw new ActionError('Shift sudah berubah. Muat ulang lalu coba lagi.');
+		if (before.status !== 'draf')
+			throw new ActionError('Shift sudah dirilis dan tidak bisa dihapus');
+		await db
+			.delete(shiftAssignments)
+			.where(
+				and(
+					eq(shiftAssignments.workspaceId, context.workspaceId),
+					eq(shiftAssignments.id, params.shiftId)
+				)
+			);
+		const { version, status, ...removed } = before;
+		return {
+			entityType: 'shift_assignment',
+			entityId: params.shiftId,
+			before: { version, status, ...removed },
+			after: null
+		};
+	}
+});
+
+const rosterRelease = define({
+	type: 'roster.release',
+	risk: 'R2',
+	schema: z
+		.object({
+			month: z.string().regex(monthPattern),
+			shiftIds: z.array(z.uuid()).min(1).max(1000)
+		})
+		.strict()
+		.refine((params) => new Set(params.shiftIds).size === params.shiftIds.length, {
+			path: ['shiftIds']
+		}),
+	baseTargets: (params) =>
+		params.shiftIds.map((id) => ({ table: 'shift_assignments' as const, id })),
+	describe: (params) => ({
+		summary: `Rilis roster ${monthLabel(params.month)}: ${params.shiftIds.length} shift`,
+		impacts: [
+			'Semua shift draf bulan itu menjadi dirilis dan tidak bisa diubah atau dihapus lagi.',
+			'Jadwal belum dikirim ke staf. Pengiriman ke staf belum tersedia.'
+		]
+	}),
+	execute: async (db, params, context) => {
+		const { first, nextFirst } = monthBounds(params.month);
+		const drafts = await db
+			.select({ id: shiftAssignments.id })
+			.from(shiftAssignments)
+			.where(
+				and(
+					eq(shiftAssignments.workspaceId, context.workspaceId),
+					eq(shiftAssignments.status, 'draf'),
+					gte(shiftAssignments.workDate, first),
+					lt(shiftAssignments.workDate, nextFirst)
+				)
+			)
+			.for('update');
+		if (drafts.length === 0) throw new ActionError('Tidak ada shift draf di bulan itu');
+		const requested = new Set(params.shiftIds);
+		if (drafts.length !== requested.size || drafts.some((draft) => !requested.has(draft.id)))
+			throw new ActionError('Draf roster bulan itu sudah berubah. Buat usulan rilis yang baru.');
+		await db
+			.update(shiftAssignments)
+			.set({
+				status: 'dirilis',
+				version: sql`${shiftAssignments.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(
+					eq(shiftAssignments.workspaceId, context.workspaceId),
+					inArray(shiftAssignments.id, params.shiftIds)
+				)
+			);
+		return {
+			entityType: 'roster',
+			entityId: context.proposalId,
+			before: { month: params.month, status: 'draf', shifts: drafts.length },
+			after: { month: params.month, status: 'dirilis', shifts: drafts.length }
+		};
+	}
+});
+
 export const forbiddenActions = new Set([
 	'payment.transfer',
 	'payment.refund',
@@ -1646,7 +1869,10 @@ const registry = new Map<string, ActionDefinition>(
 		staffArchive,
 		shiftTypeCreate,
 		shiftTypeUpdate,
-		shiftTypeArchive
+		shiftTypeArchive,
+		shiftAssign,
+		shiftRemove,
+		rosterRelease
 	].map((definition) => [definition.type, definition])
 );
 

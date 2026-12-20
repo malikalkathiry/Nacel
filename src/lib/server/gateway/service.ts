@@ -9,6 +9,7 @@ import {
 	products,
 	proposals,
 	purchaseOrders,
+	shiftAssignments,
 	shiftTypes,
 	staffMembers,
 	workspaces
@@ -54,7 +55,8 @@ const versionTables = {
 	posters,
 	deals,
 	staff_members: staffMembers,
-	shift_types: shiftTypes
+	shift_types: shiftTypes,
+	shift_assignments: shiftAssignments
 };
 
 function reject(code: RejectionCode, message: string, fields?: string[]): GatewayOutcome {
