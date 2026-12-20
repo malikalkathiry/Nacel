@@ -15,6 +15,7 @@
 		refresh,
 		prefill = ''
 	}: { data: ChatData; refresh: () => Promise<void>; prefill?: string } = $props();
+	let scroller = $state<HTMLElement>();
 	let sending = $state(false);
 	let deciding = $state(false);
 	let draft = $derived(prefill);
@@ -73,6 +74,11 @@
 			}))
 		].sort((a, b) => a.at - b.at)
 	);
+
+	$effect(() => {
+		void [timeline.length, data.liveText, runActive, failureText];
+		scroller?.scrollTo({ top: scroller.scrollHeight });
+	});
 
 	$effect(() => {
 		if (!runActive) return;
@@ -156,6 +162,7 @@
 	{/if}
 
 	<section
+		bind:this={scroller}
 		class="flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto rounded-xl border bg-card p-4"
 		aria-live="polite"
 		aria-label="Percakapan dengan agen"
