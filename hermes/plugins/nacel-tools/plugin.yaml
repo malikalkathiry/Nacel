@@ -12,4 +12,8 @@ provides_tools:
   - list_purchase_orders
   - list_contacts
   - get_contact
+  - list_leads
+  - get_lead
+  - list_deals
+  - get_deal
   - submit_proposal

@@ -13,6 +13,8 @@ import {
 	agentMessages,
 	agentRuns,
 	contacts,
+	deals,
+	leads,
 	proposals
 } from '../../src/lib/server/db/schema.ts';
 import { setAgentPaused } from '../../src/lib/server/gateway/service.ts';
@@ -370,6 +372,52 @@ describe('Tool API', () => {
 		expect(JSON.stringify(list.body)).not.toContain('Rahasia B');
 		const direct = await a.tool(token, 'get_contact', { contactId: created[0].id });
 		expect(direct.body).toMatchObject({ ok: false, error: 'Kontak tidak ditemukan.' });
+	});
+
+	it('alat baca lead dan deal terisolasi per workspace dan menyaring tahap', async () => {
+		const a = await tenant('crm-a');
+		const b = await tenant('crm-b');
+		const [leadB] = await b.run((db) =>
+			db.insert(leads).values({ workspaceId: b.workspaceId, name: 'Lead Rahasia B' }).returning()
+		);
+		const [dealB] = await b.run((db) =>
+			db.insert(deals).values({ workspaceId: b.workspaceId, title: 'Deal Rahasia B' }).returning()
+		);
+		const [dealA] = await a.run((db) =>
+			db
+				.insert(deals)
+				.values({
+					workspaceId: a.workspaceId,
+					title: 'Deal A',
+					stage: 'kalah',
+					lostReason: 'Harga terlalu tinggi'
+				})
+				.returning()
+		);
+		await a.run((db) =>
+			db.insert(deals).values({ workspaceId: a.workspaceId, title: 'Deal Baru' })
+		);
+		const { token } = await a.start();
+		expect(JSON.stringify((await a.tool(token, 'list_leads')).body)).not.toContain('Rahasia B');
+		expect(JSON.stringify((await a.tool(token, 'list_deals')).body)).not.toContain('Rahasia B');
+		expect((await a.tool(token, 'get_lead', { leadId: leadB.id })).body).toMatchObject({
+			ok: false,
+			error: 'Lead tidak ditemukan.'
+		});
+		expect((await a.tool(token, 'get_deal', { dealId: dealB.id })).body).toMatchObject({
+			ok: false,
+			error: 'Deal tidak ditemukan.'
+		});
+		const filtered = await a.tool(token, 'list_deals', { stage: 'kalah' });
+		expect((filtered.body as { data: { title: string }[] }).data.map((d) => d.title)).toEqual([
+			'Deal A'
+		]);
+		const got = await a.tool(token, 'get_deal', { dealId: dealA.id });
+		expect(got.body).toMatchObject({ ok: true, data: { lostReason: 'Harga terlalu tinggi' } });
+		expect((await a.tool(token, 'list_deals', { stage: 'ngarang' })).body).toMatchObject({
+			ok: false,
+			error: 'Parameter tool tidak valid.'
+		});
 	});
 
 	it('batas langkah tool ditegakkan walau panggilan datang paralel', async () => {

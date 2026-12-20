@@ -4,6 +4,8 @@ import { z } from 'zod';
 import type { Database } from '../db/context.js';
 import {
 	contacts,
+	deals,
+	leads,
 	posters,
 	products,
 	proposals,
@@ -12,6 +14,7 @@ import {
 	stockMovements,
 	suppliers
 } from '../db/schema.js';
+import { dealStages } from '../../crm/deals.js';
 import { canonicalJson } from '../gateway/canonical.js';
 import { findAction } from '../gateway/registry.js';
 import { submitProposal } from '../gateway/service.js';
@@ -38,6 +41,10 @@ const schemas = {
 	list_posters: z.object({ limit }).strict(),
 	list_contacts: z.object({ search, limit }).strict(),
 	get_contact: z.object({ contactId: z.uuid() }).strict(),
+	list_leads: z.object({ search, limit }).strict(),
+	get_lead: z.object({ leadId: z.uuid() }).strict(),
+	list_deals: z.object({ stage: z.enum(dealStages).optional(), limit }).strict(),
+	get_deal: z.object({ dealId: z.uuid() }).strict(),
 	submit_proposal: z
 		.object({
 			actionType: z.string().trim().min(1).max(60),
@@ -213,6 +220,70 @@ async function getContact(db: Database, input: z.infer<typeof schemas.get_contac
 	return row ? { ...row, notes: clip(row.notes) } : null;
 }
 
+async function listLeads(db: Database, input: z.infer<typeof schemas.list_leads>) {
+	return db
+		.select({
+			id: leads.id,
+			name: leads.name,
+			businessName: leads.businessName,
+			source: leads.source,
+			status: leads.status,
+			version: leads.version
+		})
+		.from(leads)
+		.where(input.search ? ilike(leads.name, `%${escapeLike(input.search)}%`) : undefined)
+		.orderBy(desc(leads.createdAt))
+		.limit(input.limit);
+}
+
+async function getLead(db: Database, input: z.infer<typeof schemas.get_lead>) {
+	const [row] = await db
+		.select({
+			id: leads.id,
+			name: leads.name,
+			businessName: leads.businessName,
+			phoneE164: leads.phoneE164,
+			email: leads.email,
+			source: leads.source,
+			status: leads.status,
+			notes: leads.notes,
+			convertedContactId: leads.convertedContactId,
+			convertedDealId: leads.convertedDealId,
+			version: leads.version
+		})
+		.from(leads)
+		.where(eq(leads.id, input.leadId));
+	return row ? { ...row, notes: clip(row.notes) } : null;
+}
+
+const dealColumns = {
+	id: deals.id,
+	title: deals.title,
+	stage: deals.stage,
+	valueIdr: deals.valueIdr,
+	expectedCloseDate: deals.expectedCloseDate,
+	contactId: deals.contactId,
+	organizationId: deals.organizationId,
+	version: deals.version
+};
+
+async function listDeals(db: Database, input: z.infer<typeof schemas.list_deals>) {
+	return db
+		.select(dealColumns)
+		.from(deals)
+		.where(input.stage ? eq(deals.stage, input.stage) : undefined)
+		.orderBy(desc(deals.createdAt))
+		.limit(input.limit);
+}
+
+async function getDeal(db: Database, input: z.infer<typeof schemas.get_deal>) {
+	const [row] = await db
+		.select({ ...dealColumns, lostReason: deals.lostReason })
+		.from(deals)
+		.where(eq(deals.id, input.dealId));
+	return row ?? null;
+}
+
 async function submit(
 	db: Database,
 	context: ToolContext,
@@ -289,6 +360,18 @@ export async function runTool(
 		case 'get_contact': {
 			const data = await getContact(db, input);
 			return data ? { ok: true, data } : { ok: false, error: 'Kontak tidak ditemukan.' };
+		}
+		case 'list_leads':
+			return { ok: true, data: await listLeads(db, input) };
+		case 'get_lead': {
+			const data = await getLead(db, input);
+			return data ? { ok: true, data } : { ok: false, error: 'Lead tidak ditemukan.' };
+		}
+		case 'list_deals':
+			return { ok: true, data: await listDeals(db, input) };
+		case 'get_deal': {
+			const data = await getDeal(db, input);
+			return data ? { ok: true, data } : { ok: false, error: 'Deal tidak ditemukan.' };
 		}
 		case 'submit_proposal':
 			return submit(db, context, input);

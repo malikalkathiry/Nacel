@@ -84,10 +84,28 @@ _TOOLS = [
     ("list_contacts", "Daftar kontak aktif. Hanya baca.", _SEARCH),
     ("get_contact", "Detail satu kontak. Hanya baca.",
      {"type": "object", "properties": {"contactId": {"type": "string"}}, "required": ["contactId"], "additionalProperties": False}),
+    ("list_leads", "Daftar lead terbaru dengan status. Hanya baca.", _SEARCH),
+    ("get_lead", "Detail satu lead. Hanya baca.",
+     {"type": "object", "properties": {"leadId": {"type": "string"}}, "required": ["leadId"], "additionalProperties": False}),
+    ("list_deals", "Daftar deal terbaru dengan tahap dan nilai; bisa disaring per tahap. Hanya baca.",
+     {"type": "object", "properties": {
+         "stage": {"type": "string", "enum": ["kualifikasi", "kirim_contoh", "penawaran", "negosiasi", "siap_ditutup", "menang", "kalah"]},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("get_deal", "Detail satu deal. Hanya baca.",
+     {"type": "object", "properties": {"dealId": {"type": "string"}}, "required": ["dealId"], "additionalProperties": False}),
     ("submit_proposal",
      "Satu-satunya cara mengubah data. Parameter per aksi: "
      "contact.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?, organizationId?}; "
+     "contact.update {contactId, version, name?, businessName?, phoneE164?, email?, source?, notes?, organizationId? (null mengosongkan)}; "
+     "contact.archive {contactId, version}; "
      "organization.create {name, industry?, website?, notes?}; "
+     "organization.update {organizationId, version, name?, industry?, website?, notes? (null mengosongkan)}; "
+     "organization.archive {organizationId, version}; "
+     "lead.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?}; "
+     "lead.set_status {leadId, version, status: baru|dihubungi|tertarik|tidak_cocok}; "
+     "lead.convert {leadId, version, dealTitle? (bila diisi, deal ikut dibuat), valueIdr?, expectedCloseDate? (YYYY-MM-DD)} (lead menjadi kontak); "
+     "deal.create {title, contactId?, organizationId?, valueIdr? (angka rupiah), expectedCloseDate? (YYYY-MM-DD)}; "
+     "deal.move_stage {dealId, version, stage: kualifikasi|kirim_contoh|penawaran|negosiasi|siap_ditutup|menang|kalah, lostReason? (wajib bila kalah)}; "
      "product.create {name, sku?, unit?, minStock?, reorderQty?, sellPriceIdr? (angka rupiah)}; "
      "product.set_price {productId, sellPriceIdr (angka rupiah)}; "
      "poster.create_draft {title, templateKey: promo-feed|promo-story, slotValues: {judul (teks), subjudul? (teks), harga: {productId}, foto?: {fileId} (hanya foto yang dilampirkan operator), warnaLatar? (#RRGGBB), warnaAksen? (#RRGGBB)}} (harga poster selalu dari harga jual produk, produk harus punya harga jual); "
