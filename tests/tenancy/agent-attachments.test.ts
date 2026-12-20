@@ -34,7 +34,7 @@ async function tenant(label: string) {
 }
 
 const file = (name: string, content: Buffer | string, type = '') =>
-	new File([content], name, { type });
+	new File([typeof content === 'string' ? content : new Uint8Array(content)], name, { type });
 
 describe('validasi lampiran', () => {
 	it('menerima foto dan teks, menolak tipe lain, tipe palsu, dan berkas terlalu besar', async () => {
