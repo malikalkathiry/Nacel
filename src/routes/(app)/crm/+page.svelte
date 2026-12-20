@@ -178,7 +178,7 @@
 					value={contact.source ?? ''}
 				/>
 			</Field>
-			{#if data.organizations.length > 0}
+			{#if data.organizations.length > 0 || contact.organizationId}
 				<Field label="Organisasi (opsional)" id={`organisasi-${contact.id}`}>
 					<Select
 						id={`organisasi-${contact.id}`}
@@ -186,6 +186,11 @@
 						value={contact.organizationId ?? ''}
 					>
 						<option value="">Tanpa organisasi</option>
+						{#if contact.organizationId && !data.organizations.some((organization) => organization.id === contact.organizationId)}
+							<option value={contact.organizationId}>
+								{contact.organizationName} (diarsipkan)
+							</option>
+						{/if}
 						{#each data.organizations as organization (organization.id)}
 							<option value={organization.id}>{organization.name}</option>
 						{/each}
