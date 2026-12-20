@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { withWorkspace } from '../../src/lib/server/db/context.ts';
+import { salesOrders, socialPosts } from '../../src/lib/server/db/schema.ts';
+import { dashboardSummary } from '../../src/lib/server/dashboard/read.ts';
+import { useDatabase } from '../support/database.ts';
+
+const database = useDatabase();
+const today = new Date().toISOString().slice(0, 10);
+
+describe('dashboard summary', () => {
+	it('is empty for a new workspace', async () => {
+		const tenant = await database.createTenant('dash-empty');
+		const summary = await withWorkspace(database.app, tenant, (db) => dashboardSummary(db, today));
+		expect(summary).toEqual({
+			salesOrderCount: 0,
+			salesTotalIdr: 0,
+			salesOpenCount: 0,
+			cashBalanceIdr: 0,
+			cashAccountCount: 0,
+			cashUncategorizedCount: 0,
+			pendingApprovals: 0,
+			scheduledPostCount: 0,
+			draftPostCount: 0
+		});
+	});
+
+	it('counts only the own workspace and skips cancelled orders', async () => {
+		const first = await database.createTenant('dash-a');
+		const second = await database.createTenant('dash-b');
+		await withWorkspace(database.app, first, async (db) => {
+			await db.insert(salesOrders).values([
+				{
+					workspaceId: first.workspaceId,
+					seq: 1,
+					number: 'SO-1',
+					channel: 'toko',
+					buyerName: 'Budi',
+					totalIdr: 150000,
+					status: 'menunggu'
+				},
+				{
+					workspaceId: first.workspaceId,
+					seq: 2,
+					number: 'SO-2',
+					channel: 'toko',
+					buyerName: 'Sari',
+					totalIdr: 900000,
+					status: 'dibatalkan'
+				}
+			]);
+			await db.insert(socialPosts).values({
+				workspaceId: first.workspaceId,
+				title: 'Promo',
+				caption: 'Diskon akhir tahun',
+				status: 'draf'
+			});
+		});
+
+		const own = await withWorkspace(database.app, first, (db) => dashboardSummary(db, today));
+		expect(own).toMatchObject({
+			salesOrderCount: 1,
+			salesTotalIdr: 150000,
+			salesOpenCount: 1,
+			draftPostCount: 1
+		});
+		const other = await withWorkspace(database.app, second, (db) => dashboardSummary(db, today));
+		expect(other.salesOrderCount).toBe(0);
+		expect(other.draftPostCount).toBe(0);
+	});
+});
