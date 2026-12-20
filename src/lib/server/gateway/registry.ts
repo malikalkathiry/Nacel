@@ -1783,7 +1783,7 @@ const rosterRelease = define({
 			path: ['shiftIds']
 		}),
 	baseTargets: (params) =>
-		params.shiftIds.map((id) => ({ table: 'shift_assignments' as const, id })),
+		[...params.shiftIds].sort().map((id) => ({ table: 'shift_assignments' as const, id })),
 	describe: (params) => ({
 		summary: `Rilis roster ${monthLabel(params.month)}: ${params.shiftIds.length} shift`,
 		impacts: [
@@ -1804,6 +1804,7 @@ const rosterRelease = define({
 					lt(shiftAssignments.workDate, nextFirst)
 				)
 			)
+			.orderBy(shiftAssignments.id)
 			.for('update');
 		if (drafts.length === 0) throw new ActionError('Tidak ada shift draf di bulan itu');
 		const requested = new Set(params.shiftIds);

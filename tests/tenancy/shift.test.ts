@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
+import { findAction } from '../../src/lib/server/gateway/registry.ts';
 import { decideAndExecute, submitProposal } from '../../src/lib/server/gateway/service.ts';
 import { listShiftTypes, listStaff, rosterOverview } from '../../src/lib/server/shift/read.ts';
 import {
@@ -631,6 +632,16 @@ describe('roster: rilis', () => {
 		if (decided.kind !== 'failed') throw new Error('usulan seharusnya gagal');
 		expect(decided.proposal.error).toContain('berubah');
 		expect((await month('2026-12')).shifts.every((shift) => shift.status === 'draf')).toBe(true);
+	});
+
+	it('mengunci shift draf dalam urutan id yang tetap supaya rilis paralel tidak saling menunggu', () => {
+		const ids = [
+			'ffffffff-0000-4000-8000-000000000001',
+			'00000000-0000-4000-8000-000000000002',
+			'aaaaaaaa-0000-4000-8000-000000000003'
+		];
+		const targets = findAction('roster.release')!.baseTargets!({ month: '2026-12', shiftIds: ids });
+		expect(targets.map((target) => target.id)).toEqual([...ids].sort());
 	});
 
 	it('menjadikan usulan agen basi bila salah satu shift draf dihapus, dan berhasil bila tidak berubah', async () => {
