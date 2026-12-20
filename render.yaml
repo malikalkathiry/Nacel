@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: nacel
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --no-audit --no-fund && npm run build
+    startCommand: npm start
+    healthCheckPath: /masuk
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: DEMO_LOGIN_ENABLED
+        value: true
+      - key: AGENT_GLOBAL_ENABLED
+        value: true
+      - key: SECRETS_KEY_VERSION
+        value: 1
+      - key: DATABASE_URL
+        sync: false
+      - key: RATE_LIMIT_PEPPER
+        sync: false
+      - key: AGENT_TOOL_KEY
+        sync: false
+      - key: SECRETS_KEY
+        sync: false
