@@ -95,12 +95,12 @@ _TOOLS = [
      {"type": "object", "properties": {"dealId": {"type": "string"}}, "required": ["dealId"], "additionalProperties": False}),
     ("list_staff", "Daftar staf aktif beserta jabatan. Hanya baca.", _SEARCH),
     ("list_shift_types", "Daftar jenis shift aktif dengan jam mulai dan selesai (selesai lebih awal dari mulai berarti lewat tengah malam). Hanya baca.", _NO_PARAMS),
-    ("list_shifts", "Daftar shift satu bulan dengan staf, jam, dan status draf atau dirilis; bisa disaring per staf atau status. Hanya baca.",
+    ("list_shifts", "Daftar shift satu bulan dengan staf, jam, dan status draf atau dirilis; bisa disaring per staf atau status. Hasil memuat total; untuk roster.release ambil status draf dengan limit 1000 dan pastikan total sama dengan jumlah shift yang diterima. Hanya baca.",
      {"type": "object", "properties": {
          "month": {"type": "string", "description": "Bulan, format YYYY-MM."},
          "staffId": {"type": "string"},
          "status": {"type": "string", "enum": ["draf", "dirilis"]},
-         "limit": {"type": "integer", "minimum": 1, "maximum": 500}},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 1000}},
       "required": ["month"], "additionalProperties": False}),
     ("submit_proposal",
      "Satu-satunya cara mengubah data. Parameter per aksi: "

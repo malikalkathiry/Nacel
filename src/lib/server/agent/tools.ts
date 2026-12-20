@@ -55,7 +55,7 @@ const schemas = {
 			month: z.string().regex(monthPattern),
 			staffId: z.uuid().optional(),
 			status: z.enum(['draf', 'dirilis']).optional(),
-			limit: z.number().int().min(1).max(500).default(300)
+			limit: z.number().int().min(1).max(1000).default(300)
 		})
 		.strict(),
 	submit_proposal: z

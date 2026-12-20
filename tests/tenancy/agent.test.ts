@@ -522,6 +522,15 @@ describe('Tool API', () => {
 		expect(await data('list_shifts', {})).toMatchObject({ ok: false });
 	});
 
+	it('list_shifts menerima limit sampai 1000 supaya seluruh draf satu bulan bisa dirilis', async () => {
+		const t = await tenant('limit-shift');
+		const { token } = await t.start();
+		const limited = async (limit: number) =>
+			(await t.tool(token, 'list_shifts', { month: '2026-12', limit })).body;
+		expect(await limited(1001)).toMatchObject({ ok: false });
+		expect(await limited(1000)).toMatchObject({ ok: true });
+	});
+
 	it('batas langkah tool ditegakkan walau panggilan datang paralel', async () => {
 		const t = await tenant('langkah');
 		const { token } = await t.start();
