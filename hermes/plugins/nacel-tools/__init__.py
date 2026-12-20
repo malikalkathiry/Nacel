@@ -134,6 +134,7 @@ _TOOLS = [
      {"type": "object", "properties": {
          "accountId": {"type": "string"},
          "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("list_connections", "Status kesehatan worker dan Hermes, aturan sumber email mutasi kas, serta ringkasan impor CSV terakhir (tanpa kredensial). Hanya baca.", _NO_PARAMS),
     ("submit_proposal",
      "Satu-satunya cara mengubah data. Parameter per aksi: "
      "contact.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?, organizationId?}; "
@@ -191,8 +192,10 @@ _TOOLS = [
      "cash_reconciliation.start {accountId, periodStart (YYYY-MM-DD), periodEnd (YYYY-MM-DD), statementEndingBalanceIdr}; "
      "cash_reconciliation.toggle {reconciliationId, transactionId, checked (boolean)}; "
      "cash_reconciliation.cancel {reconciliationId}; "
-     "cash_reconciliation.complete {reconciliationId}. "
-     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, mengirim/meretur/membatalkan/menyelesaikan/mengimpor pesanan penjualan, mencatat/mengkategorikan/mencocokkan/membatalkan/mengimpor transaksi kas dan menyelesaikan rekonsiliasi, menutup deal (menang atau kalah), dan merilis roster menunggu persetujuan operator. Jangan pernah menyatakan "
+     "cash_reconciliation.complete {reconciliationId}; "
+     "connector.configure_bank_email {cashAccountId, senderFilter (@domain atau email resmi bank), mailboxHint? (minimal 3 karakter non-rahasia), effectiveFrom (YYYY-MM-DD)}; "
+     "connector.set_status {connectorId, status: menunggu_server|nonaktif}. "
+     "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, mengirim/meretur/membatalkan/menyelesaikan/mengimpor pesanan penjualan, mencatat/mengkategorikan/mencocokkan/membatalkan/mengimpor transaksi kas dan menyelesaikan rekonsiliasi, mengatur/mengaktifkan konektor, menutup deal (menang atau kalah), dan merilis roster menunggu persetujuan operator. Jangan pernah menyatakan "
      "perubahan sudah terjadi sebelum status usulan berhasil.",
      {"type": "object",
       "properties": {"actionType": {"type": "string"}, "params": {"type": "object"}},

@@ -27,4 +27,5 @@ provides_tools:
   - list_cash_transactions
   - list_cash_categories
   - list_cash_reconciliations
+  - list_connections
   - submit_proposal

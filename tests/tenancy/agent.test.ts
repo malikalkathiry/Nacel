@@ -24,7 +24,8 @@ import {
 	salesImportBatches,
 	shiftAssignments,
 	shiftTypes,
-	staffMembers
+	staffMembers,
+	workspaceConnectors
 } from '../../src/lib/server/db/schema.ts';
 import { setAgentPaused } from '../../src/lib/server/gateway/service.ts';
 import { useDatabase } from '../support/database.ts';
@@ -1098,5 +1099,113 @@ describe('Tool API', () => {
 		expect(await callB('list_cash_transactions')).toMatchObject({ ok: true, data: [] });
 		expect(await callB('list_cash_categories')).toMatchObject({ ok: true, data: [] });
 		expect(await callB('list_cash_reconciliations')).toMatchObject({ ok: true, data: [] });
+	});
+
+	it('tool baca koneksi terisolasi per workspace, memangkas teks, dan tidak mengekspos rahasia', async () => {
+		const a = await tenant('tool-conn-a');
+		const b = await tenant('tool-conn-b');
+
+		const [[accountA], [accountB]] = await Promise.all([
+			a.run((db) =>
+				db
+					.insert(cashAccounts)
+					.values({
+						workspaceId: a.workspaceId,
+						name: 'BCA Koneksi A',
+						accountType: 'bank',
+						createdByType: 'user',
+						createdById: a.userId
+					})
+					.returning()
+			),
+			b.run((db) =>
+				db
+					.insert(cashAccounts)
+					.values({
+						workspaceId: b.workspaceId,
+						name: 'Mandiri Koneksi B',
+						accountType: 'bank',
+						createdByType: 'user',
+						createdById: b.userId
+					})
+					.returning()
+			)
+		]);
+
+		await a.run((db) =>
+			db.insert(workspaceConnectors).values({
+				workspaceId: a.workspaceId,
+				cashAccountId: accountA.id,
+				mailboxHint: 'kotak-rahasia-a@toko.id',
+				senderFilter: 'notifikasi.rahasia@bca.co.id',
+				effectiveFrom: '2026-12-01',
+				createdByType: 'user',
+				createdById: a.userId
+			})
+		);
+		await b.run((db) =>
+			db.insert(workspaceConnectors).values({
+				workspaceId: b.workspaceId,
+				cashAccountId: accountB.id,
+				mailboxHint: 'kotak-rahasia-b@toko.id',
+				senderFilter: '@bankmandiri.co.id',
+				effectiveFrom: '2026-12-01',
+				createdByType: 'user',
+				createdById: b.userId
+			})
+		);
+
+		await database.worker.query("SELECT record_worker_heartbeat('agent-tool-hb', true, NULL)");
+
+		const runA = await a.enqueueOk('Cek status koneksi dan atur ulang email bank');
+		const runB = await b.enqueueOk('Cek status koneksi B');
+		const [{ token: tokenA }, { token: tokenB }] = await Promise.all([
+			a.claim(runA.runId),
+			b.claim(runB.runId)
+		]);
+		const callA = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await a.tool(tokenA, tool, input)).body as { ok: boolean; data?: T; error?: string };
+		const callB = async <T = unknown>(tool: string, input: Record<string, unknown> = {}) =>
+			(await b.tool(tokenB, tool, input)).body as { ok: boolean; data?: T; error?: string };
+
+		const connA = await callA<{
+			health: { workerOnline: boolean; hermesOk: boolean; agentPaused: boolean };
+			connectors: Array<Record<string, unknown>>;
+		}>('list_connections');
+		expect(connA.ok).toBe(true);
+		expect(connA.data?.health).toMatchObject({
+			workerOnline: true,
+			hermesOk: true,
+			agentPaused: false
+		});
+		expect(connA.data?.connectors).toHaveLength(1);
+		expect(connA.data?.connectors[0]).toMatchObject({
+			cashAccountId: accountA.id,
+			accountName: 'BCA Koneksi A',
+			senderFilter: '***@bca.co.id',
+			status: 'menunggu_server'
+		});
+		expect(connA.data?.connectors[0]).not.toHaveProperty('mailboxHint');
+		expect(JSON.stringify(connA)).not.toContain('notifikasi.rahasia');
+		expect(JSON.stringify(connA)).not.toContain('kotak-rahasia');
+		expect(JSON.stringify(connA)).not.toContain(accountB.id);
+
+		const connB = await callB<{ connectors: Array<Record<string, unknown>> }>('list_connections');
+		expect(connB.ok).toBe(true);
+		expect(connB.data?.connectors).toHaveLength(1);
+		expect(connB.data?.connectors[0]).toMatchObject({
+			cashAccountId: accountB.id,
+			senderFilter: '@bankmandiri.co.id'
+		});
+
+		const configureR2 = await callA<{ status: string }>('submit_proposal', {
+			actionType: 'connector.configure_bank_email',
+			params: {
+				cashAccountId: accountA.id,
+				senderFilter: 'notifikasi@bca.co.id',
+				effectiveFrom: '2026-12-10'
+			}
+		});
+		expect(configureR2).toMatchObject({ ok: true, data: { status: 'menunggu' } });
 	});
 });

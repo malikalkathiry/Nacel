@@ -26,6 +26,7 @@ import {
 	listCashReconciliations,
 	listCashTransactions
 } from '../cash/read.js';
+import { listConnectionsOverview } from '../connections/read.js';
 import {
 	getSalesOrder,
 	listContactIdentities as listSalesContactIdentities,
@@ -48,6 +49,13 @@ const notesLimit = 300;
 
 const clip = (value: string | null) =>
 	value && value.length > notesLimit ? `${value.slice(0, notesLimit)}…` : value;
+const maskSenderFilter = (value: string) => {
+	const trimmed = value.trim();
+	const at = trimmed.indexOf('@');
+	if (at < 0) return maskTail(trimmed);
+	if (at === 0) return clip(trimmed);
+	return clip(`***${trimmed.slice(at)}`);
+};
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 
 const schemas = {
@@ -112,6 +120,7 @@ const schemas = {
 			limit
 		})
 		.strict(),
+	list_connections: z.object({}).strict(),
 	submit_proposal: z
 		.object({
 			actionType: z.string().trim().min(1).max(60),
@@ -541,6 +550,51 @@ async function listCashReconciliationsTool(
 	}));
 }
 
+async function listConnectionsTool(db: Database) {
+	const overview = await listConnectionsOverview(db);
+	return {
+		health: {
+			workerState: overview.health.workerState,
+			workerOnline: overview.health.workerOnline,
+			hermesState: overview.health.hermesState,
+			hermesOk: overview.health.hermesOk,
+			lastSeenAt: overview.health.lastSeenAt,
+			agentPaused: overview.health.agentPaused,
+			circuitSeconds: overview.health.circuitSeconds
+		},
+		connectors: overview.connectors.map((row) => ({
+			id: row.id,
+			domain: row.domain,
+			connectorKey: row.connectorKey,
+			cashAccountId: row.cashAccountId,
+			accountName: clip(row.accountName),
+			senderFilter: maskSenderFilter(row.senderFilter),
+			effectiveFrom: row.effectiveFrom,
+			status: row.status,
+			version: row.version
+		})),
+		latestImports: {
+			kas: overview.latestCashImport
+				? {
+						fileName: clip(overview.latestCashImport.fileName),
+						status: overview.latestCashImport.status,
+						importedCount: overview.latestCashImport.importedCount,
+						createdAt: overview.latestCashImport.createdAt
+					}
+				: null,
+			penjualan: overview.latestSalesImport
+				? {
+						channel: overview.latestSalesImport.channel,
+						fileName: clip(overview.latestSalesImport.fileName),
+						status: overview.latestSalesImport.status,
+						importedOrders: overview.latestSalesImport.importedOrders,
+						createdAt: overview.latestSalesImport.createdAt
+					}
+				: null
+		}
+	};
+}
+
 async function submit(
 	db: Database,
 	context: ToolContext,
@@ -654,6 +708,8 @@ export async function runTool(
 			return { ok: true, data: await listCashCategoriesTool(db, input) };
 		case 'list_cash_reconciliations':
 			return { ok: true, data: await listCashReconciliationsTool(db, input) };
+		case 'list_connections':
+			return { ok: true, data: await listConnectionsTool(db) };
 		case 'submit_proposal':
 			return submit(db, context, input);
 	}
