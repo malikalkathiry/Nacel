@@ -9,6 +9,7 @@ import {
 	products,
 	proposals,
 	purchaseOrders,
+	staffMembers,
 	workspaces
 } from '../db/schema.js';
 import { cancelWorkspaceRuns } from '../agent/enqueue.js';
@@ -50,7 +51,8 @@ const versionTables = {
 	organizations,
 	purchase_orders: purchaseOrders,
 	posters,
-	deals
+	deals,
+	staff_members: staffMembers
 };
 
 function reject(code: RejectionCode, message: string, fields?: string[]): GatewayOutcome {

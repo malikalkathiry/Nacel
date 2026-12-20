@@ -137,6 +137,26 @@ export const deals = pgTable(
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
 );
 
+export const staffMembers = pgTable(
+	'staff_members',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		name: text('name').notNull(),
+		phoneE164: text('phone_e164'),
+		roleTitle: text('role_title'),
+		notes: text('notes'),
+		archivedAt: timestamp('archived_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
 export const products = pgTable(
 	'products',
 	{

@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import Logo from '#lib/components/brand/Logo.svelte';
 	import { cn } from '#lib/utils.js';
-	import { isActive, navigation } from '#lib/navigation.js';
+	import { isActive, navigation, resolveStatic } from '#lib/navigation.js';
 	import type { Account } from './account';
 
 	let { account, onNavigate }: { account: Account; onNavigate?: () => void } = $props();
@@ -24,7 +24,7 @@
 			<div class="flex flex-col gap-0.5">
 				<p class="px-2 py-1 text-xs font-medium text-muted-foreground">{group.label}</p>
 				{#each group.items as item (item.href)}
-					{@const href = resolve(item.href)}
+					{@const href = resolveStatic(item.href)}
 					{@const active = isActive(page.url.pathname, href)}
 					<a
 						{href}

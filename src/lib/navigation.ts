@@ -1,4 +1,5 @@
 import type { Component } from 'svelte';
+import { resolve } from '$app/paths';
 import type { RouteId } from '$app/types';
 import Banknote from '@lucide/svelte/icons/banknote';
 import CalendarClock from '@lucide/svelte/icons/calendar-clock';
@@ -53,3 +54,6 @@ export const navigation: NavGroup[] = [
 export function isActive(pathname: string, href: string) {
 	return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
 }
+
+// TypeScript cannot match a union of more than 25 routes against the overloads of resolve
+export const resolveStatic = (route: StaticRouteId) => resolve(route as '/(app)');

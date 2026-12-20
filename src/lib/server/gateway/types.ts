@@ -26,7 +26,14 @@ export type ActionResult = {
 };
 
 export type BaseTarget = {
-	table: 'products' | 'contacts' | 'organizations' | 'purchase_orders' | 'posters' | 'deals';
+	table:
+		| 'products'
+		| 'contacts'
+		| 'organizations'
+		| 'purchase_orders'
+		| 'posters'
+		| 'deals'
+		| 'staff_members';
 	id: string;
 };
 

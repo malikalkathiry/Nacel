@@ -171,7 +171,21 @@ Stok saat ini adalah jumlah `qty_delta` per produk lewat view `stock_levels` (`s
 | `audit_events`      | id, workspace_id, seq, occurred_at, actor_type, actor_id, event_type, entity_type, entity_id, proposal_id, before (jsonb), after (jsonb), prev_hash, hash                                                                                                                                                                |
 | `audit_chain_heads` | workspace_id (kunci), last_seq, last_hash                                                                                                                                                                                                                                                                                |
 
-Tabel penjualan, impor laporan, kas, medsos, staf dan shift, serta Studio akan mendapat bagian sendiri sebelum dikerjakan. Statusnya sudah baku di papan Kanal dan status baku.
+Tabel penjualan, impor laporan, kas, dan medsos akan mendapat bagian sendiri sebelum dikerjakan. Statusnya sudah baku di papan Kanal dan status baku.
+
+### 5.5 Staf dan shift
+
+Staf adalah data orang yang diberi shift, bukan pengguna aplikasi. Penyelesai jadwal otomatis, tampilan timeline, dan pengiriman jadwal ke staf ditunda setelah MVP.
+
+| Tabel               | Kolom penting                                                                                                                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `staff_members`     | id, workspace_id, name, phone_e164, role_title, notes, archived_at, version                                                                                                                                              |
+| `shift_types`       | id, workspace_id, name, start_time, end_time, archived_at, version. `start_time <> end_time`; shift yang melewati tengah malam adalah `end_time < start_time`, tanpa kolom penanda                                       |
+| `shift_assignments` | id, workspace_id, staff_id, shift_type_id, work_date, start_time, end_time (salinan dari jenis shift saat ditetapkan), status (`draf`, `dirilis`), version. Mengubah jam jenis shift tidak mengubah shift yang sudah ada |
+
+Aturan: satu staf tidak boleh punya dua shift yang tumpang tindih, termasuk shift malam hari D dengan shift pagi hari D+1 (pemeriksaan mencakup tanggal sebelum, sama, dan sesudah, dengan baris staf dikunci `FOR UPDATE`). Dua shift pada hari yang sama boleh bila tidak tumpang tindih. Staf atau jenis shift yang diarsipkan tidak bisa diberi shift baru, tetapi tetap tampil di roster bulan yang sudah memuat shiftnya. Shift hanya berstatus `draf` yang bisa dihapus; roster dirilis per bulan dan shift `dirilis` hanya bisa dibaca di MVP.
+
+Acuan fitur: frappe/hrms (GPL-3.0; hanya fitur, tanpa salinan kode), Timefold employee scheduling dan OR-Tools `shift_scheduling_sat` untuk penyelesai jadwal tahap berikutnya.
 
 ## 6. Gerbang aksi (proposal, persetujuan, eksekusi, audit)
 
@@ -234,6 +248,10 @@ Hanya tambah, tahan-ubah (tamper-evident), bukan tahan-rusak (tamper-proof): adm
 | `po.place` (Draf menjadi Dipesan, menyiapkan pesan untuk pemasok) | R2    | MVP: status internal dan teks salin; pengiriman email setelah MVP |
 | `po.receive` (penerimaan barang, menambah stok)                   | R2    | Idempoten lewat `source_key`                                      |
 | `deal.set_stage` ke Menang atau Kalah                             | R2    | Alasan kalah wajib                                                |
+| `staff.create`, `staff.update`, `staff.archive`                   | R1    |                                                                   |
+| `shift_type.create`, `shift_type.update`, `shift_type.archive`    | R1    |                                                                   |
+| `shift.assign`, `shift.remove`                                    | R1    | Hanya shift draf; tumpang tindih ditolak                          |
+| `roster.release` (satu bulan, draf menjadi dirilis)               | R2    | Terikat ke versi shift draf bulan itu                             |
 | `stock.adjust`                                                    | R2    | Mengubah angka stok                                               |
 | aksi massal apa pun                                               | R2    |                                                                   |
 | aksi uang                                                         | R3    | Tidak ada handler                                                 |

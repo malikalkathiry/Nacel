@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import ClipboardCheck from '@lucide/svelte/icons/clipboard-check';
 	import House from '@lucide/svelte/icons/house';
@@ -7,7 +6,7 @@
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import type { Component } from 'svelte';
 	import { cn } from '#lib/utils.js';
-	import { isActive, type StaticRouteId } from '#lib/navigation.js';
+	import { isActive, resolveStatic, type StaticRouteId } from '#lib/navigation.js';
 
 	let { pendingApprovals, onOpenMenu }: { pendingApprovals: number; onOpenMenu: () => void } =
 		$props();
@@ -30,7 +29,7 @@
 	class="fixed inset-x-0 bottom-0 z-30 flex border-t bg-card pb-[env(safe-area-inset-bottom)] md:hidden"
 >
 	{#each tabs as tab (tab.href)}
-		{@const href = resolve(tab.href)}
+		{@const href = resolveStatic(tab.href)}
 		{@const active = isActive(page.url.pathname, href)}
 		<a
 			{href}

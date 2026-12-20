@@ -11,6 +11,7 @@ import {
 	purchaseOrderLines,
 	purchaseOrders,
 	stockLocations,
+	staffMembers,
 	stockMovements,
 	supplierPrices,
 	suppliers
@@ -1352,6 +1353,127 @@ const stockAdjust = define({
 	}
 });
 
+const phoneE164 = z.string().regex(/^\+[1-9]\d{6,14}$/);
+
+const staffCreate = define({
+	type: 'staff.create',
+	risk: 'R1',
+	schema: z
+		.object({
+			name: text(120),
+			phoneE164: phoneE164.optional(),
+			roleTitle: optionalText(80),
+			notes: optionalText(1000)
+		})
+		.strict(),
+	describe: (params) => ({
+		summary: `Tambah staf "${params.name}"`,
+		impacts: ['Membuat satu data staf baru. Bisa diarsipkan lagi.']
+	}),
+	execute: async (db, params, context) => {
+		const [row] = await db
+			.insert(staffMembers)
+			.values({ workspaceId: context.workspaceId, ...params, ...provenance(context) })
+			.returning({ id: staffMembers.id, name: staffMembers.name, version: staffMembers.version });
+		return { entityType: 'staff_member', entityId: row.id, before: null, after: row };
+	}
+});
+
+const staffUpdate = define({
+	type: 'staff.update',
+	risk: 'R1',
+	schema: z
+		.object({
+			staffId: z.uuid(),
+			version: z.number().int().min(1),
+			name: text(120).optional(),
+			phoneE164: phoneE164.nullable().optional(),
+			roleTitle: nullableText(80),
+			notes: nullableText(1000)
+		})
+		.strict(),
+	baseTargets: (params) => [{ table: 'staff_members', id: params.staffId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ name: staffMembers.name })
+			.from(staffMembers)
+			.where(eq(staffMembers.id, params.staffId));
+		return {
+			summary: `Ubah staf "${params.name ?? row?.name ?? ''}"`,
+			impacts: ['Mengubah data satu staf. Nilai sebelumnya tercatat di Audit.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const { staffId, version, ...changes } = params;
+		const [before] = await db
+			.select({ version: staffMembers.version, archivedAt: staffMembers.archivedAt })
+			.from(staffMembers)
+			.where(and(eq(staffMembers.workspaceId, context.workspaceId), eq(staffMembers.id, staffId)))
+			.for('update');
+		if (!before || before.archivedAt) throw new ActionError('Staf tidak ditemukan');
+		if (before.version !== version)
+			throw new ActionError('Staf sudah berubah. Muat ulang lalu coba lagi.');
+		const patch = Object.fromEntries(
+			Object.entries(changes).filter(([, value]) => value !== undefined)
+		);
+		await db
+			.update(staffMembers)
+			.set({ ...patch, version: sql`${staffMembers.version} + 1`, updatedAt: sql`now()` })
+			.where(and(eq(staffMembers.workspaceId, context.workspaceId), eq(staffMembers.id, staffId)));
+		return {
+			entityType: 'staff_member',
+			entityId: staffId,
+			before: { version },
+			after: { version: version + 1, changed: Object.keys(patch) }
+		};
+	}
+});
+
+const staffArchive = define({
+	type: 'staff.archive',
+	risk: 'R1',
+	schema: z.object({ staffId: z.uuid(), version: z.number().int().min(1) }).strict(),
+	baseTargets: (params) => [{ table: 'staff_members', id: params.staffId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ name: staffMembers.name })
+			.from(staffMembers)
+			.where(eq(staffMembers.id, params.staffId));
+		return {
+			summary: `Arsipkan staf "${row?.name ?? ''}"`,
+			impacts: ['Staf disembunyikan dari daftar dan tidak bisa diberi shift baru.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [before] = await db
+			.select({ version: staffMembers.version, archivedAt: staffMembers.archivedAt })
+			.from(staffMembers)
+			.where(
+				and(eq(staffMembers.workspaceId, context.workspaceId), eq(staffMembers.id, params.staffId))
+			)
+			.for('update');
+		if (!before || before.archivedAt) throw new ActionError('Staf tidak ditemukan');
+		if (before.version !== params.version)
+			throw new ActionError('Staf sudah berubah. Muat ulang lalu coba lagi.');
+		await db
+			.update(staffMembers)
+			.set({
+				archivedAt: sql`now()`,
+				version: sql`${staffMembers.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(eq(staffMembers.workspaceId, context.workspaceId), eq(staffMembers.id, params.staffId))
+			);
+		return {
+			entityType: 'staff_member',
+			entityId: params.staffId,
+			before: { version: before.version, archived: false },
+			after: { version: before.version + 1, archived: true }
+		};
+	}
+});
+
 export const forbiddenActions = new Set([
 	'payment.transfer',
 	'payment.refund',
@@ -1384,7 +1506,10 @@ const registry = new Map<string, ActionDefinition>(
 		poPlace,
 		poReceive,
 		stockLocationCreate,
-		stockAdjust
+		stockAdjust,
+		staffCreate,
+		staffUpdate,
+		staffArchive
 	].map((definition) => [definition.type, definition])
 );
 
