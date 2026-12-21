@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="id">
+	<head>
+		<meta charset="utf-8" />
+		<title>Nacel Pendamping</title>
+		<style>
+			:root {
+				color-scheme: light dark;
+				font-family: system-ui, -apple-system, sans-serif;
+			}
+			body {
+				margin: 0;
+				padding: 14px;
+				width: 320px;
+				background: #141414;
+				color: #f4f4f5;
+				font-size: 13px;
+			}
+			h1 {
+				margin: 0 0 4px;
+				font-size: 15px;
+			}
+			p.sub {
+				margin: 0 0 12px;
+				font-size: 12px;
+				color: #a1a1aa;
+				line-height: 1.4;
+			}
+			label {
+				display: block;
+				margin-bottom: 4px;
+				font-size: 11px;
+				color: #a1a1aa;
+			}
+			input {
+				width: 100%;
+				box-sizing: border-box;
+				padding: 8px 10px;
+				margin-bottom: 10px;
+				border-radius: 8px;
+				border: 1px solid #2e2e32;
+				background: #1e1e22;
+				color: #f4f4f5;
+				font-size: 12px;
+			}
+			button {
+				width: 100%;
+				padding: 9px 12px;
+				border: 0;
+				border-radius: 8px;
+				font-weight: 600;
+				font-size: 12px;
+				cursor: pointer;
+				margin-bottom: 8px;
+			}
+			button.primary {
+				background: #ff5a2c;
+				color: #140b08;
+			}
+			button.secondary {
+				background: #27272a;
+				color: #f4f4f5;
+			}
+			button.danger {
+				background: transparent;
+				border: 1px solid #3f3f46;
+				color: #fca5a5;
+			}
+			.card {
+				border: 1px solid #27272a;
+				border-radius: 10px;
+				padding: 10px;
+				background: #1b1b1f;
+				margin-bottom: 10px;
+			}
+			.meta {
+				font-size: 11px;
+				color: #a1a1aa;
+				margin-top: 4px;
+			}
+			.err {
+				font-size: 11px;
+				color: #fca5a5;
+				margin-top: 6px;
+			}
+		</style>
+	</head>
+	<body>
+		<h1>Nacel Pendamping</h1>
+		<p class="sub">
+			Hubungkan browser Chrome/Brave Anda ke Nacel tanpa terminal. Browser harus tetap aktif agar
+			sinkronisasi berjalan.
+		</p>
+
+		<div id="pairView" hidden>
+			<label for="serverUrl">Alamat server Nacel</label>
+			<input id="serverUrl" type="url" value="https://nacell-id.vercel.app" />
+			<label for="pairCode">Kode pairing sekali pakai (dari menu Koneksi)</label>
+			<input id="pairCode" type="text" placeholder="Tempel kode di sini" />
+			<button id="pairBtn" class="primary">Hubungkan Browser</button>
+			<p id="pairError" class="err" hidden></p>
+		</div>
+
+		<div id="connectedView" hidden>
+			<div class="card">
+				<strong id="channelTitle">-</strong>
+				<div id="channelMeta" class="meta">-</div>
+				<div id="syncStatus" class="meta">Siap</div>
+			</div>
+			<button id="loginBtn" class="secondary">Buka Halaman Login Sosmed</button>
+			<button id="syncBtn" class="primary">Sinkronkan Sekarang</button>
+			<button id="disconnectBtn" class="danger">Putuskan di Browser Ini</button>
+			<p id="connError" class="err" hidden></p>
+		</div>
+
+		<script type="module" src="popup.js"></script>
+	</body>
+</html>

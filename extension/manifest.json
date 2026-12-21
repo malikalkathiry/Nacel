@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Nacel Pendamping Medsos",
+  "version": "0.1.0",
+  "description": "Pendamping lokal browser untuk menghubungkan dan memantau kanal media sosial Nacel di Chrome dan Brave tanpa terminal.",
+  "permissions": ["storage", "alarms", "tabs", "scripting"],
+  "host_permissions": [
+    "https://nacell-id.vercel.app/*",
+    "https://www.instagram.com/*",
+    "https://www.threads.net/*",
+    "https://www.threads.com/*",
+    "https://www.facebook.com/*",
+    "https://www.tiktok.com/*",
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Nacel Pendamping Medsos"
+  }
+}
