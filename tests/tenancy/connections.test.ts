@@ -441,8 +441,11 @@ describe('koneksi dan detak jantung worker', () => {
 			expect(beforeDropResult.posts).toEqual([]);
 			expect(beforeDropResult.posters).toEqual([]);
 
-			const secondPhase = await applyMigrations(seqMigrator);
+			const secondPhase = await applyMigrations(seqMigrator, { to: '0042' });
 			expect(secondPhase).toEqual(['0042_drop_mcp_connectors.sql']);
+
+			const remainingPhase = await applyMigrations(seqMigrator);
+			expect(remainingPhase).toContain('0045_instagram_login_no_page.sql');
 
 			const mcpAfterDrop = await seqMigrator.query<{ table_name: string | null }>(
 				`SELECT to_regclass('public.workspace_mcp_tokens')::text AS table_name`

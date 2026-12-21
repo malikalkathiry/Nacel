@@ -235,7 +235,7 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 			META_CLIENT_SECRET: 'meta-secret-1'
 		});
 		expect(partial.find((p) => p.platform === 'facebook')?.configured).toBe(true);
-		expect(partial.find((p) => p.platform === 'instagram')?.configured).toBe(true);
+		expect(partial.find((p) => p.platform === 'instagram')?.configured).toBe(false);
 		expect(partial.find((p) => p.platform === 'tiktok')?.configured).toBe(false);
 
 		const a = await setupTenant('oauth-unconf');
@@ -286,11 +286,11 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 		expect(agentAttempt).toMatchObject({ kind: 'rejected', code: 'forbidden' });
 
 		const redirectUri = 'https://app.nacel.test/medsos/oauth/callback';
-		const igStart = await a.run((db) =>
+		const fbStart = await a.run((db) =>
 			startSocialOAuth(
 				db,
 				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
-				{ platform: 'instagram', redirectUri },
+				{ platform: 'facebook', redirectUri },
 				{ env, keyRing: ring }
 			)
 		);
@@ -298,84 +298,73 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 		expect(storedStatesBefore).toHaveLength(1);
 		expect(storedStatesBefore[0].verifierCiphertext).not.toBeNull();
 		expect(storedStatesBefore[0].verifierNonce).not.toBeNull();
-		const igAuthUrl = new URL(igStart.authorizationUrl);
-		expect(igAuthUrl.searchParams.get('code_challenge_method')).toBe('S256');
-		expect(igAuthUrl.searchParams.get('client_id')).toBe('meta-id-dummy');
+		const fbAuthUrl = new URL(fbStart.authorizationUrl);
+		expect(fbAuthUrl.searchParams.get('code_challenge_method')).toBe('S256');
+		expect(fbAuthUrl.searchParams.get('client_id')).toBe('meta-id-dummy');
 
-		const igAccessSecret = 'meta-access-secret-9991';
-		const igRefreshSecret = 'meta-refresh-secret-8881';
-		fakeOAuth.issueCode('code-ig-1', {
-			platform: 'instagram',
-			codeChallenge: igAuthUrl.searchParams.get('code_challenge')!,
+		const fbAccessSecret = 'meta-access-secret-9991';
+		const fbRefreshSecret = 'meta-refresh-secret-8881';
+		fakeOAuth.issueCode('code-fb-1', {
+			platform: 'facebook',
+			codeChallenge: fbAuthUrl.searchParams.get('code_challenge')!,
 			redirectUri,
-			accessToken: igAccessSecret,
-			refreshToken: igRefreshSecret,
+			accessToken: fbAccessSecret,
+			refreshToken: fbRefreshSecret,
 			pages: [
 				{
 					id: 'fb-page-1',
 					name: 'Toko Batik FB',
-					access_token: 'page-secret-never-save',
-					instagram_business_account: {
-						id: 'ig-biz-1',
-						username: 'tokobatik.id',
-						name: 'Toko Batik IG'
-					}
+					access_token: 'page-secret-never-save'
 				},
 				{
 					id: 'fb-page-2',
-					name: 'Toko Batik Cabang',
-					instagram_business_account: {
-						id: 'ig-biz-2',
-						username: 'tokobatik.cabang',
-						name: 'Toko Batik Cabang'
-					}
+					name: 'Toko Batik Cabang'
 				}
 			]
 		});
 
-		const igCallback = await completeSocialOAuthCallback(
+		const fbCallback = await completeSocialOAuthCallback(
 			a.run,
 			{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
-			{ state: igStart.state, code: 'code-ig-1' },
+			{ state: fbStart.state, code: 'code-fb-1' },
 			{ env, keyRing: ring, allowInsecureLocalhostForTest: true }
 		);
-		expect(igCallback).toMatchObject({
-			platform: 'instagram',
+		expect(fbCallback).toMatchObject({
+			platform: 'facebook',
 			status: 'pilih_halaman',
 			redirectCode: 'pilih_halaman'
 		});
 
-		const channelsAfterIg = await a.run((db) => listSocialChannels(db));
-		expect(channelsAfterIg).toHaveLength(1);
-		expect(channelsAfterIg[0]).toMatchObject({
-			platform: 'instagram',
-			handle: '@tokobatik.id',
+		const channelsAfterFb = await a.run((db) => listSocialChannels(db));
+		expect(channelsAfterFb).toHaveLength(1);
+		expect(channelsAfterFb[0]).toMatchObject({
+			platform: 'facebook',
 			status: 'pilih_halaman',
 			pageName: null,
 			hasOAuthToken: true
 		});
-		expect(channelsAfterIg[0].availablePages).toEqual([
-			{ id: 'ig-biz-1', name: 'Toko Batik IG', username: 'tokobatik.id' },
-			{ id: 'ig-biz-2', name: 'Toko Batik Cabang', username: 'tokobatik.cabang' }
+		expect(channelsAfterFb[0].availablePages).toEqual([
+			{ id: 'fb-page-1', name: 'Toko Batik FB' },
+			{ id: 'fb-page-2', name: 'Toko Batik Cabang' }
 		]);
-		expect(JSON.stringify(channelsAfterIg)).not.toContain(igAccessSecret);
-		expect(JSON.stringify(channelsAfterIg)).not.toContain(igRefreshSecret);
-		expect(JSON.stringify(channelsAfterIg)).not.toContain('page-secret-never-save');
+		expect(JSON.stringify(channelsAfterFb)).not.toContain(fbAccessSecret);
+		expect(JSON.stringify(channelsAfterFb)).not.toContain(fbRefreshSecret);
+		expect(JSON.stringify(channelsAfterFb)).not.toContain('page-secret-never-save');
 
-		const storedIgSecret = await readSecretForWorker(
+		const storedFbSecret = await readSecretForWorker(
 			database.worker,
-			{ workspaceId: a.workspaceId, kind: medsosOAuthSecretKind(igCallback.channelId) },
+			{ workspaceId: a.workspaceId, kind: medsosOAuthSecretKind(fbCallback.channelId) },
 			ring
 		);
-		expect(JSON.parse(storedIgSecret!.plaintext)).toMatchObject({
-			platform: 'instagram',
-			accessToken: igAccessSecret,
-			refreshToken: igRefreshSecret
+		expect(JSON.parse(storedFbSecret!.plaintext)).toMatchObject({
+			platform: 'facebook',
+			accessToken: fbAccessSecret,
+			refreshToken: fbRefreshSecret
 		});
 
 		const form = new FormData();
 		form.set('idempotencyKey', crypto.randomUUID());
-		form.set('channelId', igCallback.channelId);
+		form.set('channelId', fbCallback.channelId);
 		form.set('pageName', 'Toko Batik Cabang');
 		const selected = await koneksiActions.selectPage({
 			request: new Request('http://localhost/koneksi', { method: 'POST', body: form }),
@@ -383,11 +372,11 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 		} as never);
 		expect((selected as { done?: string }).done).toContain('Toko Batik Cabang');
 
-		const [igActive] = await a.run((db) => listSocialChannels(db));
-		expect(igActive).toMatchObject({
+		const [fbActive] = await a.run((db) => listSocialChannels(db));
+		expect(fbActive).toMatchObject({
 			status: 'aktif',
 			pageName: 'Toko Batik Cabang',
-			externalPageId: 'ig-biz-2'
+			externalPageId: 'fb-page-2'
 		});
 
 		const ttStart = await a.run((db) =>
@@ -438,8 +427,8 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 		const props = await a.run((db) => db.select().from(proposals));
 		const audits = await a.run((db) => db.select().from(auditEvents));
 		for (const blob of [JSON.stringify(toolOut), JSON.stringify(props), JSON.stringify(audits)]) {
-			expect(blob).not.toContain(igAccessSecret);
-			expect(blob).not.toContain(igRefreshSecret);
+			expect(blob).not.toContain(fbAccessSecret);
+			expect(blob).not.toContain(fbRefreshSecret);
 			expect(blob).not.toContain(ttAccessSecret);
 			expect(blob).not.toContain(ttRefreshSecret);
 		}

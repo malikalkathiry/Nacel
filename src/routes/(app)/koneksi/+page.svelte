@@ -741,20 +741,34 @@
 									>
 										Perlu sambung ulang
 									</span>
+								{:else if !provider.configured}
+									<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+										Nonaktif
+									</span>
 								{:else}
 									<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
 										Belum tersambung
 									</span>
 								{/if}
 							</div>
+							{#if !provider.configured}
+								<p class="text-xs text-muted-foreground">
+									Aplikasi OAuth {provider.label} belum disiapkan di server.
+								</p>
+							{/if}
 							<Button
 								type="button"
 								variant="outline"
 								size="sm"
 								class="h-11 w-full"
+								disabled={!provider.configured}
 								onclick={() => openConnectDialog(provider.platform)}
 							>
-								{counts.reconnect > 0 && counts.active === 0 ? 'Sambung ulang' : 'Sambungkan'}
+								{!provider.configured
+									? 'Belum disiapkan'
+									: counts.reconnect > 0 && counts.active === 0
+										? 'Sambung ulang'
+										: 'Sambungkan'}
 							</Button>
 						</div>
 					{/each}

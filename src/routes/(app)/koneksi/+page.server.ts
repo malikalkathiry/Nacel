@@ -160,13 +160,18 @@ export const actions: Actions = {
 		const parsed = z
 			.object({
 				platform: z.enum(socialOAuthPlatforms),
-				channelId: z.uuid().optional()
+				channelId: z.uuid().optional(),
+				scopePreset: z.enum(['basic', 'monitoring']).optional()
 			})
 			.safeParse({
 				platform: data.get('platform'),
 				channelId:
 					typeof data.get('channelId') === 'string' && data.get('channelId')
 						? data.get('channelId')
+						: undefined,
+				scopePreset:
+					data.get('scopePreset') === 'monitoring' || data.get('scopePreset') === 'basic'
+						? data.get('scopePreset')
 						: undefined
 			});
 		if (!parsed.success) {
@@ -186,6 +191,7 @@ export const actions: Actions = {
 					{
 						platform: parsed.data.platform,
 						channelId: parsed.data.channelId,
+						scopePreset: parsed.data.scopePreset,
 						redirectUri: `${event.url.origin}/medsos/oauth/callback`
 					},
 					{ env: config.oauthEnv, keyRing: config.secretsKeyRing }
