@@ -5,7 +5,7 @@ import type {
 	StudioShapeLayer,
 	StudioTextLayer
 } from './scene.ts';
-import { ARROW_RIGHT_PATH, badgeLabelForShape, badgeTextColor } from './shapes.ts';
+import { ARROW_RIGHT_PATH, badgeTextColor } from './shapes.ts';
 
 export type ImageBoxLayout = {
 	drawWidth: number;
@@ -103,14 +103,13 @@ export type ShapeLabelSpec = {
 
 export function computeShapeLabel(layer: StudioShapeLayer): ShapeLabelSpec | null {
 	const customText = typeof layer.label === 'string' && layer.label.trim() ? layer.label : null;
-	const fallbackText = badgeLabelForShape(layer.shape);
-	const text = customText ?? fallbackText;
+	const text = customText;
 	if (!text) return null;
 
-	const isDefaultBadge = !customText && Boolean(fallbackText);
-	const defaultSize = isDefaultBadge
-		? Math.max(10, Math.round(layer.height * 0.44))
-		: Math.max(12, Math.min(72, Math.round(Math.min(layer.width * 0.22, layer.height * 0.36))));
+	const defaultSize = Math.max(
+		12,
+		Math.min(72, Math.round(Math.min(layer.width * 0.22, layer.height * 0.36)))
+	);
 	const fontSize = layer.labelFontSize ?? defaultSize;
 	const fontFamily = layer.labelFontFamily ?? 'Plus Jakarta Sans';
 	const fill =

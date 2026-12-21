@@ -80,10 +80,7 @@
 	const shapeButtons: { shape: StudioShapeType; label: string }[] = [
 		{ shape: 'rect', label: 'Kotak' },
 		{ shape: 'ellipse', label: 'Lingkaran' },
-		{ shape: 'badge_promo', label: 'Badge Promo' },
-		{ shape: 'badge_diskon', label: 'Badge Diskon' },
-		{ shape: 'badge_baru', label: 'Badge Baru' },
-		{ shape: 'badge_halal', label: 'Badge Halal' },
+		{ shape: 'badge_promo', label: 'Badge' },
 		{ shape: 'price_box', label: 'Kotak harga' },
 		{ shape: 'arrow_right', label: 'Panah kanan' },
 		{ shape: 'star', label: 'Bintang' },
@@ -772,17 +769,17 @@
 					<span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
 						<Shapes class="size-3.5" /> Bentuk, ikon & badge
 					</span>
-					<div class="grid grid-cols-2 gap-1.5">
+					<div class="grid grid-cols-4 gap-1.5">
 						{#each shapeButtons.filter( (b) => STUDIO_SHAPE_TYPES.includes(b.shape) ) as item (item.shape)}
 							<Button
 								type="button"
 								variant="outline"
-								size="sm"
-								class="h-9 justify-start gap-1.5 px-2 text-xs"
+								class="h-11 px-0 [&_svg]:size-5"
+								title={item.label}
+								aria-label={item.label}
 								onclick={() => addShapeLayer(item.shape)}
 							>
 								<StudioShapeGlyph shape={item.shape} />
-								<span class="truncate">{item.label}</span>
 							</Button>
 						{/each}
 					</div>
