@@ -307,11 +307,108 @@ export async function readCompanionChannelWithBrowser(
 	}
 }
 
+export type CompanionSyncOnceOptions = CompanionReadOptions & {
+	fetchImpl?: typeof fetch;
+};
+
+export async function runCompanionSyncOnce(
+	config: CompanionConfig,
+	options: CompanionSyncOnceOptions = {}
+): Promise<
+	| {
+			synced: false;
+			reason: string;
+			retryAfterSeconds?: number;
+	  }
+	| {
+			synced: true;
+			outcome: CompanionResultPayload['outcome'];
+			channelStatus: string;
+			checkpointReason: string | null;
+			companionStatusReason: string | null;
+	  }
+> {
+	const base = normalizeBaseUrl(config.url, Boolean(config.allowLocalhost));
+	const fetchFn = options.fetchImpl ?? fetch;
+
+	const taskRes = await fetchFn(new URL('/api/pendamping/tugas', base).toString(), {
+		method: 'GET',
+		headers: { Authorization: `Bearer ${config.token}` }
+	});
+	const taskPayload = (await taskRes.json().catch(() => null)) as {
+		ok?: boolean;
+		error?: string;
+		due?: boolean;
+		reason?: string;
+		retryAfterSeconds?: number;
+		task?: {
+			channelId: string;
+			platform: SocialPlatform;
+			handle: string;
+			targetUrl: string;
+		};
+	} | null;
+
+	if (!taskRes.ok || !taskPayload?.ok) {
+		throw new Error(
+			taskPayload?.error ?? `Gagal mengambil tugas pendamping (HTTP ${taskRes.status}).`
+		);
+	}
+	if (!taskPayload.due || !taskPayload.task) {
+		return {
+			synced: false,
+			reason: taskPayload.reason ?? 'not_due',
+			retryAfterSeconds: taskPayload.retryAfterSeconds
+		};
+	}
+
+	const outcomePayload = await readCompanionChannelWithBrowser(
+		config,
+		taskPayload.task.targetUrl,
+		options
+	);
+
+	const resultRes = await fetchFn(new URL('/api/pendamping/hasil', base).toString(), {
+		method: 'POST',
+		headers: {
+			'Content-Type': 'application/json',
+			Authorization: `Bearer ${config.token}`
+		},
+		body: JSON.stringify({
+			channelId: taskPayload.task.channelId,
+			...outcomePayload
+		})
+	});
+	const resultPayload = (await resultRes.json().catch(() => null)) as {
+		ok?: boolean;
+		error?: string;
+		status?: string;
+		checkpointReason?: string | null;
+		companionStatusReason?: string | null;
+	} | null;
+
+	if (!resultRes.ok || !resultPayload?.ok) {
+		throw new Error(
+			resultPayload?.error ?? `Gagal mengirim hasil pendamping (HTTP ${resultRes.status}).`
+		);
+	}
+
+	return {
+		synced: true,
+		outcome: outcomePayload.outcome,
+		channelStatus: resultPayload.status ?? 'aktif',
+		checkpointReason: resultPayload.checkpointReason ?? null,
+		companionStatusReason: resultPayload.companionStatusReason ?? null
+	};
+}
+
 function parseCliArgs(argv: string[]) {
 	const map = new Map<string, string>();
 	let allowLocalhost = false;
 	let loginOnly = false;
 	let noLogin = false;
+	let syncOnce = false;
+	let watch = false;
 	for (let i = 0; i < argv.length; i += 1) {
 		const arg = argv[i];
 		if (arg === '--allow-localhost') {
@@ -324,6 +421,14 @@ function parseCliArgs(argv: string[]) {
 		}
 		if (arg === '--no-login') {
 			noLogin = true;
+			continue;
+		}
+		if (arg === '--once') {
+			syncOnce = true;
+			continue;
+		}
+		if (arg === '--watch') {
+			watch = true;
 			continue;
 		}
 		if (arg.startsWith('--') && i + 1 < argv.length) {
@@ -341,7 +446,9 @@ function parseCliArgs(argv: string[]) {
 		profileDir: map.get('profile-dir'),
 		allowLocalhost,
 		loginOnly,
-		noLogin
+		noLogin,
+		syncOnce,
+		watch
 	};
 }
 
@@ -372,8 +479,31 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 			console.log(`Sesi login diperbarui di profil khusus ${cfg.profileDir}.`);
 			return;
 		}
+		if (args.syncOnce) {
+			const cfg = await loadCompanionConfig(configPath);
+			const res = await runCompanionSyncOnce(cfg, { executablePath: args.executablePath });
+			console.log(
+				res.synced
+					? `Sinkronisasi selesai (${res.outcome}, status=${res.channelStatus}).`
+					: `Belum ada tugas jatuh tempo (${res.reason}).`
+			);
+			return;
+		}
+		if (args.watch) {
+			const cfg = await loadCompanionConfig(configPath);
+			for (;;) {
+				const res = await runCompanionSyncOnce(cfg, { executablePath: args.executablePath });
+				const waitSec = res.synced ? 60 : Math.max(30, res.retryAfterSeconds ?? 60);
+				console.log(
+					res.synced
+						? `Sinkronisasi selesai (${res.outcome}, status=${res.channelStatus}). Jeda ${waitSec}s.`
+						: `Belum ada tugas (${res.reason}). Jeda ${waitSec}s.`
+				);
+				await new Promise((resolveDelay) => setTimeout(resolveDelay, waitSec * 1000));
+			}
+		}
 		throw new Error(
-			'Pemakaian: node scripts/nacel-companion.ts --url <alamat> --code <kode> | --login [--config <file>]'
+			'Pemakaian: node scripts/nacel-companion.ts --url <alamat> --code <kode> | --login | --once | --watch [--config <file>]'
 		);
 	};
 	main().catch((error: unknown) => {
