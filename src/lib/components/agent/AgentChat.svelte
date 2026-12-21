@@ -5,7 +5,6 @@
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 	import Send from '@lucide/svelte/icons/send';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import AttachmentPicker from './AttachmentPicker.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { actorLabels, formatDateTime, statusLabels } from '#lib/format.js';
@@ -209,20 +208,6 @@
 		aria-live="polite"
 		aria-label="Percakapan dengan agen"
 	>
-		{#if timeline.length === 0 && !runActive}
-			<div class="flex flex-1 flex-col items-center justify-center gap-3 py-10 text-center">
-				<span
-					class="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground"
-				>
-					<Sparkles class="size-6" />
-				</span>
-				<h2 class="text-base font-medium">Belum ada percakapan</h2>
-				<p class="max-w-sm text-sm text-muted-foreground">
-					Mulai dengan menanyakan stok sebuah produk atau meminta agen mencatat kontak baru.
-				</p>
-			</div>
-		{/if}
-
 		{#each timeline as entry (entry.kind === 'pesan' ? entry.id : entry.proposal.id)}
 			{#if entry.kind === 'pesan'}
 				<div class="flex {entry.role === 'user' ? 'justify-end' : 'justify-start'}">
@@ -348,7 +333,6 @@
 			rows="2"
 			maxlength="2000"
 			required
-			placeholder="Tulis pesan untuk agen (Enter kirim, Shift+Enter baris baru)"
 			class="min-h-12 flex-1 resize-none rounded-xl border bg-background px-4 py-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 		></textarea>
 		<Button type="submit" size="lg" disabled={sending || runActive || blocked}>
