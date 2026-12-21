@@ -293,6 +293,12 @@ function todayJakarta(): string {
 	return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
 }
 
+function formatDateKey(value: string | Date | null): string | null {
+	if (!value) return null;
+	if (typeof value === 'string') return value.slice(0, 10);
+	return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(value);
+}
+
 export type SyncBrowserChannelOptions = {
 	enabled?: () => boolean;
 	keyRing?: SecretsKeyRing;
@@ -363,11 +369,7 @@ export async function syncExperimentalBrowserChannel(
 
 		const syncDate = todayJakarta();
 		const dailyCap = options.dailyCap ?? MEDSOS_BROWSER_LIMITS.maxDailyReadsPerChannel;
-		const existingDate = channel.browser_daily_date
-			? channel.browser_daily_date instanceof Date
-				? channel.browser_daily_date.toISOString().slice(0, 10)
-				: String(channel.browser_daily_date).slice(0, 10)
-			: null;
+		const existingDate = formatDateKey(channel.browser_daily_date);
 		const usedToday = existingDate === syncDate ? channel.browser_daily_count : 0;
 		if (usedToday >= dailyCap) {
 			return { ok: false, skipped: 'daily_limit' };
