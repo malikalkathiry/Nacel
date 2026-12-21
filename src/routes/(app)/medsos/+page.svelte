@@ -191,7 +191,11 @@
 							{#if ch.pageName}
 								<span class="truncate text-xs text-muted-foreground">Page: {ch.pageName}</span>
 							{/if}
-							{#if ch.connectionMode === 'browser_eksperimen' && ch.browserCheckpointReason && ch.status !== 'perlu_verifikasi'}
+							{#if ch.connectionMode === 'browser_eksperimen' && ch.companionStatusReason && ch.status !== 'perlu_verifikasi'}
+								<span class="text-xs text-muted-foreground">
+									Keadaan pendamping: {ch.companionStatusReason}
+								</span>
+							{:else if ch.connectionMode === 'browser_eksperimen' && ch.browserCheckpointReason && ch.status !== 'perlu_verifikasi'}
 								<span class="text-xs text-muted-foreground">
 									Keadaan pembaca: {ch.browserCheckpointReason}
 								</span>
@@ -226,7 +230,11 @@
 								{#if ch.pageName}
 									<p class="truncate text-xs text-muted-foreground">Page: {ch.pageName}</p>
 								{/if}
-								{#if ch.connectionMode === 'browser_eksperimen' && ch.browserCheckpointReason && ch.status !== 'perlu_verifikasi'}
+								{#if ch.connectionMode === 'browser_eksperimen' && ch.companionStatusReason && ch.status !== 'perlu_verifikasi'}
+									<p class="text-xs text-muted-foreground">
+										Keadaan pendamping: {ch.companionStatusReason}
+									</p>
+								{:else if ch.connectionMode === 'browser_eksperimen' && ch.browserCheckpointReason && ch.status !== 'perlu_verifikasi'}
 									<p class="text-xs text-muted-foreground">
 										Keadaan pembaca: {ch.browserCheckpointReason}
 									</p>

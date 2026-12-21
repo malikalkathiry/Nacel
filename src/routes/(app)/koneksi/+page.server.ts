@@ -246,7 +246,8 @@ export const actions: Actions = {
 				platform: z.enum(socialOAuthPlatforms),
 				handle: z.string().trim().min(1).max(120),
 				displayName: z.string().trim().max(80).optional(),
-				channelId: z.uuid().optional()
+				channelId: z.uuid().optional(),
+				connectMode: z.enum(['companion', 'upload']).default('companion')
 			})
 			.safeParse({
 				platform: data.get('platform'),
@@ -256,7 +257,13 @@ export const actions: Actions = {
 				channelId:
 					typeof data.get('channelId') === 'string' && data.get('channelId')
 						? data.get('channelId')
-						: undefined
+						: undefined,
+				connectMode:
+					data.get('connectMode') === 'upload'
+						? 'upload'
+						: data.get('connectMode') === 'companion' || !data.get('connectMode')
+							? 'companion'
+							: 'invalid'
 			});
 		if (!parsed.success) {
 			return fail(400, { message: 'Isi platform dan username akun dengan benar.' });
@@ -268,7 +275,12 @@ export const actions: Actions = {
 				{ workspaceId: session.workspaceId, actor: { type: 'user', id: session.userId } },
 				{
 					actionType: 'social_channel.start_browser',
-					params: parsed.data,
+					params: {
+						platform: parsed.data.platform,
+						handle: parsed.data.handle,
+						...(parsed.data.displayName ? { displayName: parsed.data.displayName } : {}),
+						...(parsed.data.channelId ? { channelId: parsed.data.channelId } : {})
+					},
 					idempotencyKey,
 					mode: 'direct'
 				}
@@ -286,7 +298,8 @@ export const actions: Actions = {
 			const issued = await issueBrowserConnectCode(db, {
 				workspaceId: session.workspaceId,
 				userId: session.userId,
-				channelId
+				channelId,
+				purpose: parsed.data.connectMode
 			});
 			return {
 				done: outcome.proposal.summary,
@@ -294,6 +307,7 @@ export const actions: Actions = {
 					channelId,
 					platform: parsed.data.platform,
 					handle: parsed.data.handle,
+					connectMode: parsed.data.connectMode,
 					code: issued.code,
 					expiresAt: issued.expiresAt.toISOString()
 				}

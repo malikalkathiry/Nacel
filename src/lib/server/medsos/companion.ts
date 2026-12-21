@@ -629,7 +629,7 @@ export async function handleCompanionResultRequest(input: {
 						);
 
 					await appendAudit(db, {
-						actor: { type: 'system', id: null },
+						actor: { type: 'system' },
 						eventType: 'gagal',
 						entityType: 'social_channel',
 						entityId: existing.id,
@@ -734,7 +734,7 @@ export async function handleCompanionResultRequest(input: {
 					);
 
 				await appendAudit(db, {
-					actor: { type: 'system', id: null },
+					actor: { type: 'system' },
 					eventType: nextStatus === 'aktif' ? 'dieksekusi' : 'gagal',
 					entityType: 'social_channel',
 					entityId: existing.id,

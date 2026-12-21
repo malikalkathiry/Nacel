@@ -36,7 +36,7 @@
 		workerStateLabels
 	} from '#lib/connections/connectors.js';
 	import { dateLabel, formatDateTime } from '#lib/format.js';
-	import { BROWSER_EXPERIMENT_WARNING } from '#lib/medsos/browser.js';
+	import { COMPANION_EXPERIMENT_WARNING } from '#lib/medsos/companion.js';
 	import {
 		socialChannelSettableStatuses,
 		socialChannelStatusClasses,
@@ -809,7 +809,7 @@
 					<div class="flex flex-wrap items-start justify-between gap-2">
 						<div class="flex flex-col gap-1">
 							<div class="flex flex-wrap items-center gap-2">
-								<h3 class="text-sm font-semibold">Eksperimen browser (tanpa API resmi)</h3>
+								<h3 class="text-sm font-semibold">Eksperimen pendamping lokal (tanpa API resmi)</h3>
 								<span
 									class="rounded-full bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 dark:bg-amber-900 dark:text-amber-100"
 								>
@@ -824,7 +824,11 @@
 								{/if}
 							</div>
 							<p class="text-xs leading-relaxed text-amber-950/90 dark:text-amber-100/90">
-								{BROWSER_EXPERIMENT_WARNING}
+								{COMPANION_EXPERIMENT_WARNING}
+							</p>
+							<p class="text-[11px] text-muted-foreground">
+								Langkah singkat: 1) Buat kode pairing → 2) Jalankan pendamping &amp; login di profil
+								khusus Nacel → 3) Jalankan <span class="font-mono">--watch</span> di komputer Anda.
 							</p>
 						</div>
 						<Button
@@ -835,7 +839,7 @@
 							disabled={!data.medsosBrowserEnabled}
 							onclick={() => openBrowserDialog('instagram')}
 						>
-							Sambungkan lewat komputer saya
+							Sambungkan pendamping lokal
 						</Button>
 					</div>
 
@@ -845,15 +849,27 @@
 							role="status"
 						>
 							<p class="font-medium text-foreground">
-								Kode sekali pakai untuk {socialPlatformLabels[browserConnectInfo.platform]} ({browserConnectInfo.handle})
-								· tampil sekali:
+								Kode pairing sekali pakai untuk {socialPlatformLabels[browserConnectInfo.platform]}
+								({browserConnectInfo.handle}) · tampil sekali:
 							</p>
-							<p class="text-muted-foreground">
-								Jalankan di komputer Anda (Chromium akan terbuka untuk login langsung; cookie sesi
-								disaring dan diunggah terenkripsi tanpa disimpan di disk):
-							</p>
-							<pre
-								class="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px]">node scripts/connect-social.ts --url {data.appOrigin} --platform {browserConnectInfo.platform} --code {browserConnectInfo.code}</pre>
+							{#if browserConnectInfo.connectMode === 'upload'}
+								<p class="text-muted-foreground">
+									Mode lanjutan F dipilih: jalankan skrip unggah cookie sesi terenkripsi ke server:
+								</p>
+								<pre
+									class="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px]">node scripts/connect-social.ts --url {data.appOrigin} --platform {browserConnectInfo.platform} --code {browserConnectInfo.code}</pre>
+							{:else}
+								<p class="text-muted-foreground">
+									Jalankan di komputer Anda (Chromium profil khusus Nacel akan terbuka untuk login
+									termasuk 2FA; cookie tetap di komputer Anda):
+								</p>
+								<pre
+									class="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px]">node scripts/nacel-companion.ts --url {data.appOrigin} --code {browserConnectInfo.code}</pre>
+								<p class="text-muted-foreground">
+									Setelah login selesai, jalankan bacaan berkala (komputer harus menyala):
+									<span class="font-mono">node scripts/nacel-companion.ts --watch</span>
+								</p>
+							{/if}
 							<p class="text-[11px] text-muted-foreground">
 								Berlaku sampai {formatDateTime(browserConnectInfo.expiresAt)} dan otomatis hangus setelah
 								dipakai.
@@ -885,14 +901,26 @@
 										</p>
 										{#if ch.connectionMode === 'browser_eksperimen'}
 											<p class="text-xs text-muted-foreground">
-												{ch.hasBrowserSession
-													? 'Sesi cookie terenkripsi tersimpan di brankas · belum terbukti terhadap Instagram sungguhan'
-													: 'Belum ada sesi browser tersimpan'}
+												{#if ch.hasCompanionToken}
+													Pendamping terhubung · terakhir aktif
+													{ch.companionLastSeenAt
+														? formatDateTime(ch.companionLastSeenAt)
+														: 'baru saja'} · sesi tetap lokal (belum terbukti terhadap Instagram sungguhan)
+												{:else if ch.hasBrowserSession}
+													Sesi cookie terenkripsi tersimpan di brankas (mode F) · belum terbukti
+													terhadap Instagram sungguhan
+												{:else}
+													Belum ada pendamping lokal atau sesi browser tersimpan
+												{/if}
 											</p>
 											{#if ch.status === 'perlu_verifikasi'}
 												<p class="text-xs text-orange-700 dark:text-orange-300">
 													Verifikasi dibutuhkan: {ch.browserCheckpointReason ??
-														'Selesaikan checkpoint di browser komputer Anda lalu sambung ulang.'}
+														'Selesaikan checkpoint di browser pendamping Anda (--login) lalu coba lagi.'}
+												</p>
+											{:else if ch.companionStatusReason}
+												<p class="text-xs text-muted-foreground">
+													Keadaan pendamping: {ch.companionStatusReason}
 												</p>
 											{:else if ch.browserCheckpointReason}
 												<p class="text-xs text-muted-foreground">
@@ -946,15 +974,15 @@
 												? 'Verifikasi di komputer saya'
 												: 'Sambung ulang komputer'}
 										</Button>
-										{#if ch.hasBrowserSession}
+										{#if ch.hasCompanionToken || ch.hasBrowserSession}
 											<ActionSheet
-												label="Putuskan sesi"
+												label={ch.hasCompanionToken ? 'Putuskan pendamping' : 'Putuskan sesi'}
 												size="sm"
 												variant="ghost"
 												title={`Putuskan ${ch.displayName}?`}
-												description="Menghapus sesi cookie terenkripsi dari brankas dan mematikan pantauan browser kanal ini."
+												description="Mencabut token pendamping lokal serta menghapus sesi terenkripsi dan mematikan pantauan browser kanal ini."
 												action="?/disconnectBrowser"
-												submitLabel="Putuskan sesi"
+												submitLabel={ch.hasCompanionToken ? 'Putuskan pendamping' : 'Putuskan sesi'}
 											>
 												{#snippet fields()}
 													<input type="hidden" name="channelId" value={ch.id} />

@@ -245,7 +245,8 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 			const startRes = (await a.postKoneksi(koneksiActions.startBrowserConnect, {
 				platform: 'instagram',
 				handle: '@tokoa.ig',
-				displayName: 'IG Eksperimen A'
+				displayName: 'IG Eksperimen A',
+				connectMode: 'upload'
 			})) as { browserConnect: { channelId: string; code: string } };
 
 			expect(startRes.browserConnect.code).toMatch(/^nmbc_[A-Za-z0-9_-]{32}$/);
@@ -335,7 +336,8 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 			const freshValidRes = (await a.postKoneksi(koneksiActions.startBrowserConnect, {
 				channelId,
 				platform: 'instagram',
-				handle: '@tokoa.ig'
+				handle: '@tokoa.ig',
+				connectMode: 'upload'
 			})) as { browserConnect: { code: string } };
 
 			const uploadOk = await completeBrowserSessionUpload(database.app, {
@@ -373,7 +375,8 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 			const raceRes = (await a.postKoneksi(koneksiActions.startBrowserConnect, {
 				channelId,
 				platform: 'instagram',
-				handle: '@tokoa.ig'
+				handle: '@tokoa.ig',
+				connectMode: 'upload'
 			})) as { browserConnect: { code: string } };
 			const racePayloads = [0, 1].map(() =>
 				handleBrowserSessionUploadRequest({
@@ -410,7 +413,8 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 			const streamRes = (await a.postKoneksi(koneksiActions.startBrowserConnect, {
 				channelId,
 				platform: 'instagram',
-				handle: '@tokoa.ig'
+				handle: '@tokoa.ig',
+				connectMode: 'upload'
 			})) as { browserConnect: { code: string } };
 			let chunksRead = 0;
 			const oversizedStream = new ReadableStream<Uint8Array>({
@@ -508,7 +512,8 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 
 			const startRes = (await t.postKoneksi(koneksiActions.startBrowserConnect, {
 				platform: 'instagram',
-				handle: '@rate.uji'
+				handle: '@rate.uji',
+				connectMode: 'upload'
 			})) as { browserConnect: { channelId: string; code: string } };
 
 			let last429: Response | null = null;
@@ -579,7 +584,8 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 			const startRes = (await t.postKoneksi(koneksiActions.startBrowserConnect, {
 				platform: 'instagram',
 				handle: '@toko.uji',
-				displayName: 'Toko Uji Mock'
+				displayName: 'Toko Uji Mock',
+				connectMode: 'upload'
 			})) as { browserConnect: { channelId: string; code: string } };
 			const channelId = startRes.browserConnect.channelId;
 
@@ -762,7 +768,8 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 			const reverifyCode = (await t.postKoneksi(koneksiActions.startBrowserConnect, {
 				channelId,
 				platform: 'instagram',
-				handle: '@toko.uji'
+				handle: '@toko.uji',
+				connectMode: 'upload'
 			})) as { browserConnect: { code: string } };
 			mockSite.setMode('ok');
 			await runConnectSocialBrowser({
