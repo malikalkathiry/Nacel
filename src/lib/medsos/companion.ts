@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { browserObservationSchema, MEDSOS_BROWSER_LIMITS } from './browser.js';
+import { browserObservationSchema, MEDSOS_BROWSER_LIMITS } from './browser.ts';
 
 export const companionTokenPattern = /^nmcp_[A-Za-z0-9_-]{32}$/;
 
