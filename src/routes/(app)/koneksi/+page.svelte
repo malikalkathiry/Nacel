@@ -61,7 +61,7 @@
 	let browserHandle = $state('');
 	let browserDisplayName = $state('');
 
-	const activeProviderOrder: SocialPlatform[] = ['instagram', 'facebook', 'tiktok'];
+	const activeProviderOrder: SocialPlatform[] = ['instagram', 'threads', 'facebook', 'tiktok'];
 	const oauthCards = $derived(
 		activeProviderOrder
 			.map((platform) => data.oauthProviders.find((p) => p.platform === platform))
@@ -781,7 +781,7 @@
 							</div>
 							{#if !provider.configured}
 								<p class="text-xs text-muted-foreground">
-									Aplikasi OAuth {provider.label} belum disiapkan di server.
+									Belum disiapkan: aplikasi OAuth {provider.label} belum disiapkan di server.
 								</p>
 							{/if}
 							<Button

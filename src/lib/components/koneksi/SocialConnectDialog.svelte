@@ -37,7 +37,7 @@
 		errorMessage?: string | null;
 	} = $props();
 
-	const dialogPlatforms: SocialOAuthPlatform[] = ['instagram', 'facebook', 'tiktok'];
+	const dialogPlatforms: SocialOAuthPlatform[] = ['instagram', 'threads', 'facebook', 'tiktok'];
 
 	const platformRequirements: Record<SocialOAuthPlatform, string> = {
 		instagram:
@@ -96,7 +96,11 @@
 			{/if}
 
 			<div class="flex flex-col gap-3">
-				<div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Pilih platform">
+				<div
+					class="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+					role="group"
+					aria-label="Pilih platform"
+				>
 					{#each dialogPlatforms as p (p)}
 						<Button
 							type="button"
@@ -119,7 +123,9 @@
 							<span class="text-xs text-muted-foreground">
 								{activePlatform === 'instagram'
 									? 'Otorisasi resmi Business Login for Instagram (OAuth 2.0) · token tersimpan terenkripsi di brankas'
-									: 'Otorisasi resmi OAuth 2.0 + PKCE · token tersimpan terenkripsi di brankas'}
+									: activePlatform === 'threads'
+										? 'Otorisasi resmi Threads API (OAuth 2.0) · token tersimpan terenkripsi di brankas'
+										: 'Otorisasi resmi OAuth 2.0 + PKCE · token tersimpan terenkripsi di brankas'}
 							</span>
 						</div>
 						{#if activeCount > 0}
@@ -157,7 +163,7 @@
 
 					{#if !activeProvider.configured}
 						<p class="text-xs text-muted-foreground">
-							Belum bisa disambungkan: aplikasi OAuth {activeProvider.label} belum disiapkan di server.
+							Belum disiapkan: aplikasi OAuth {activeProvider.label} belum disiapkan di server.
 						</p>
 						<Button type="button" variant="outline" class="h-11 w-full" disabled>
 							Sambungkan {activeProvider.label}
