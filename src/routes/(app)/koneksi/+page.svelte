@@ -741,13 +741,13 @@
 				</div>
 				<Separator />
 
-				<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+				<div class="grid grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] gap-2">
 					{#each oauthCards as provider (provider.platform)}
 						{@const Icon = platformIcons[provider.platform]}
 						{@const counts = channelCountsByPlatform[provider.platform]}
 						<div class="flex flex-col justify-between gap-3 rounded-xl border bg-muted/30 p-3">
-							<div class="flex items-start justify-between gap-2">
-								<div class="flex items-center gap-2">
+							<div class="flex flex-wrap items-start justify-between gap-2">
+								<div class="flex min-w-0 items-center gap-2">
 									<span class="flex size-8 items-center justify-center rounded-lg border bg-card">
 										<Icon class="size-4" />
 									</span>
@@ -766,11 +766,15 @@
 										Perlu sambung ulang
 									</span>
 								{:else if !provider.configured}
-									<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+									<span
+										class="rounded-full bg-muted px-2 py-0.5 text-[11px] whitespace-nowrap text-muted-foreground"
+									>
 										Nonaktif
 									</span>
 								{:else}
-									<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+									<span
+										class="rounded-full bg-muted px-2 py-0.5 text-[11px] whitespace-nowrap text-muted-foreground"
+									>
 										Belum tersambung
 									</span>
 								{/if}
@@ -815,7 +819,7 @@
 									<span
 										class="rounded-full bg-destructive/15 px-2 py-0.5 text-[11px] font-medium text-destructive"
 									>
-										Nonaktif bawaan (MEDSOS_BROWSER_ENABLED=true untuk menyalakan)
+										Dimatikan oleh pengelola server
 									</span>
 								{/if}
 							</div>
