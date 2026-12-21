@@ -52,9 +52,7 @@ import { maxR1WritesPerRun } from './limits.js';
 
 export type ToolContext = {
 	workspaceId: string;
-	runId: string | null;
-	mcpTokenId?: string;
-	mcpRequestId?: string;
+	runId: string;
 };
 export type ToolOutput =
 	{ ok: true; data: unknown; proposalId?: string } | { ok: false; error: string };
@@ -193,79 +191,6 @@ const schemas = {
 
 export type ToolName = keyof typeof schemas;
 export const toolNames = Object.keys(schemas) as ToolName[];
-
-const toolDescriptions: Record<ToolName, string> = {
-	get_agent_context: 'Ambil ringkasan jumlah produk, kontak, dan usulan menunggu.',
-	list_products: 'Cari dan daftar produk aktif di katalog workspace.',
-	get_stock: 'Ambil stok terkini suatu produk berdasarkan ID.',
-	list_suppliers: 'Cari dan daftar pemasok aktif.',
-	list_purchase_orders: 'Daftar pesanan pembelian terbaru.',
-	list_posters: 'Daftar desain poster Studio terbaru.',
-	list_contacts: 'Cari dan daftar kontak CRM.',
-	get_contact: 'Ambil detail satu kontak berdasarkan ID.',
-	list_leads: 'Cari dan daftar prospek CRM.',
-	get_lead: 'Ambil detail satu prospek berdasarkan ID.',
-	list_deals: 'Daftar transaksi prospek CRM menurut tahap.',
-	get_deal: 'Ambil detail satu transaksi CRM berdasarkan ID.',
-	list_staff: 'Cari dan daftar anggota staf aktif.',
-	list_shift_types: 'Daftar jenis shift kerja.',
-	list_shifts: 'Daftar jadwal shift kerja dalam satu bulan.',
-	list_sales_orders: 'Daftar pesanan penjualan menurut kanal atau status.',
-	get_sales_order: 'Ambil detail pesanan penjualan beserta item.',
-	list_sales_imports: 'Daftar riwayat batch impor penjualan.',
-	list_contact_identities: 'Daftar tautan identitas kanal penjualan ke kontak.',
-	list_cash_accounts: 'Daftar rekening kas dan bank workspace.',
-	list_cash_transactions: 'Daftar transaksi buku kas menurut rekening atau status.',
-	list_cash_categories: 'Daftar kategori pemasukan dan pengeluaran kas.',
-	list_cash_reconciliations: 'Daftar riwayat rekonsiliasi saldo kas.',
-	list_connections: 'Ringkasan status konektor bank, IMAP, medsos, dan token MCP.',
-	list_social_channels: 'Daftar kanal media sosial yang terdaftar.',
-	list_social_posts: 'Daftar posting atau jadwal konten media sosial.',
-	get_social_post: 'Ambil detail satu posting media sosial.',
-	studio_get_design: 'Ambil scene dan metadata lengkap desain poster Studio.',
-	studio_list_assets: 'Daftar font, palet, bentuk, batas kanvas, dan unggahan Studio.',
-	studio_create_design: 'Ajukan pembuatan desain poster Studio baru lewat gerbang.',
-	studio_apply_ops: 'Ajukan perubahan layer atau properti desain Studio lewat gerbang.',
-	studio_render: 'Ajukan render PNG resmi desain Studio.',
-	studio_delete_design: 'Ajukan penghapusan desain poster Studio lewat gerbang R2.',
-	submit_proposal: 'Ajukan usulan mutasi data lewat gerbang persetujuan R1 atau R2.'
-};
-
-export type ToolDefinition = {
-	name: ToolName;
-	description: string;
-	inputSchema: Record<string, unknown>;
-};
-
-const cachedToolDefinitions = new Map<ToolName, ToolDefinition>();
-
-export function getToolDefinition(name: ToolName): ToolDefinition {
-	const cached = cachedToolDefinitions.get(name);
-	if (cached) return cached;
-	const raw = z.toJSONSchema(schemas[name], {
-		io: 'input',
-		unrepresentable: 'any'
-	}) as Record<string, unknown>;
-	const inputSchema = { ...raw };
-	delete inputSchema.$schema;
-	const def: ToolDefinition = {
-		name,
-		description: toolDescriptions[name],
-		inputSchema
-	};
-	cachedToolDefinitions.set(name, def);
-	return def;
-}
-
-const mutationToolSet = new Set<ToolName>([
-	'studio_create_design',
-	'studio_apply_ops',
-	'studio_render',
-	'studio_delete_design',
-	'submit_proposal'
-]);
-
-export const mcpReadOnlyToolNames = toolNames.filter((name) => !mutationToolSet.has(name));
 
 export function isToolName(value: string): value is ToolName {
 	return value in schemas;
@@ -846,41 +771,19 @@ async function submit(
 ) {
 	const definition = findAction(input.actionType);
 	if (definition?.risk === 'R1') {
-		if (context.runId) {
-			const [{ count }] = await db
-				.select({ count: sql<number>`count(*)::int` })
-				.from(proposals)
-				.where(and(eq(proposals.runId, context.runId), eq(proposals.riskClass, 'R1')));
-			if (count >= maxR1WritesPerRun) {
-				return {
-					ok: false,
-					error: 'Batas aksi otomatis per percakapan tercapai. Ajukan lagi di pesan berikutnya.'
-				} as const;
-			}
-		} else {
-			const [{ count }] = await db
-				.select({ count: sql<number>`count(*)::int` })
-				.from(proposals)
-				.where(
-					and(
-						eq(proposals.proposerType, 'agent'),
-						eq(proposals.riskClass, 'R1'),
-						sql`${proposals.createdAt} > now() - interval '1 hour'`
-					)
-				);
-			if (count >= maxR1WritesPerRun) {
-				return {
-					ok: false,
-					error: 'Batas aksi otomatis per jam untuk MCP tercapai.'
-				} as const;
-			}
+		const [{ count }] = await db
+			.select({ count: sql<number>`count(*)::int` })
+			.from(proposals)
+			.where(and(eq(proposals.runId, context.runId), eq(proposals.riskClass, 'R1')));
+		if (count >= maxR1WritesPerRun) {
+			return {
+				ok: false,
+				error: 'Batas aksi otomatis per percakapan tercapai. Ajukan lagi di pesan berikutnya.'
+			} as const;
 		}
 	}
-	const sourceScope = context.runId
-		? `agent:${context.runId}`
-		: `mcp:${context.mcpTokenId ?? 'anon'}:${context.mcpRequestId ?? crypto.randomUUID()}`;
-	const idempotencyKey = `${context.runId ? 'agent' : 'mcp'}:${createHash('sha256')
-		.update(`${sourceScope}:${input.actionType}:${canonicalJson(input.params)}`)
+	const idempotencyKey = `agent:${createHash('sha256')
+		.update(`agent:${context.runId}:${input.actionType}:${canonicalJson(input.params)}`)
 		.digest('hex')}`;
 	const outcome = await submitProposal(
 		db,
@@ -889,7 +792,7 @@ async function submit(
 			actionType: input.actionType,
 			params: input.params,
 			idempotencyKey,
-			...(context.runId ? { runId: context.runId } : {})
+			runId: context.runId
 		}
 	);
 	if (outcome.kind === 'rejected') return { ok: false, error: outcome.message } as const;

@@ -620,8 +620,6 @@ describe('paritas registri aksi', () => {
 			'connector.configure_bank_email',
 			'connector.connect_mailbox',
 			'connector.set_status',
-			'mcp_token.create',
-			'mcp_token.revoke',
 			'social_channel.create',
 			'social_channel.connect_oauth',
 			'social_channel.select_page',

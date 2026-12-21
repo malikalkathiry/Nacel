@@ -920,21 +920,3 @@ export const socialOauthStates = pgTable(
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
 );
-
-export const workspaceMcpTokens = pgTable(
-	'workspace_mcp_tokens',
-	{
-		id: uuid('id').notNull().defaultRandom(),
-		workspaceId: uuid('workspace_id').notNull(),
-		label: text('label').notNull(),
-		scope: text('scope').notNull(),
-		tokenPrefix: text('token_prefix').notNull(),
-		tokenHash: text('token_hash').notNull(),
-		createdBy: uuid('created_by').notNull(),
-		lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
-		revokedAt: timestamp('revoked_at', { withTimezone: true }),
-		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
-	},
-	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
-);

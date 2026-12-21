@@ -1,5 +1,7 @@
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createHermesClient } from '../../worker/hermes.ts';
@@ -311,6 +313,62 @@ describe('koneksi dan detak jantung worker', () => {
 				)
 		);
 		expect(propRow.status).toBe('digantikan');
+		expect(await a.run((db) => verifyAuditChain(db))).toMatchObject({ valid: true });
+	});
+
+	it('menghapus objek MCP lewat migrasi 0041 secara idempoten dan menolak jika tabel masih berisi baris', async () => {
+		const a = await setupTenant('drop-mcp-guard');
+		const dropSql = await readFile(
+			join(process.cwd(), 'migrations', '0041_drop_mcp_connectors.sql'),
+			'utf8'
+		);
+		const recreateSql = await readFile(
+			join(process.cwd(), 'migrations', '0039_mcp_connectors.sql'),
+			'utf8'
+		);
+
+		const stateRes = await database.migrator.query<{
+			table_name: string | null;
+			fn_count: string;
+		}>(
+			`SELECT
+				to_regclass('public.workspace_mcp_tokens')::text AS table_name,
+				(SELECT count(*)::text FROM pg_proc WHERE proname IN ('create_mcp_token', 'revoke_mcp_token', 'resolve_mcp_token')) AS fn_count`
+		);
+		expect(stateRes.rows[0]).toEqual({ table_name: null, fn_count: '0' });
+
+		const client = await database.migrator.connect();
+		try {
+			await client.query('BEGIN');
+			await client.query(dropSql);
+			await client.query(recreateSql);
+			await client.query('SAVEPOINT before_insert');
+			await client.query('SET LOCAL ROLE nacel_gate');
+			await client.query(
+				`INSERT INTO workspace_mcp_tokens (workspace_id, label, scope, token_prefix, token_hash, created_by, expires_at)
+				 VALUES ($1, 'Token Uji', 'read', 'nmcp_test01', $2, $3, now() + interval '1 day')`,
+				[a.workspaceId, 'a'.repeat(64), a.userId]
+			);
+			await client.query('RESET ROLE');
+
+			await client.query('SAVEPOINT before_guarded_drop');
+			await expect(client.query(dropSql)).rejects.toThrow(
+				'workspace_mcp_tokens masih berisi baris'
+			);
+			await client.query('ROLLBACK TO SAVEPOINT before_insert');
+			await client.query(dropSql);
+
+			const afterDrop = await client.query<{ table_name: string | null; fn_count: string }>(
+				`SELECT
+					to_regclass('public.workspace_mcp_tokens')::text AS table_name,
+					(SELECT count(*)::text FROM pg_proc WHERE proname IN ('create_mcp_token', 'revoke_mcp_token', 'resolve_mcp_token')) AS fn_count`
+			);
+			expect(afterDrop.rows[0]).toEqual({ table_name: null, fn_count: '0' });
+			await client.query('ROLLBACK');
+		} finally {
+			client.release();
+		}
+
 		expect(await a.run((db) => verifyAuditChain(db))).toMatchObject({ valid: true });
 	});
 });

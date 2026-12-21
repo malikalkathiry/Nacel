@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { imapSecretKind } from '#lib/connections/connectors.js';
 import { oauthDoneMessages, oauthErrorMessages, socialOAuthPlatforms } from '#lib/medsos/posts.js';
 import { config } from '#lib/server/config.js';
-import { hashMcpToken, mcpScopes, newMcpToken } from '#lib/server/connections/mcp.js';
 import { listConnectionsOverview } from '#lib/server/connections/read.js';
 import { workspaceConnectors } from '#lib/server/db/schema.js';
 import { formParams, handleUserForm, parseRupiah } from '#lib/server/gateway/form.js';
@@ -208,69 +207,5 @@ export const actions: Actions = {
 			channelId,
 			status,
 			...(note !== undefined ? { note } : {})
-		})),
-	createMcpToken: async (event) => {
-		if (!event.locals.session) {
-			return fail(401, { message: 'Sesi tidak ditemukan.' });
-		}
-		const session = event.locals.session;
-		const data = await event.request.formData();
-		const label = typeof data.get('label') === 'string' ? data.get('label') : '';
-		const scopeRaw = typeof data.get('scope') === 'string' ? data.get('scope') : 'read';
-		const rawKey = data.get('idempotencyKey');
-		const idempotencyKey =
-			typeof rawKey === 'string' && z.uuid().safeParse(rawKey).success
-				? rawKey
-				: crypto.randomUUID();
-		const parsed = z
-			.object({
-				label: z.string().trim().min(1).max(80),
-				scope: z.enum(mcpScopes)
-			})
-			.safeParse({ label, scope: scopeRaw });
-		if (!parsed.success) {
-			return fail(400, { message: 'Nama atau cakupan token MCP tidak valid.' });
-		}
-
-		const plaintext = newMcpToken();
-		const tokenPrefix = plaintext.slice(0, 11);
-		const tokenHash = hashMcpToken(plaintext);
-
-		const outcome = await event.locals.withWorkspace((db) =>
-			submitProposal(
-				db,
-				{ workspaceId: session.workspaceId, actor: { type: 'user', id: session.userId } },
-				{
-					actionType: 'mcp_token.create',
-					params: {
-						label: parsed.data.label,
-						scope: parsed.data.scope,
-						tokenPrefix,
-						tokenHash,
-						expiresInDays: 90
-					},
-					idempotencyKey,
-					mode: 'direct'
-				}
-			)
-		);
-
-		if (outcome.kind === 'executed') {
-			return {
-				done: outcome.proposal.summary,
-				createdToken: plaintext,
-				createdTokenLabel: parsed.data.label,
-				createdTokenScope: parsed.data.scope
-			};
-		}
-		if (outcome.kind === 'rejected') {
-			return fail(outcome.code === 'invalid_params' ? 400 : 409, { message: outcome.message });
-		}
-		if (outcome.kind === 'failed') {
-			return fail(422, { message: outcome.proposal.error ?? 'Token MCP gagal dibuat.' });
-		}
-		return fail(409, { message: 'Pembuatan token MCP menunggu persetujuan.' });
-	},
-	revokeMcpToken: (event) =>
-		handleUserForm(event, 'mcp_token.revoke', ({ tokenId }) => ({ tokenId }))
+		}))
 };
