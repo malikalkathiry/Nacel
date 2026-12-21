@@ -6,6 +6,7 @@
 	import History from '@lucide/svelte/icons/history';
 	import SquarePen from '@lucide/svelte/icons/square-pen';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import AttachmentPicker from './AttachmentPicker.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -117,7 +118,7 @@
 	function dropFiles(event: DragEvent) {
 		event.preventDefault();
 		dragging = false;
-		if (!(sending || runActive || blocked)) picker?.addFiles(event.dataTransfer?.files ?? null);
+		if (!(sending || blocked)) picker?.addFiles(event.dataTransfer?.files ?? null);
 	}
 
 	function pasteFiles(event: ClipboardEvent) {
@@ -147,15 +148,16 @@
 		sending = true;
 		formError = null;
 		const body = new FormData();
+		const startNewThread = fresh || runActive;
 		body.set('prompt', draft);
-		body.set('threadId', fresh ? '' : (data.threadId ?? ''));
+		body.set('threadId', startNewThread ? '' : (data.threadId ?? ''));
 		for (const file of files) body.append('files', file);
 		try {
 			const result = await postAction(`${resolve('/(app)/agen')}?/send`, body);
 			if (result.type === 'success') {
 				draft = '';
 				files = [];
-				if (fresh) onSelectThread?.(null);
+				if (startNewThread) onSelectThread?.(null);
 				fresh = false;
 			} else if (result.type === 'failure')
 				formError = (result.data?.message as string | undefined) ?? 'Pesan gagal dikirim.';
@@ -191,10 +193,19 @@
 		}
 	}
 
+	function startFresh() {
+		fresh = true;
+		confirmOpen = false;
+		listOpen = false;
+		formError = null;
+		decisionError = null;
+		files = [];
+	}
+
 	function sendOnEnter(event: KeyboardEvent) {
 		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
 		event.preventDefault();
-		if (sending || runActive || blocked || !draft.trim()) return;
+		if (sending || blocked || !draft.trim()) return;
 		(event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
 	}
 
@@ -251,8 +262,9 @@
 			variant="ghost"
 			size="icon"
 			class="size-9 rounded-full"
-			disabled={sending || runActive || fresh || timeline.length === 0}
-			onclick={() => (fresh = true)}
+			title="Percakapan baru"
+			disabled={sending || fresh || (timeline.length === 0 && !failureText && !runActive)}
+			onclick={startFresh}
 		>
 			<SquarePen class="size-4" />
 			<span class="sr-only">Percakapan baru</span>
@@ -262,9 +274,13 @@
 			variant="ghost"
 			size="icon"
 			class="size-9 rounded-full"
+			title={data.threads.length === 0 ? 'Belum ada riwayat percakapan' : 'Hapus riwayat'}
 			aria-expanded={confirmOpen}
-			disabled={data.threads.length === 0 || runActive}
-			onclick={() => (confirmOpen = !confirmOpen)}
+			disabled={data.threads.length === 0}
+			onclick={() => {
+				listOpen = false;
+				confirmOpen = !confirmOpen;
+			}}
 		>
 			<Trash2 class="size-4" />
 			<span class="sr-only">Hapus riwayat</span>
@@ -277,12 +293,14 @@
 			role="alertdialog"
 			aria-label="Hapus riwayat chat"
 		>
-			<span class="mr-auto">Hapus riwayat chat?</span>
+			<span class="mr-auto">
+				{runActive ? 'Agen masih bekerja pada percakapan aktif.' : 'Hapus riwayat chat?'}
+			</span>
 			<Button
 				type="button"
 				variant="outline"
 				size="sm"
-				disabled={hiding || !data.threadId || fresh}
+				disabled={hiding || !data.threadId || fresh || runActive}
 				onclick={() => hide(false)}
 			>
 				Percakapan ini
@@ -378,18 +396,24 @@
 			{/if}
 		{/each}
 
-		{#if runActive}
-			<div class="flex justify-start">
-				<p
-					class="max-w-[85%] rounded-2xl bg-muted px-4 py-2 text-sm break-words whitespace-pre-wrap"
+		{#if !fresh && runActive}
+			<div class="flex justify-start" role="status" aria-live="polite">
+				<div
+					class="flex max-w-[85%] items-center gap-2.5 rounded-2xl border border-dashed bg-muted/60 px-4 py-2.5 text-sm text-muted-foreground"
 				>
-					{data.liveText ||
-						(data.run?.status === 'antre' ? 'Menunggu giliran…' : 'Agen sedang bekerja…')}
-				</p>
+					<LoaderCircle class="size-4 shrink-0 animate-spin text-primary" />
+					{#if data.liveText}
+						<p class="break-words whitespace-pre-wrap text-foreground">{data.liveText}</p>
+					{:else}
+						<span class="animate-pulse">
+							{data.run?.status === 'antre' ? 'Menunggu giliran…' : 'Agen sedang berpikir…'}
+						</span>
+					{/if}
+				</div>
 			</div>
 		{/if}
 
-		{#if failureText}
+		{#if !fresh && failureText}
 			<p
 				class="rounded-lg border border-destructive/40 px-4 py-3 text-sm text-destructive"
 				role="alert"
@@ -456,7 +480,7 @@
 			bind:this={picker}
 			bind:files
 			{portalTo}
-			disabled={sending || runActive || blocked}
+			disabled={sending || blocked}
 			onReject={(message: string) => {
 				formError = message;
 			}}
@@ -476,7 +500,7 @@
 			type="submit"
 			size="icon"
 			class="size-10 shrink-0 rounded-full"
-			disabled={sending || runActive || blocked || !draft.trim()}
+			disabled={sending || blocked || !draft.trim()}
 		>
 			<ArrowUp class="size-5" />
 			<span class="sr-only">Kirim</span>
