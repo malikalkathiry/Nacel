@@ -4,7 +4,7 @@ export const STUDIO_AGENT_PROMPT_MAX = 2000;
 export const STUDIO_AGENT_RECIPE =
 	'Edit posterId ini (jangan studio_create_design); susun 1 batch ops; tanpa foto=shape+text';
 
-function sanitizePromptLabel(value: string, maxChars: number): string {
+export function sanitizePromptLabel(value: string, maxChars: number): string {
 	const withoutControl = Array.from(value, (ch) => {
 		const code = ch.charCodeAt(0);
 		return code <= 0x1f || (code >= 0x7f && code <= 0x9f) ? ' ' : ch;

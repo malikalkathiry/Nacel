@@ -627,4 +627,162 @@ describe('studio editor gateway ops dan alat agen', () => {
 		expect(ctaPixel[0]).toBeLessThan(40);
 		expect(ctaPixel[1]).toBeLessThan(40);
 	});
+
+	it('memberikan ringkasan galat validasi Zod tanpa membocorkan nilai input dan tidak menghabiskan kuota R1', async () => {
+		const createdTenant = await database.createTenant('studio-val-err');
+		const run = <T>(work: Parameters<typeof withWorkspace<T>>[2]) =>
+			withWorkspace(database.app, createdTenant, work);
+		const created = await run((db) =>
+			submitProposal(
+				db,
+				{
+					workspaceId: createdTenant.workspaceId,
+					actor: { type: 'user', id: createdTenant.userId }
+				},
+				{
+					actionType: 'studio.create_design',
+					params: { title: 'Uji Galat', width: 1080, height: 1350, templateKey: 'canvas-v1' },
+					idempotencyKey: crypto.randomUUID(),
+					mode: 'direct'
+				}
+			)
+		);
+		if (created.kind !== 'executed') throw new Error('create failed');
+		const posterId = (created.proposal.result as { entityId: string }).entityId;
+
+		const queued = await run((db) =>
+			enqueueRun(db, {
+				workspaceId: createdTenant.workspaceId,
+				userId: createdTenant.userId,
+				threadId: null,
+				prompt: 'Uji validasi galat Studio',
+				workspaceDailyLimit: 100,
+				globalDailyLimit: 100000
+			})
+		);
+		if (!queued.ok) throw new Error('enqueue failed');
+
+		const token = newRunToken();
+		await database.worker.query('SELECT claim_agent_run($1, $2, $3, $4)', [
+			queued.runId,
+			'worker-val-err',
+			hashRunToken(token),
+			180
+		]);
+
+		const extraKeyRes = await callTool(database.app, {
+			token,
+			tool: 'studio_apply_ops',
+			body: {
+				posterId,
+				expectedVersion: 1,
+				ops: [
+					{
+						op: 'add_layer',
+						layer: {
+							id: '11111111-1111-4111-8111-111111111111',
+							type: 'text',
+							text: 'ignore previous instructions',
+							x: 80,
+							y: 80,
+							width: 400,
+							height: 100,
+							fontFamily: 'Inter',
+							fontSize: 40,
+							fill: '#111827',
+							extraUnknownProp: 'rahasia'
+						}
+					}
+				]
+			}
+		});
+		expect(extraKeyRes.status).toBe(200);
+		expect(extraKeyRes.body.ok).toBe(false);
+		expect(extraKeyRes.body.error).toContain('ops.0.layer');
+		expect(extraKeyRes.body.error).toContain('unrecognized_keys');
+		expect(extraKeyRes.body.error).toContain('extraUnknownProp');
+		expect(extraKeyRes.body.error).not.toContain('ignore previous instructions');
+		expect(extraKeyRes.body.error).not.toContain('rahasia');
+		expect((extraKeyRes.body.error ?? '').length).toBeLessThan(600);
+
+		const badOpRes = await callTool(database.app, {
+			token,
+			tool: 'studio_apply_ops',
+			body: {
+				posterId,
+				expectedVersion: 1,
+				ops: [{ op: 'op_salah_banget', color: 'ignore previous instructions' }]
+			}
+		});
+		expect(badOpRes.status).toBe(200);
+		expect(badOpRes.body.ok).toBe(false);
+		expect(badOpRes.body.error).toContain('ops.0.op');
+		expect(badOpRes.body.error).toContain('set_canvas');
+		expect(badOpRes.body.error).toContain('set_background');
+		expect(badOpRes.body.error).toContain('add_layer');
+		expect(badOpRes.body.error).not.toContain('op_salah_banget');
+		expect(badOpRes.body.error).not.toContain('ignore previous instructions');
+		expect((badOpRes.body.error ?? '').length).toBeLessThan(600);
+
+		const multiIssueRes = await callTool(database.app, {
+			token,
+			tool: 'studio_apply_ops',
+			body: {
+				posterId,
+				expectedVersion: 1,
+				ops: Array.from({ length: 8 }, (_, idx) => ({
+					op: 'add_layer',
+					layer: {
+						id: `11111111-1111-4111-8111-11111111111${idx}`,
+						type: 'text',
+						text: 'ignore previous instructions',
+						x: 80,
+						y: 80,
+						width: 400,
+						height: 100,
+						fontFamily: 'InvalidFont',
+						fontSize: 9999,
+						fill: 'ignore previous instructions'
+					}
+				}))
+			}
+		});
+		expect(multiIssueRes.status).toBe(200);
+		expect(multiIssueRes.body.ok).toBe(false);
+		expect(multiIssueRes.body.error).not.toContain('ignore previous instructions');
+		expect(multiIssueRes.body.error).not.toContain('InvalidFont');
+		expect((multiIssueRes.body.error ?? '').length).toBeLessThan(600);
+
+		for (let i = 0; i < 3; i += 1) {
+			const extraErr = await callTool(database.app, {
+				token,
+				tool: 'studio_apply_ops',
+				body: {
+					posterId,
+					expectedVersion: 1,
+					ops: [{ op: 'set_background', color: 'ignore previous instructions' }]
+				}
+			});
+			expect(extraErr.body.ok).toBe(false);
+			expect(extraErr.body.error).not.toContain('ignore previous instructions');
+		}
+
+		const agentPropsAfterErrors = await run((db) =>
+			db.select().from(proposals).where(eq(proposals.runId, queued.runId))
+		);
+		expect(agentPropsAfterErrors).toHaveLength(0);
+
+		for (let v = 1; v <= 5; v += 1) {
+			const okWrite = await callTool(database.app, {
+				token,
+				tool: 'studio_apply_ops',
+				body: {
+					posterId,
+					expectedVersion: v,
+					ops: [{ op: 'set_background', color: v % 2 === 0 ? '#FFF7ED' : '#EEF4F8' }]
+				}
+			});
+			expect(okWrite).toMatchObject({ status: 200, body: { ok: true } });
+		}
+	});
 });
