@@ -1177,6 +1177,7 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 			refreshTokenUrl: 'https://graph.threads.com/refresh_access_token',
 			profileUrl: 'https://graph.threads.com/v1.0/me?fields=id,username,name',
 			scopes: ['threads_basic'],
+			monitoringScopes: ['threads_basic', 'threads_manage_insights'],
 			usePkce: false
 		});
 
@@ -1207,6 +1208,28 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 		expect(authUrl.searchParams.get('client_id')).toBe('threads-id-dummy');
 		expect(authUrl.searchParams.get('scope')).toBe('threads_basic');
 		expect(authUrl.searchParams.get('code_challenge')).toBeNull();
+
+		const monitoringStarted = await a.run((db) =>
+			startSocialOAuth(
+				db,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+				{ platform: 'threads', scopePreset: 'monitoring', redirectUri },
+				{ env: threadsEnv, keyRing: ring }
+			)
+		);
+		const monitoringAuthUrl = new URL(monitoringStarted.authorizationUrl);
+		expect(monitoringAuthUrl.searchParams.get('scope')).toBe(
+			'threads_basic,threads_manage_insights'
+		);
+		const capsWithInsightsOnly = channelMonitoringCapabilities({
+			platform: 'threads',
+			status: 'aktif',
+			hasOAuthToken: true,
+			oauthScopes: 'threads_basic,threads_manage_insights'
+		});
+		expect(capsWithInsightsOnly.weeklyInsights.available).toBe(true);
+		expect(capsWithInsightsOnly.comments.available).toBe(false);
+		expect(capsWithInsightsOnly.mentions.available).toBe(false);
 
 		const shortSecret = 'threads-short-secret-111';
 		const longSecret = 'threads-long-secret-222';

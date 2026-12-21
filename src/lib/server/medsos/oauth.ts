@@ -361,7 +361,7 @@ export function getOAuthProviderConfig(
 				? `${base}/v1.0/me?fields=id,username,name`
 				: 'https://graph.threads.com/v1.0/me?fields=id,username,name',
 			scopes: ['threads_basic'],
-			monitoringScopes: ['threads_basic', 'threads_manage_insights', 'threads_read_replies'],
+			monitoringScopes: ['threads_basic', 'threads_manage_insights'],
 			clientParamName: 'client_id',
 			usePkce: false
 		};
