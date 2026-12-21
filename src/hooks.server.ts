@@ -8,7 +8,13 @@ import { withWorkspace } from '#lib/server/db/context.js';
 import { getPool } from '#lib/server/db/index.js';
 
 const toolApiPrefix = '/api/agent/tools/';
-const publicPaths = new Set(['/masuk', '/demo/enter', '/api/demo/exchange']);
+const publicPaths = new Set([
+	'/masuk',
+	'/demo/enter',
+	'/api/demo/exchange',
+	'/privacy',
+	'/data-deletion'
+]);
 
 export const handle: Handle = async ({ event, resolve }) => {
 	if (event.url.pathname.startsWith(toolApiPrefix)) {

@@ -3,6 +3,7 @@ import { createServer as createHttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
+import { handle as hooksHandle } from '../../src/hooks.server.ts';
 import {
 	channelMonitoringCapabilities,
 	medsosOAuthSecretKind
@@ -1051,5 +1052,23 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 		expect(expiredCh.status).toBe('perlu_sambung_ulang');
 		expect(expiredCh.note).toContain('kedaluwarsa');
 		expect(await a.run((db) => verifyAuditChain(db))).toMatchObject({ valid: true });
+
+		for (const publicPath of ['/privacy', '/data-deletion']) {
+			const res = await hooksHandle({
+				event: {
+					request: new Request(`https://app.nacel.test${publicPath}`, { method: 'GET' }),
+					url: new URL(`https://app.nacel.test${publicPath}`),
+					cookies: {
+						get: () => undefined,
+						set: () => {},
+						delete: () => {},
+						serialize: () => ''
+					},
+					locals: {}
+				} as never,
+				resolve: () => Promise.resolve(new Response('ok', { status: 200 }))
+			});
+			expect(res.status).toBe(200);
+		}
 	});
 });
