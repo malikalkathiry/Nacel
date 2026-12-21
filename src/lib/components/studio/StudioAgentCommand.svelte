@@ -135,7 +135,6 @@
 		<Textarea
 			rows={2}
 			maxlength={1600}
-			placeholder="Contoh: Perbesar teks promo dan ubah latar jadi krem hangat…"
 			bind:value={instruction}
 			onkeydown={handleKeydown}
 			class="min-h-11 resize-none text-sm"

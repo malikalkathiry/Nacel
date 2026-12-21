@@ -5,6 +5,8 @@
 	import { resolve } from '$app/paths';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Download from '@lucide/svelte/icons/download';
+	import PanelRightClose from '@lucide/svelte/icons/panel-right-close';
+	import PanelRightOpen from '@lucide/svelte/icons/panel-right-open';
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import Redo2 from '@lucide/svelte/icons/redo-2';
 	import Shapes from '@lucide/svelte/icons/shapes';
@@ -102,6 +104,7 @@
 	let feedback = $state('');
 	let errorMsg = $state('');
 	let zoom = $state(0.45);
+	let agentColumnOpen = $state(true);
 	let autoEditId = $state<string | null>(null);
 	let typingKey: string | null = null;
 	let typingFallback = '';
@@ -693,6 +696,22 @@
 			{/if}
 			<Button
 				type="button"
+				variant="outline"
+				size="icon"
+				class="hidden size-10 md:inline-flex"
+				aria-expanded={agentColumnOpen}
+				onclick={() => (agentColumnOpen = !agentColumnOpen)}
+			>
+				{#if agentColumnOpen}
+					<PanelRightClose class="size-4" />
+					<span class="sr-only">Sembunyikan agen</span>
+				{:else}
+					<PanelRightOpen class="size-4" />
+					<span class="sr-only">Tampilkan agen</span>
+				{/if}
+			</Button>
+			<Button
+				type="button"
 				variant="destructive"
 				class="h-10"
 				disabled={saving || rendering || poster.status === 'merender'}
@@ -1026,34 +1045,37 @@
 					/>
 				{/if}
 			</div>
-
-			<StudioAgentCommand
-				posterId={poster.id}
-				{title}
-				version={poster.version}
-				width={scene.width}
-				height={scene.height}
-				layerCount={scene.layers.length}
-				{selectedLayer}
-			/>
 		</section>
 
-		<StudioInspector
-			{scene}
-			{selectedLayer}
-			{selectedId}
-			{products}
-			onSelect={(id: string | null) => {
-				selectedId = id;
-			}}
-			onUpdateLayer={updateLayer}
-			onLiveText={commitLiveText}
-			onFinishText={finishLiveText}
-			onSetBackground={(color: string) => commitScene({ ...scene, background: { color } })}
-			onMoveLayer={moveLayer}
-			onDuplicateLayer={duplicateLayer}
-			onDeleteLayer={deleteLayer}
-		/>
+		<div class="flex flex-col gap-4">
+			{#if agentColumnOpen}
+				<StudioAgentCommand
+					posterId={poster.id}
+					{title}
+					version={poster.version}
+					width={scene.width}
+					height={scene.height}
+					layerCount={scene.layers.length}
+					{selectedLayer}
+				/>
+			{/if}
+			<StudioInspector
+				{scene}
+				{selectedLayer}
+				{selectedId}
+				{products}
+				onSelect={(id: string | null) => {
+					selectedId = id;
+				}}
+				onUpdateLayer={updateLayer}
+				onLiveText={commitLiveText}
+				onFinishText={finishLiveText}
+				onSetBackground={(color: string) => commitScene({ ...scene, background: { color } })}
+				onMoveLayer={moveLayer}
+				onDuplicateLayer={duplicateLayer}
+				onDeleteLayer={deleteLayer}
+			/>
+		</div>
 	</div>
 
 	<div class="flex flex-col gap-3 md:hidden">

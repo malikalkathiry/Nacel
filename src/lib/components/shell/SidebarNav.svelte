@@ -1,12 +1,21 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
 	import Logo from '#lib/components/brand/Logo.svelte';
 	import { cn } from '#lib/utils.js';
 	import { isActive, navigation, resolveStatic } from '#lib/navigation.js';
 	import type { Account } from './account';
 
-	let { account, onNavigate }: { account: Account; onNavigate?: () => void } = $props();
+	let {
+		account,
+		onNavigate,
+		onCollapse
+	}: {
+		account: Account;
+		onNavigate?: () => void;
+		onCollapse?: () => void;
+	} = $props();
 
 	const displayName = $derived(account.name ?? account.email);
 	const initials = $derived(displayName.trim().slice(0, 2).toUpperCase());
@@ -16,13 +25,25 @@
 <div class="flex h-full flex-col gap-4 p-3">
 	<div class="flex h-12 items-center gap-2 px-2">
 		<Logo size={32} />
-		<span class="text-base font-semibold">Nacel</span>
+		<span class="flex-1 text-base font-semibold">Nacel</span>
+		{#if onCollapse}
+			<button
+				type="button"
+				onclick={onCollapse}
+				class="flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+			>
+				<PanelLeftClose class="size-4" />
+				<span class="sr-only">Sembunyikan menu</span>
+			</button>
+		{/if}
 	</div>
 
 	<nav class="flex flex-1 flex-col gap-4 overflow-y-auto" aria-label="Menu utama">
 		{#each navigation as group (group.label)}
 			<div class="flex flex-col gap-0.5">
-				<p class="px-2 py-1 text-xs font-medium text-muted-foreground">{group.label}</p>
+				<p class="px-3 py-1 text-[11px] font-semibold tracking-wider text-primary uppercase">
+					{group.label}
+				</p>
 				{#each group.items as item (item.href)}
 					{@const href = resolveStatic(item.href)}
 					{@const active = isActive(page.url.pathname, href)}
@@ -31,8 +52,8 @@
 						onclick={onNavigate}
 						aria-current={active ? 'page' : undefined}
 						class={cn(
-							'flex h-10 items-center gap-3 rounded-md px-2 text-sm transition-colors hover:bg-sidebar-accent',
-							active && 'bg-sidebar-accent font-medium'
+							'flex h-10 items-center gap-3 rounded-full border border-transparent px-3 text-sm transition-colors hover:bg-sidebar-accent',
+							active && 'border-foreground/40 font-medium'
 						)}
 					>
 						<item.icon class="size-4 shrink-0" />
