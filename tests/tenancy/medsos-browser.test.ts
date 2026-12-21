@@ -41,6 +41,7 @@ import {
 	runConnectSocialBrowser
 } from '../../scripts/connect-social.ts';
 import {
+	BROWSER_READER_INACTIVE_REASON,
 	buildWorkerBrowserLaunchArgs,
 	isBrowserNoSandboxAllowed,
 	runIsolatedBrowserExtraction
@@ -563,7 +564,7 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 					platform: 'instagram',
 					targetUrl: 'https://www.instagram.com/toko/'
 				})
-			).rejects.toThrow('Sandbox browser tidak tersedia di server ini.');
+			).rejects.toThrow(BROWSER_READER_INACTIVE_REASON);
 
 			const childEnv = buildIsolatedBrowserChildEnv(512);
 			expect(childEnv.DATABASE_URL).toBeUndefined();
@@ -628,10 +629,20 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 			expect(defaultOffSkip).toEqual({ ok: false, skipped: 'disabled_global' });
 
 			const prevNoSandboxEnv = process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX;
+			const auditsBeforeBlocked = await t.run((db) => db.select().from(auditEvents));
 			process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX = '1';
-			let syncNoSandboxRefused: Awaited<ReturnType<typeof syncExperimentalBrowserChannel>>;
+			let syncNoSandboxFirst: Awaited<ReturnType<typeof syncExperimentalBrowserChannel>>;
+			let syncNoSandboxRepeat: Awaited<ReturnType<typeof syncExperimentalBrowserChannel>>;
 			try {
-				syncNoSandboxRefused = await syncExperimentalBrowserChannel(database.worker, channelId, {
+				syncNoSandboxFirst = await syncExperimentalBrowserChannel(database.worker, channelId, {
+					enabled: () => true,
+					keyRing: testKeyRing,
+					targetUrlOverride: `${mockSite.baseUrl}/dashboard`,
+					allowLocalhostForTest: true,
+					ignoreDelayForTest: true,
+					source: 'situs_tiruan'
+				});
+				syncNoSandboxRepeat = await syncExperimentalBrowserChannel(database.worker, channelId, {
 					enabled: () => true,
 					keyRing: testKeyRing,
 					targetUrlOverride: `${mockSite.baseUrl}/dashboard`,
@@ -643,23 +654,28 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 				if (prevNoSandboxEnv === undefined) delete process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX;
 				else process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX = prevNoSandboxEnv;
 			}
-			expect(syncNoSandboxRefused).toEqual({
-				ok: true,
-				status: 'perlu_verifikasi',
-				snapshot: null,
-				checkpointReason: 'Sandbox browser tidak tersedia di server ini.'
+			expect(syncNoSandboxFirst).toEqual({
+				ok: false,
+				skipped: 'sandbox_unavailable',
+				reason: BROWSER_READER_INACTIVE_REASON
+			});
+			expect(syncNoSandboxRepeat).toEqual({
+				ok: false,
+				skipped: 'sandbox_unavailable',
+				reason: BROWSER_READER_INACTIVE_REASON
 			});
 			const chBlockedSandbox = (await t.run((db) => listSocialChannels(db)))[0];
-			expect(chBlockedSandbox.status).toBe('perlu_verifikasi');
-			expect(chBlockedSandbox.browserCheckpointReason).toBe(
-				'Sandbox browser tidak tersedia di server ini.'
-			);
-
-			await t.run((db) =>
-				db
-					.update(socialChannels)
-					.set({ status: 'aktif', version: sql`${socialChannels.version} + 1` })
-					.where(eq(socialChannels.id, channelId))
+			expect(chBlockedSandbox.status).toBe('aktif');
+			expect(chBlockedSandbox.browserCheckpointReason).toBe(BROWSER_READER_INACTIVE_REASON);
+			expect(chBlockedSandbox.browserDailyCount).toBe(0);
+			const auditsAfterBlocked = await t.run((db) => db.select().from(auditEvents));
+			expect(auditsAfterBlocked.length - auditsBeforeBlocked.length).toBe(1);
+			const loadedBlocked = (await t.loadKoneksi()) as {
+				channels: Array<{ status: string; browserCheckpointReason: string | null }>;
+			};
+			expect(loadedBlocked.channels[0].status).toBe('aktif');
+			expect(loadedBlocked.channels[0].browserCheckpointReason).toBe(
+				BROWSER_READER_INACTIVE_REASON
 			);
 
 			process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX = 'true';

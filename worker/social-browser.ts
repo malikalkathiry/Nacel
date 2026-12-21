@@ -15,6 +15,7 @@ import type { SocialPlatform } from '../src/lib/medsos/posts.ts';
 import type { SecretsKeyRing } from '../src/lib/server/vault/crypto.ts';
 import { getWorkerSecretsKeyRing } from './secrets.ts';
 import {
+	BROWSER_READER_INACTIVE_REASON,
 	BrowserWorkerError,
 	isBrowserNoSandboxAllowed,
 	type BrowserChildRequest,
@@ -112,7 +113,7 @@ export async function buildBrowserTargetUrl(
 export function sanitizeBrowserSyncError(error: unknown): string {
 	if (error instanceof BrowserWorkerError) {
 		if (error.code === 'sandbox_tidak_tersedia') {
-			return 'Sandbox browser tidak tersedia di server ini.';
+			return BROWSER_READER_INACTIVE_REASON;
 		}
 		if (error.code === 'browser_timeout') return 'Pembacaan browser melewati batas waktu.';
 		if (error.code === 'browser_memori') return 'Penggunaan memori browser melewati batas.';
@@ -364,11 +365,98 @@ export type SyncBrowserChannelResult =
 				| 'no_secret';
 	  }
 	| {
+			ok: false;
+			skipped: 'sandbox_unavailable';
+			reason: string;
+	  }
+	| {
 			ok: true;
 			status: 'aktif' | 'perlu_verifikasi' | 'perlu_sambung_ulang';
 			snapshot: BrowserObservationSnapshot | null;
 			checkpointReason: string | null;
 	  };
+
+async function recordServerReaderInactive(input: {
+	pool: pg.Pool;
+	workspaceId: string;
+	channelId: string;
+	previousStatus: string;
+	previousVersion: number;
+	usedToday: number;
+	syncDate: string;
+}): Promise<SyncBrowserChannelResult> {
+	await inWorkspaceTx(input.pool, input.workspaceId, async (client) => {
+		const { rows } = await client.query<{
+			browser_checkpoint_reason: string | null;
+			browser_daily_date: string | Date | null;
+		}>(
+			`SELECT browser_checkpoint_reason, browser_daily_date
+			 FROM social_channels
+			 WHERE workspace_id = $1 AND id = $2
+			 FOR UPDATE`,
+			[input.workspaceId, input.channelId]
+		);
+		const current = rows[0];
+		const alreadyRecordedThisPeriod =
+			current?.browser_checkpoint_reason === BROWSER_READER_INACTIVE_REASON &&
+			formatDateKey(current.browser_daily_date) === input.syncDate;
+
+		if (alreadyRecordedThisPeriod) {
+			await client.query(
+				`UPDATE social_channels
+				 SET browser_last_sync_at = now(),
+				     updated_at = now()
+				 WHERE workspace_id = $1 AND id = $2`,
+				[input.workspaceId, input.channelId]
+			);
+			return;
+		}
+
+		await client.query(
+			`UPDATE social_channels
+			 SET browser_checkpoint_reason = $3,
+			     browser_last_sync_at = now(),
+			     browser_daily_date = $4::date,
+			     browser_daily_count = $5,
+			     version = version + 1,
+			     updated_at = now()
+			 WHERE workspace_id = $1 AND id = $2`,
+			[
+				input.workspaceId,
+				input.channelId,
+				BROWSER_READER_INACTIVE_REASON,
+				input.syncDate,
+				input.usedToday
+			]
+		);
+
+		await client.query(
+			`SELECT append_audit('system', NULL, $1, 'social_channel', $2::uuid, NULL, $3::jsonb, $4::jsonb)`,
+			[
+				'gagal',
+				input.channelId,
+				JSON.stringify({
+					status: input.previousStatus,
+					browserDailyCount: input.usedToday,
+					version: input.previousVersion
+				}),
+				JSON.stringify({
+					status: input.previousStatus,
+					readerState: 'nonaktif_server',
+					reason: BROWSER_READER_INACTIVE_REASON,
+					browserDailyCount: input.usedToday,
+					version: input.previousVersion + 1
+				})
+			]
+		);
+	});
+
+	return {
+		ok: false,
+		skipped: 'sandbox_unavailable',
+		reason: BROWSER_READER_INACTIVE_REASON
+	};
+}
 
 async function persistBrowserSyncOutcome(input: {
 	pool: pg.Pool;
@@ -478,21 +566,14 @@ export async function syncExperimentalBrowserChannel(
 				? options.allowNoSandbox() === true
 				: isBrowserNoSandboxAllowed();
 		if (!noSandboxAllowed) {
-			return await persistBrowserSyncOutcome({
+			return await recordServerReaderInactive({
 				pool,
 				workspaceId: channel.workspace_id,
 				channelId: channel.id,
 				previousStatus: channel.status,
 				previousVersion: channel.version,
 				usedToday,
-				syncDate,
-				incrementDailyCount: false,
-				outcome: {
-					ok: true,
-					status: 'perlu_verifikasi',
-					checkpointReason: 'Sandbox browser tidak tersedia di server ini.',
-					snapshot: null
-				}
+				syncDate
 			});
 		}
 
@@ -576,12 +657,21 @@ export async function syncExperimentalBrowserChannel(
 				}
 			);
 		} catch (error) {
+			if (error instanceof BrowserWorkerError && error.code === 'sandbox_tidak_tersedia') {
+				return await recordServerReaderInactive({
+					pool,
+					workspaceId: channel.workspace_id,
+					channelId: channel.id,
+					previousStatus: channel.status,
+					previousVersion: channel.version,
+					usedToday,
+					syncDate
+				});
+			}
 			const reason = sanitizeBrowserSyncError(error);
-			const isSandboxUnavailable =
-				error instanceof BrowserWorkerError && error.code === 'sandbox_tidak_tersedia';
 			outcome = {
 				ok: true,
-				status: isSandboxUnavailable ? 'perlu_verifikasi' : 'perlu_sambung_ulang',
+				status: 'perlu_sambung_ulang',
 				checkpointReason: reason,
 				snapshot: null
 			};

@@ -17,6 +17,8 @@ export class BrowserWorkerError extends Error {
 	}
 }
 
+export const BROWSER_READER_INACTIVE_REASON = 'Pembaca belum aktif di server ini.';
+
 export function isBrowserNoSandboxAllowed(
 	value = process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX
 ): boolean {
@@ -82,10 +84,7 @@ export async function runIsolatedBrowserExtraction(
 	req: BrowserChildRequest
 ): Promise<BrowserChildSuccess> {
 	if (req.allowNoSandbox !== true) {
-		throw new BrowserWorkerError(
-			'sandbox_tidak_tersedia',
-			'Sandbox browser tidak tersedia di server ini.'
-		);
+		throw new BrowserWorkerError('sandbox_tidak_tersedia', BROWSER_READER_INACTIVE_REASON);
 	}
 
 	const keyRing: SecretsKeyRing = {

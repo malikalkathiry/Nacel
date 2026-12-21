@@ -876,6 +876,10 @@
 													Verifikasi dibutuhkan: {ch.browserCheckpointReason ??
 														'Selesaikan checkpoint di browser komputer Anda lalu sambung ulang.'}
 												</p>
+											{:else if ch.browserCheckpointReason}
+												<p class="text-xs text-muted-foreground">
+													Keadaan pembaca: {ch.browserCheckpointReason}
+												</p>
 											{/if}
 										{:else if ch.hasOAuthToken}
 											<p class="text-xs text-muted-foreground">OAuth tersimpan terenkripsi</p>

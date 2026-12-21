@@ -191,6 +191,11 @@
 							{#if ch.pageName}
 								<span class="truncate text-xs text-muted-foreground">Page: {ch.pageName}</span>
 							{/if}
+							{#if ch.connectionMode === 'browser_eksperimen' && ch.browserCheckpointReason && ch.status !== 'perlu_verifikasi'}
+								<span class="text-xs text-muted-foreground">
+									Keadaan pembaca: {ch.browserCheckpointReason}
+								</span>
+							{/if}
 						</div>
 						<div class="flex flex-wrap items-center justify-between gap-2">
 							<span
@@ -217,6 +222,11 @@
 								</p>
 								{#if ch.pageName}
 									<p class="truncate text-xs text-muted-foreground">Page: {ch.pageName}</p>
+								{/if}
+								{#if ch.connectionMode === 'browser_eksperimen' && ch.browserCheckpointReason && ch.status !== 'perlu_verifikasi'}
+									<p class="text-xs text-muted-foreground">
+										Keadaan pembaca: {ch.browserCheckpointReason}
+									</p>
 								{/if}
 							</div>
 							<span
