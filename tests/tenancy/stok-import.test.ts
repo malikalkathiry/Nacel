@@ -159,7 +159,9 @@ describe('impor CSV stok produk & pemasok (ledger, R1/R2, idempotensi, RLS)', ()
 						sku: 'KP-001',
 						name: 'Kopi Arabika Premium',
 						unit: 'bag',
-						sellPriceIdr: 52000
+						sellPriceIdr: 52000,
+						initialStock: '20',
+						locationName: 'Rak Depan'
 					}
 				]
 			})
@@ -183,6 +185,12 @@ describe('impor CSV stok produk & pemasok (ledger, R1/R2, idempotensi, RLS)', ()
 		);
 		expect(updatedKopi.name).toBe('Kopi Arabika Premium');
 		expect(updatedKopi.sellPriceIdr).toBe(52000);
+
+		const prodsAfterUpdate = await a.run(listProducts);
+		const kopiAfterUpdate = prodsAfterUpdate.find((p) => p.sku === 'KP-001');
+		expect(kopiAfterUpdate?.quantityOnHand).toBe('20.000');
+		const movesAfterUpdate = await a.run((db) => db.select().from(stockMovements));
+		expect(movesAfterUpdate).toHaveLength(1);
 
 		expect((await a.run(verifyAuditChain)).valid).toBe(true);
 	});

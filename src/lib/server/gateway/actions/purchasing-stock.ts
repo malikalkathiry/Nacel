@@ -551,7 +551,9 @@ const catalogImportProducts = define({
 						]
 					: []),
 				...(stockRows > 0
-					? [`Mencatat stok awal untuk ${stockRows} baris ke buku besar pergerakan stok.`]
+					? [
+							`Mencatat stok awal untuk produk baru dari ${stockRows} baris ke buku besar pergerakan stok.`
+						]
 					: [])
 			]
 		};
@@ -658,7 +660,12 @@ const catalogImportProducts = define({
 					targetId = existing.id;
 					if (firstEntityId === context.workspaceId) firstEntityId = targetId;
 					updated += 1;
-					rowResults.push({ rowNo: row.rowNo, label: row.name, status: 'diperbarui' });
+					rowResults.push({
+						rowNo: row.rowNo,
+						label: row.name,
+						status: 'diperbarui',
+						...(hasStock ? { reason: 'Stok awal dilewati karena produk sudah ada.' } : {})
+					});
 				} else {
 					const [created] = await db
 						.insert(products)
@@ -680,7 +687,7 @@ const catalogImportProducts = define({
 					rowResults.push({ rowNo: row.rowNo, label: row.name, status: 'diimpor' });
 				}
 
-				if (hasStock && row.initialStock) {
+				if (!existing && hasStock && row.initialStock) {
 					await db
 						.insert(stockMovements)
 						.values({
