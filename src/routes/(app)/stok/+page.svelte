@@ -50,7 +50,7 @@
 	emptyDescription="Tambahkan produk pertamamu, atau minta agen mencatatnya."
 	agentRequest={{ label: 'Minta agen mencatat produk', prompt: 'Catat produk baru: ' }}
 	icon={Package}
-	hasData={data.products.length > 0 || data.locations.length > 0}
+	hasData={true}
 >
 	{#snippet actions()}
 		<StokCsvImportDialog mode="products" action="?/importProducts" existingKeys={existingSkus} />
@@ -85,14 +85,90 @@
 			Lokasi: {[...locationPaths.values()].join(', ')}
 		</p>
 	{/if}
+	<div class="hidden overflow-x-auto rounded-xl border bg-card md:block">
+		<table class="w-full text-left text-sm">
+			<thead class="border-b bg-muted/40 text-xs text-muted-foreground">
+				<tr>
+					<th class="px-4 py-3 font-medium">Nama produk</th>
+					<th class="px-4 py-3 font-medium">SKU</th>
+					<th class="px-4 py-3 font-medium">Harga jual</th>
+					<th class="px-4 py-3 font-medium">Lokasi &amp; batch</th>
+					<th class="px-4 py-3 text-right font-medium">Stok</th>
+					<th class="px-4 py-3 font-medium">Status</th>
+					<th class="px-4 py-3 text-right font-medium">Aksi</th>
+				</tr>
+			</thead>
+			<tbody class="divide-y">
+				{#if visible.length === 0}
+					<tr>
+						<td colspan="7" class="px-4 py-10 text-center text-sm text-muted-foreground">
+							{data.products.length === 0
+								? 'Belum ada produk. Tambahkan produk, impor CSV, atau minta agen mencatatnya untuk mengisi kolom di atas.'
+								: 'Tidak ada produk pada saringan ini.'}
+						</td>
+					</tr>
+				{:else}
+					{#each visible as product (product.id)}
+						<tr class="hover:bg-muted/40">
+							<td class="px-4 py-3 font-medium">{product.name}</td>
+							<td class="px-4 py-3 text-muted-foreground">{product.sku ?? '—'}</td>
+							<td class="px-4 py-3 tabular-nums">
+								{product.sellPriceIdr === null ? '—' : formatRupiah(product.sellPriceIdr)}
+							</td>
+							<td class="px-4 py-3 text-xs text-muted-foreground">
+								{#if bucketsOf(product.id).length === 0}
+									—
+								{:else}
+									<div class="flex flex-col gap-0.5">
+										{#each bucketsOf(product.id) as bucket, index (index)}
+											<span class={bucket.expired ? 'text-destructive' : ''}>
+												{[
+													bucket.locationId ? locationPaths.get(bucket.locationId) : null,
+													bucket.batch ? `Batch ${bucket.batch}` : null,
+													bucket.expiresOn ? `Kedaluwarsa ${formatDate(bucket.expiresOn)}` : null
+												]
+													.filter(Boolean)
+													.join(' · ') || 'Tanpa lokasi'}: {formatQuantity(bucket.quantityOnHand)}
+											</span>
+										{/each}
+									</div>
+								{/if}
+							</td>
+							<td class="px-4 py-3 text-right font-medium tabular-nums">
+								{formatQuantity(product.quantityOnHand)}
+								{product.unit}
+							</td>
+							<td class="px-4 py-3">
+								{#if Number(product.quantityOnHand) <= 0}
+									<span class="text-xs font-medium text-destructive">Habis</span>
+								{:else if isLow(product)}
+									<span class="text-xs font-medium text-destructive">Menipis</span>
+								{:else}
+									<span class="text-xs text-muted-foreground">Tersedia</span>
+								{/if}
+							</td>
+							<td class="px-4 py-3">
+								<div class="flex justify-end gap-2">
+									{@render productActions(product)}
+								</div>
+							</td>
+						</tr>
+					{/each}
+				{/if}
+			</tbody>
+		</table>
+	</div>
+
 	{#if visible.length === 0}
-		<p class="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+		<p
+			class="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground md:hidden"
+		>
 			{data.products.length === 0
 				? 'Belum ada produk. Tambahkan produk pertamamu.'
 				: 'Tidak ada produk pada saringan ini.'}
 		</p>
 	{:else}
-		<ul class="flex flex-col divide-y rounded-xl border bg-card">
+		<ul class="flex flex-col divide-y rounded-xl border bg-card md:hidden">
 			{#each visible as product (product.id)}
 				<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
 					<div class="flex min-w-0 flex-col">
@@ -128,83 +204,87 @@
 								<span class="text-xs font-medium text-destructive">Menipis</span>
 							{/if}
 						</div>
-						<ActionSheet
-							label="Harga jual"
-							variant="outline"
-							size="sm"
-							title={`Harga jual ${product.name}`}
-							description="Dipakai Studio poster. Poster yang sudah dirender dengan harga lama harus dirender ulang."
-							action="?/setSellPrice"
-							submitLabel="Simpan harga"
-						>
-							{#snippet fields()}
-								<input type="hidden" name="productId" value={product.id} />
-								<Field label="Harga jual (Rp)" id={`harga-jual-${product.id}`}>
-									<Input
-										id={`harga-jual-${product.id}`}
-										name="sellPriceIdr"
-										inputmode="numeric"
-										required
-										value={product.sellPriceIdr ?? ''}
-									/>
-								</Field>
-							{/snippet}
-						</ActionSheet>
-						<ActionSheet
-							label="Sesuaikan"
-							variant="outline"
-							size="sm"
-							title={`Sesuaikan stok ${product.name}`}
-							description="Perubahan dicatat sebagai pergerakan baru di buku stok dan masuk Audit."
-							action="?/adjustStock"
-							submitLabel="Simpan penyesuaian"
-						>
-							{#snippet fields()}
-								<input type="hidden" name="productId" value={product.id} />
-								<Field label="Jenis" id={`jenis-${product.id}`}>
-									<Select id={`jenis-${product.id}`} name="direction" required>
-										<option value="tambah">Tambah stok</option>
-										<option value="kurang">Kurangi stok</option>
-										<option value="rusak">Barang rusak</option>
-									</Select>
-								</Field>
-								<Field label={`Jumlah (${product.unit})`} id={`qty-${product.id}`}>
-									<Input
-										id={`qty-${product.id}`}
-										name="qty"
-										inputmode="decimal"
-										required
-										pattern="\d{'{1,11}'}([.,]\d{'{1,3}'})?"
-										placeholder="Contoh: 12"
-									/>
-								</Field>
-								{#if data.locations.length > 0}
-									<Field label="Lokasi (opsional)" id={`lokasi-${product.id}`}>
-										<Select id={`lokasi-${product.id}`} name="locationId">
-											<option value="">Tanpa lokasi</option>
-											{#each data.locations as location (location.id)}
-												<option value={location.id}>{locationPaths.get(location.id)}</option>
-											{/each}
-										</Select>
-									</Field>
-								{/if}
-								<Field label="Batch (opsional)" id={`batch-${product.id}`}>
-									<Input id={`batch-${product.id}`} name="batch" maxlength={60} />
-								</Field>
-								<Field label="Kedaluwarsa (opsional)" id={`exp-${product.id}`}>
-									<Input id={`exp-${product.id}`} name="expiresOn" type="date" />
-								</Field>
-								<Field label="Catatan (opsional)" id={`catatan-${product.id}`}>
-									<Input id={`catatan-${product.id}`} name="note" maxlength={300} />
-								</Field>
-							{/snippet}
-						</ActionSheet>
+						{@render productActions(product)}
 					</div>
 				</li>
 			{/each}
 		</ul>
 	{/if}
 </ModulePage>
+
+{#snippet productActions(product: Product)}
+	<ActionSheet
+		label="Harga jual"
+		variant="outline"
+		size="sm"
+		title={`Harga jual ${product.name}`}
+		description="Dipakai Studio poster. Poster yang sudah dirender dengan harga lama harus dirender ulang."
+		action="?/setSellPrice"
+		submitLabel="Simpan harga"
+	>
+		{#snippet fields()}
+			<input type="hidden" name="productId" value={product.id} />
+			<Field label="Harga jual (Rp)" id={`harga-jual-${product.id}`}>
+				<Input
+					id={`harga-jual-${product.id}`}
+					name="sellPriceIdr"
+					inputmode="numeric"
+					required
+					value={product.sellPriceIdr ?? ''}
+				/>
+			</Field>
+		{/snippet}
+	</ActionSheet>
+	<ActionSheet
+		label="Sesuaikan"
+		variant="outline"
+		size="sm"
+		title={`Sesuaikan stok ${product.name}`}
+		description="Perubahan dicatat sebagai pergerakan baru di buku stok dan masuk Audit."
+		action="?/adjustStock"
+		submitLabel="Simpan penyesuaian"
+	>
+		{#snippet fields()}
+			<input type="hidden" name="productId" value={product.id} />
+			<Field label="Jenis" id={`jenis-${product.id}`}>
+				<Select id={`jenis-${product.id}`} name="direction" required>
+					<option value="tambah">Tambah stok</option>
+					<option value="kurang">Kurangi stok</option>
+					<option value="rusak">Barang rusak</option>
+				</Select>
+			</Field>
+			<Field label={`Jumlah (${product.unit})`} id={`qty-${product.id}`}>
+				<Input
+					id={`qty-${product.id}`}
+					name="qty"
+					inputmode="decimal"
+					required
+					pattern="\d{'{1,11}'}([.,]\d{'{1,3}'})?"
+					placeholder="Contoh: 12"
+				/>
+			</Field>
+			{#if data.locations.length > 0}
+				<Field label="Lokasi (opsional)" id={`lokasi-${product.id}`}>
+					<Select id={`lokasi-${product.id}`} name="locationId">
+						<option value="">Tanpa lokasi</option>
+						{#each data.locations as location (location.id)}
+							<option value={location.id}>{locationPaths.get(location.id)}</option>
+						{/each}
+					</Select>
+				</Field>
+			{/if}
+			<Field label="Batch (opsional)" id={`batch-${product.id}`}>
+				<Input id={`batch-${product.id}`} name="batch" maxlength={60} />
+			</Field>
+			<Field label="Kedaluwarsa (opsional)" id={`exp-${product.id}`}>
+				<Input id={`exp-${product.id}`} name="expiresOn" type="date" />
+			</Field>
+			<Field label="Catatan (opsional)" id={`catatan-${product.id}`}>
+				<Input id={`catatan-${product.id}`} name="note" maxlength={300} />
+			</Field>
+		{/snippet}
+	</ActionSheet>
+{/snippet}
 
 {#snippet addProduct()}
 	<ActionSheet

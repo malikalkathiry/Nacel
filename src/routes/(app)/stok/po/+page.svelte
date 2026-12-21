@@ -29,7 +29,7 @@
 	emptyDescription="Buat PO pertamamu setelah ada pemasok dan produk, atau minta agen menyiapkannya."
 	agentRequest={{ label: 'Minta agen membuat PO', prompt: 'Buat draf PO restok untuk ' }}
 	icon={ClipboardList}
-	hasData={data.orders.length > 0}
+	hasData={true}
 >
 	{#snippet actions()}
 		{@render create()}
@@ -39,25 +39,87 @@
 	{/snippet}
 
 	<SavedNotice done={page.state.dibuat ? 'draf PO baru' : undefined} />
-	<div class="mb-3 flex flex-wrap gap-2" role="group" aria-label="Saring pesanan">
-		{#each filters as [value, label] (value)}
-			<Button
-				class="h-11"
-				size="sm"
-				variant={filter === value ? 'default' : 'outline'}
-				aria-pressed={filter === value}
-				onclick={() => (filter = value)}
-			>
-				{label}
-			</Button>
-		{/each}
+	{#if data.orders.length > 0}
+		<div class="mb-3 flex flex-wrap gap-2" role="group" aria-label="Saring pesanan">
+			{#each filters as [value, label] (value)}
+				<Button
+					class="h-11"
+					size="sm"
+					variant={filter === value ? 'default' : 'outline'}
+					aria-pressed={filter === value}
+					onclick={() => (filter = value)}
+				>
+					{label}
+				</Button>
+			{/each}
+		</div>
+	{/if}
+	<div class="hidden overflow-x-auto rounded-xl border bg-card md:block">
+		<table class="w-full text-left text-sm">
+			<thead class="border-b bg-muted/40 text-xs text-muted-foreground">
+				<tr>
+					<th class="px-4 py-3 font-medium">No. PO</th>
+					<th class="px-4 py-3 font-medium">Pemasok</th>
+					<th class="px-4 py-3 font-medium">Item diterima</th>
+					<th class="px-4 py-3 font-medium">Tiba</th>
+					<th class="px-4 py-3 text-right font-medium">Total</th>
+					<th class="px-4 py-3 font-medium">Status</th>
+				</tr>
+			</thead>
+			<tbody class="divide-y">
+				{#if visible.length === 0}
+					<tr>
+						<td colspan="6" class="px-4 py-10 text-center text-sm text-muted-foreground">
+							{data.orders.length === 0
+								? 'Belum ada pesanan pembelian. Buat PO setelah ada pemasok dan produk untuk mengisi kolom di atas.'
+								: 'Tidak ada pesanan pada saringan ini.'}
+						</td>
+					</tr>
+				{:else}
+					{#each visible as order (order.id)}
+						<tr class="hover:bg-muted/40">
+							<td class="px-4 py-3 font-medium">
+								<a
+									href={resolve('/(app)/stok/po/[id]', { id: order.id })}
+									class="inline-flex min-h-11 items-center underline-offset-4 hover:underline"
+								>
+									{order.number}
+								</a>
+							</td>
+							<td class="px-4 py-3">{order.supplierName}</td>
+							<td class="px-4 py-3 text-muted-foreground tabular-nums">
+								{order.receivedLines}/{order.lineCount} item
+							</td>
+							<td class="px-4 py-3 text-muted-foreground">{order.expectedOn ?? '—'}</td>
+							<td class="px-4 py-3 text-right font-medium tabular-nums">
+								{formatRupiah(order.totalIdr)}
+							</td>
+							<td class="px-4 py-3">
+								<span
+									class="inline-block rounded-full px-2 py-0.5 text-xs font-medium {poStatusClasses[
+										order.status
+									]}"
+								>
+									{poStatusLabels[order.status] ?? order.status}
+								</span>
+							</td>
+						</tr>
+					{/each}
+				{/if}
+			</tbody>
+		</table>
 	</div>
+
 	{#if visible.length === 0}
-		<p class="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-			Tidak ada pesanan pada saringan ini.
+		<p
+			class="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground md:hidden"
+		>
+			{data.orders.length === 0
+				? 'Belum ada pesanan pembelian.'
+				: 'Tidak ada pesanan pada saringan ini.'}
 		</p>
 	{:else}
-		<ul class="flex flex-col divide-y rounded-xl border bg-card">
+		<ul class="flex flex-col divide-y rounded-xl border bg-card md:hidden">
 			{#each visible as order (order.id)}
 				<li>
 					<a

@@ -23,7 +23,7 @@
 	emptyDescription="Tambahkan pemasok pertamamu, atau minta agen mencatatnya."
 	agentRequest={{ label: 'Minta agen mencatat pemasok', prompt: 'Catat pemasok baru: ' }}
 	icon={Truck}
-	hasData={data.suppliers.length > 0}
+	hasData={true}
 >
 	{#snippet actions()}
 		<StokCsvImportDialog
@@ -45,32 +45,99 @@
 	{/snippet}
 
 	<SavedNotice done={form?.done} />
-	<ul class="flex flex-col divide-y rounded-xl border bg-card">
-		{#each data.suppliers as supplier (supplier.id)}
-			<li class="flex flex-col gap-1 px-4 py-3">
-				<span class="font-medium">{supplier.name}</span>
-				<span class="text-xs text-muted-foreground">
-					{[
-						supplier.phoneE164,
-						supplier.email,
-						supplier.leadTimeDays !== null ? `Pengiriman ${supplier.leadTimeDays} hari` : null
-					]
-						.filter(Boolean)
-						.join(' · ') || 'Belum ada kontak'}
-				</span>
-				{#each data.prices.filter((price) => price.supplierId === supplier.id) as price (price.productId)}
-					<span class="text-xs text-muted-foreground">
-						{price.productName}: {formatRupiah(price.unitPriceIdr)} per {price.unit}, minimal {price.minQty}
-					</span>
-				{/each}
-				{#if data.products.length > 0}
-					<div class="pt-1">
-						{@render setPrice(supplier)}
-					</div>
+	<div class="hidden overflow-x-auto rounded-xl border bg-card md:block">
+		<table class="w-full text-left text-sm">
+			<thead class="border-b bg-muted/40 text-xs text-muted-foreground">
+				<tr>
+					<th class="px-4 py-3 font-medium">Nama pemasok</th>
+					<th class="px-4 py-3 font-medium">Telepon</th>
+					<th class="px-4 py-3 font-medium">Email</th>
+					<th class="px-4 py-3 font-medium">Lama pengiriman</th>
+					<th class="px-4 py-3 font-medium">Harga produk</th>
+					<th class="px-4 py-3 text-right font-medium">Aksi</th>
+				</tr>
+			</thead>
+			<tbody class="divide-y">
+				{#if data.suppliers.length === 0}
+					<tr>
+						<td colspan="6" class="px-4 py-10 text-center text-sm text-muted-foreground">
+							Belum ada pemasok. Tambahkan pemasok, impor CSV, atau minta agen mencatatnya untuk
+							mengisi kolom di atas.
+						</td>
+					</tr>
+				{:else}
+					{#each data.suppliers as supplier (supplier.id)}
+						{@const supplierPrices = data.prices.filter(
+							(price) => price.supplierId === supplier.id
+						)}
+						<tr class="hover:bg-muted/40">
+							<td class="px-4 py-3 font-medium">{supplier.name}</td>
+							<td class="px-4 py-3 text-muted-foreground">{supplier.phoneE164 ?? '—'}</td>
+							<td class="px-4 py-3 text-muted-foreground">{supplier.email ?? '—'}</td>
+							<td class="px-4 py-3 text-muted-foreground">
+								{supplier.leadTimeDays !== null ? `${supplier.leadTimeDays} hari` : '—'}
+							</td>
+							<td class="px-4 py-3 text-xs text-muted-foreground">
+								{#if supplierPrices.length === 0}
+									—
+								{:else}
+									<div class="flex flex-col gap-0.5">
+										{#each supplierPrices as price (price.productId)}
+											<span>
+												{price.productName}: {formatRupiah(price.unitPriceIdr)}/{price.unit} (min {price.minQty})
+											</span>
+										{/each}
+									</div>
+								{/if}
+							</td>
+							<td class="px-4 py-3 text-right">
+								{#if data.products.length > 0}
+									{@render setPrice(supplier)}
+								{:else}
+									<span class="text-xs text-muted-foreground">—</span>
+								{/if}
+							</td>
+						</tr>
+					{/each}
 				{/if}
-			</li>
-		{/each}
-	</ul>
+			</tbody>
+		</table>
+	</div>
+
+	{#if data.suppliers.length === 0}
+		<p
+			class="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground md:hidden"
+		>
+			Belum ada pemasok. Tambahkan pemasok pertamamu.
+		</p>
+	{:else}
+		<ul class="flex flex-col divide-y rounded-xl border bg-card md:hidden">
+			{#each data.suppliers as supplier (supplier.id)}
+				<li class="flex flex-col gap-1 px-4 py-3">
+					<span class="font-medium">{supplier.name}</span>
+					<span class="text-xs text-muted-foreground">
+						{[
+							supplier.phoneE164,
+							supplier.email,
+							supplier.leadTimeDays !== null ? `Pengiriman ${supplier.leadTimeDays} hari` : null
+						]
+							.filter(Boolean)
+							.join(' · ') || 'Belum ada kontak'}
+					</span>
+					{#each data.prices.filter((price) => price.supplierId === supplier.id) as price (price.productId)}
+						<span class="text-xs text-muted-foreground">
+							{price.productName}: {formatRupiah(price.unitPriceIdr)} per {price.unit}, minimal {price.minQty}
+						</span>
+					{/each}
+					{#if data.products.length > 0}
+						<div class="pt-1">
+							{@render setPrice(supplier)}
+						</div>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	{/if}
 </ModulePage>
 
 {#snippet addSupplier()}

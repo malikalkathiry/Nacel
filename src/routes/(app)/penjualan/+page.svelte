@@ -65,7 +65,7 @@
 	emptyTitle="Belum ada pesanan"
 	emptyDescription="Catat pesanan dari WhatsApp, toko, atau marketplace untuk mulai melacak pengiriman dan stok."
 	icon={ShoppingCart}
-	hasData={data.orders.length > 0 || hasActiveFilters}
+	hasData={true}
 >
 	{#snippet actions()}
 		{@render create()}
@@ -163,26 +163,30 @@
 		</p>
 	{/if}
 
-	{#if data.orders.length === 0}
-		<p class="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-			Tidak ada pesanan pada saringan ini.
-		</p>
-	{:else}
-		<div class="hidden overflow-x-auto rounded-xl border bg-card md:block">
-			<table class="w-full text-left text-sm">
-				<thead class="border-b bg-muted/40 text-xs text-muted-foreground">
+	<div class="hidden overflow-x-auto rounded-xl border bg-card md:block">
+		<table class="w-full text-left text-sm">
+			<thead class="border-b bg-muted/40 text-xs text-muted-foreground">
+				<tr>
+					<th class="px-4 py-3 font-medium">Referensi</th>
+					<th class="px-4 py-3 font-medium">Pelanggan</th>
+					<th class="px-4 py-3 font-medium">Kanal</th>
+					<th class="px-4 py-3 font-medium">Ref. kanal</th>
+					<th class="px-4 py-3 font-medium">Progres item</th>
+					<th class="px-4 py-3 font-medium">Status</th>
+					<th class="px-4 py-3 font-medium">Tanggal target</th>
+					<th class="px-4 py-3 text-right font-medium">Total</th>
+				</tr>
+			</thead>
+			<tbody class="divide-y">
+				{#if data.orders.length === 0}
 					<tr>
-						<th class="px-4 py-3 font-medium">Referensi</th>
-						<th class="px-4 py-3 font-medium">Pelanggan</th>
-						<th class="px-4 py-3 font-medium">Kanal</th>
-						<th class="px-4 py-3 font-medium">Ref. kanal</th>
-						<th class="px-4 py-3 font-medium">Progres item</th>
-						<th class="px-4 py-3 font-medium">Status</th>
-						<th class="px-4 py-3 font-medium">Tanggal target</th>
-						<th class="px-4 py-3 text-right font-medium">Total</th>
+						<td colspan="8" class="px-4 py-10 text-center text-sm text-muted-foreground">
+							{hasActiveFilters
+								? 'Tidak ada pesanan pada saringan ini.'
+								: 'Belum ada pesanan. Buat pesanan baru atau impor laporan untuk mengisi kolom di atas.'}
+						</td>
 					</tr>
-				</thead>
-				<tbody class="divide-y">
+				{:else}
 					{#each data.orders as order (order.id)}
 						<tr class="hover:bg-muted/40">
 							<td class="px-4 py-3 font-medium">
@@ -227,10 +231,20 @@
 							</td>
 						</tr>
 					{/each}
-				</tbody>
-			</table>
-		</div>
+				{/if}
+			</tbody>
+		</table>
+	</div>
 
+	{#if data.orders.length === 0}
+		<p
+			class="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground md:hidden"
+		>
+			{hasActiveFilters
+				? 'Tidak ada pesanan pada saringan ini.'
+				: 'Belum ada pesanan. Buat pesanan baru atau impor laporan untuk mulai mencatat.'}
+		</p>
+	{:else}
 		<ul class="flex flex-col divide-y rounded-xl border bg-card md:hidden">
 			{#each data.orders as order (order.id)}
 				<li>

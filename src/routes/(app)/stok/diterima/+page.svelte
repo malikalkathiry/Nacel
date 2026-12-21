@@ -18,28 +18,83 @@
 	emptyDescription="Barang yang diterima lewat PO akan tercatat di sini."
 	agentRequest={{ label: 'Minta agen mencatat penerimaan', prompt: 'Terima barang untuk PO ' }}
 	icon={PackageCheck}
-	hasData={data.items.length > 0}
+	hasData={true}
 >
-	<ul class="flex flex-col divide-y rounded-xl border bg-card">
-		{#each data.items as item (item.id)}
-			<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-				<div class="flex min-w-0 flex-col">
-					<span class="truncate font-medium">{item.productName}</span>
-					<span class="text-xs text-muted-foreground">
-						{[
-							item.poNumber,
-							item.supplierName,
-							item.locationId ? paths.get(item.locationId) : null,
-							item.batch ? `Batch ${item.batch}` : null,
-							item.expiresOn ? `Kedaluwarsa ${item.expiresOn}` : null,
-							formatDateTime(item.occurredAt)
-						]
-							.filter(Boolean)
-							.join(' · ')}
-					</span>
-				</div>
-				<span class="font-medium tabular-nums">+{number(item.qty)} {item.unit}</span>
-			</li>
-		{/each}
-	</ul>
+	<div class="hidden overflow-x-auto rounded-xl border bg-card md:block">
+		<table class="w-full text-left text-sm">
+			<thead class="border-b bg-muted/40 text-xs text-muted-foreground">
+				<tr>
+					<th class="px-4 py-3 font-medium">Produk</th>
+					<th class="px-4 py-3 font-medium">No. PO</th>
+					<th class="px-4 py-3 font-medium">Pemasok</th>
+					<th class="px-4 py-3 font-medium">Lokasi &amp; batch</th>
+					<th class="px-4 py-3 font-medium">Waktu diterima</th>
+					<th class="px-4 py-3 text-right font-medium">Jumlah</th>
+				</tr>
+			</thead>
+			<tbody class="divide-y">
+				{#if data.items.length === 0}
+					<tr>
+						<td colspan="6" class="px-4 py-10 text-center text-sm text-muted-foreground">
+							Belum ada barang diterima. Barang yang diterima lewat PO akan tercatat di kolom di
+							atas.
+						</td>
+					</tr>
+				{:else}
+					{#each data.items as item (item.id)}
+						<tr class="hover:bg-muted/40">
+							<td class="px-4 py-3 font-medium">{item.productName}</td>
+							<td class="px-4 py-3 text-muted-foreground">{item.poNumber}</td>
+							<td class="px-4 py-3 text-muted-foreground">{item.supplierName}</td>
+							<td class="px-4 py-3 text-xs text-muted-foreground">
+								{[
+									item.locationId ? paths.get(item.locationId) : null,
+									item.batch ? `Batch ${item.batch}` : null,
+									item.expiresOn ? `Kedaluwarsa ${item.expiresOn}` : null
+								]
+									.filter(Boolean)
+									.join(' · ') || '—'}
+							</td>
+							<td class="px-4 py-3 text-muted-foreground">{formatDateTime(item.occurredAt)}</td>
+							<td class="px-4 py-3 text-right font-medium tabular-nums">
+								+{number(item.qty)}
+								{item.unit}
+							</td>
+						</tr>
+					{/each}
+				{/if}
+			</tbody>
+		</table>
+	</div>
+
+	{#if data.items.length === 0}
+		<p
+			class="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground md:hidden"
+		>
+			Belum ada barang diterima. Barang yang diterima lewat PO akan tercatat di sini.
+		</p>
+	{:else}
+		<ul class="flex flex-col divide-y rounded-xl border bg-card md:hidden">
+			{#each data.items as item (item.id)}
+				<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+					<div class="flex min-w-0 flex-col">
+						<span class="truncate font-medium">{item.productName}</span>
+						<span class="text-xs text-muted-foreground">
+							{[
+								item.poNumber,
+								item.supplierName,
+								item.locationId ? paths.get(item.locationId) : null,
+								item.batch ? `Batch ${item.batch}` : null,
+								item.expiresOn ? `Kedaluwarsa ${item.expiresOn}` : null,
+								formatDateTime(item.occurredAt)
+							]
+								.filter(Boolean)
+								.join(' · ')}
+						</span>
+					</div>
+					<span class="font-medium tabular-nums">+{number(item.qty)} {item.unit}</span>
+				</li>
+			{/each}
+		</ul>
+	{/if}
 </ModulePage>
