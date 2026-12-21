@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
+	import SquarePen from '@lucide/svelte/icons/square-pen';
 	import Send from '@lucide/svelte/icons/send';
 	import AttachmentPicker from './AttachmentPicker.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -32,6 +33,7 @@
 	let formError = $state<string | null>(null);
 	let decisionError = $state<string | null>(null);
 
+	let fresh = $state(false);
 	const runActive = $derived(data.run?.status === 'antre' || data.run?.status === 'berjalan');
 	const blocked = $derived(data.agentPaused || data.circuitSeconds > 0);
 
@@ -133,13 +135,14 @@
 		formError = null;
 		const body = new FormData();
 		body.set('prompt', draft);
-		body.set('threadId', data.threadId ?? '');
+		body.set('threadId', fresh ? '' : (data.threadId ?? ''));
 		for (const file of files) body.append('files', file);
 		try {
 			const result = await postAction(`${resolve('/(app)/agen')}?/send`, body);
 			if (result.type === 'success') {
 				draft = '';
 				files = [];
+				fresh = false;
 			} else if (result.type === 'failure')
 				formError = (result.data?.message as string | undefined) ?? 'Pesan gagal dikirim.';
 			else formError = 'Pesan gagal dikirim.';
@@ -208,7 +211,7 @@
 		aria-live="polite"
 		aria-label="Percakapan dengan agen"
 	>
-		{#each timeline as entry (entry.kind === 'pesan' ? entry.id : entry.proposal.id)}
+		{#each fresh ? [] : timeline as entry (entry.kind === 'pesan' ? entry.id : entry.proposal.id)}
 			{#if entry.kind === 'pesan'}
 				<div class="flex {entry.role === 'user' ? 'justify-end' : 'justify-start'}">
 					<p
@@ -324,6 +327,17 @@
 				formError = message;
 			}}
 		/>
+		<Button
+			type="button"
+			variant="outline"
+			size="icon"
+			class="size-12 shrink-0"
+			disabled={sending || runActive || fresh || timeline.length === 0}
+			onclick={() => (fresh = true)}
+		>
+			<SquarePen class="size-4" />
+			<span class="sr-only">Percakapan baru</span>
+		</Button>
 		<label class="sr-only" for="prompt">Pesan untuk agen</label>
 		<textarea
 			id="prompt"
