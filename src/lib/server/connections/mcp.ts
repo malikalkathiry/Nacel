@@ -1,6 +1,8 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { z } from 'zod';
+import { checkRateLimit } from '../auth/service.js';
+import { hashToken, hashWithPepper } from '../auth/tokens.js';
 import { withWorkspace } from '../db/context.js';
 import {
 	getToolDefinition,
@@ -16,6 +18,12 @@ const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
 export const mcpTokenPattern = /^nmcp_[a-z2-7]{40}$/;
 export const mcpScopes = ['read', 'propose'] as const;
 export type McpScope = (typeof mcpScopes)[number];
+export const mcpRateLimits = {
+	tokenLimit: 60,
+	ipLimit: 240,
+	invalidAuthIpLimit: 20,
+	windowSeconds: 60
+} as const;
 
 export function newMcpToken() {
 	const bytes = randomBytes(40);
@@ -25,7 +33,15 @@ export function newMcpToken() {
 }
 
 export function hashMcpToken(token: string) {
-	return createHash('sha256').update(token, 'utf8').digest('hex');
+	return hashToken(token);
+}
+
+export function extractMcpBearerToken(authorizationHeader: string | null): string | null {
+	if (!authorizationHeader) return null;
+	const match = /^Bearer\s+(\S+)$/i.exec(authorizationHeader.trim());
+	if (!match) return null;
+	const raw = match[1];
+	return mcpTokenPattern.test(raw) ? raw : null;
 }
 
 export type ResolvedMcpToken = {
@@ -39,11 +55,8 @@ export async function authenticateMcpBearer(
 	pool: pg.Pool,
 	authorizationHeader: string | null
 ): Promise<ResolvedMcpToken | null> {
-	if (!authorizationHeader) return null;
-	const match = /^Bearer\s+(\S+)$/i.exec(authorizationHeader.trim());
-	if (!match) return null;
-	const raw = match[1];
-	if (!mcpTokenPattern.test(raw)) return null;
+	const raw = extractMcpBearerToken(authorizationHeader);
+	if (!raw) return null;
 	const hash = hashMcpToken(raw);
 	const res = await pool.query<{
 		token_id: string;
@@ -206,5 +219,94 @@ export async function handleMcpRpcRequest(
 			id,
 			error: { code: -32601, message: 'Metode MCP tidak dikenal.' }
 		}
+	};
+}
+
+function jsonRpcErrorResponse(
+	status: number,
+	code: number,
+	message: string,
+	extraHeaders: Record<string, string> = {}
+) {
+	return {
+		status,
+		headers: { 'Cache-Control': 'no-store', ...extraHeaders },
+		body: {
+			jsonrpc: '2.0',
+			id: null,
+			error: { code, message }
+		}
+	};
+}
+
+export async function handleMcpHttpRequest(
+	pool: pg.Pool,
+	input: {
+		authorizationHeader: string | null;
+		clientAddress: string;
+		rateLimitPepper: string;
+		parseBody: () => Promise<unknown>;
+		limits?: {
+			tokenLimit?: number;
+			ipLimit?: number;
+			invalidAuthIpLimit?: number;
+			windowSeconds?: number;
+		};
+	}
+): Promise<{ status: number; headers: Record<string, string>; body: Record<string, unknown> }> {
+	const limits = { ...mcpRateLimits, ...input.limits };
+	const ipHash = hashWithPepper(input.clientAddress || 'unknown', input.rateLimitPepper);
+	const rawToken = extractMcpBearerToken(input.authorizationHeader);
+
+	if (!rawToken) {
+		const invalidIpLimit = await checkRateLimit(pool, {
+			scope: 'mcp-invalid-ip',
+			keyHash: ipHash,
+			limit: limits.invalidAuthIpLimit,
+			windowSeconds: limits.windowSeconds
+		});
+		if (!invalidIpLimit.allowed) {
+			return jsonRpcErrorResponse(429, -32029, 'Terlalu banyak permintaan MCP. Coba lagi nanti.', {
+				'Retry-After': String(invalidIpLimit.retryAfter)
+			});
+		}
+		return jsonRpcErrorResponse(401, -32000, 'Token MCP tidak valid atau sudah dicabut.');
+	}
+
+	const preAuthRules = [
+		{ scope: 'mcp-ip', keyHash: ipHash, limit: limits.ipLimit },
+		{ scope: 'mcp-token', keyHash: hashMcpToken(rawToken), limit: limits.tokenLimit }
+	];
+	for (const rule of preAuthRules) {
+		const check = await checkRateLimit(pool, {
+			scope: rule.scope,
+			keyHash: rule.keyHash,
+			limit: rule.limit,
+			windowSeconds: limits.windowSeconds
+		});
+		if (!check.allowed) {
+			return jsonRpcErrorResponse(429, -32029, 'Terlalu banyak permintaan MCP. Coba lagi nanti.', {
+				'Retry-After': String(check.retryAfter)
+			});
+		}
+	}
+
+	const auth = await authenticateMcpBearer(pool, input.authorizationHeader);
+	if (!auth) {
+		return jsonRpcErrorResponse(401, -32000, 'Token MCP tidak valid atau sudah dicabut.');
+	}
+
+	let rawBody: unknown;
+	try {
+		rawBody = await input.parseBody();
+	} catch {
+		return jsonRpcErrorResponse(400, -32700, 'Body JSON tidak valid.');
+	}
+
+	const reply = await handleMcpRpcRequest(pool, auth, rawBody);
+	return {
+		status: reply.status,
+		headers: { 'Cache-Control': 'no-store' },
+		body: reply.body
 	};
 }

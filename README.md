@@ -84,6 +84,10 @@ Akun demo tidak bisa mengganti kata sandi atau nama.
 
 Renderer Konva di worker menjalankan proses anak terpisah (`worker/konva-child.ts`) dengan variabel lingkungan minimal (tanpa `DATABASE_URL`, kunci brankas, maupun kunci Hermes), preflight dimensi raster sebelum decode, batas RSS 512 MB, timeout `SIGKILL` 30 detik, serta izin Node `--permission` hanya baca ke modul Studio, dependensi, dan `static/fonts`. Batasan: flag `--allow-addons` diaktifkan untuk memuat addon native `@napi-rs/canvas`, sehingga isolasi syscall native penuh tetap bergantung pada batas container/OS di host worker.
 
+## Keamanan konektor MCP
+
+Endpoint `/api/mcp` membatasi laju permintaan lewat tabel `rate_limits` di Postgres (`check_rate_limit`, bersama lintas instance Vercel) sebelum lookup token maupun `withWorkspace`: 60 permintaan per 60 detik per token MCP (`initialize`, `tools/list`, dan `tools/call` baca maupun usul), 240 permintaan per 60 detik per alamat IP, dan 20 permintaan per 60 detik per alamat IP untuk header otorisasi hilang atau tidak sesuai format token. Permintaan yang melewati batas ditolak dengan HTTP `429`, header `Retry-After`, dan galat JSON-RPC `-32029`.
+
 ## Lisensi dan penghargaan
 
 AGPL-3.0, mengikuti frappe/crm. Pola dan komponen dari proyek terbuka lain (InvenTree, frappe/crm, frappe/hrms, Bigcapital, shadcn-svelte, pdfme, Timefold, OR-Tools, MetaMCP, imapflow, mailparser, figcraft, better-auth, modelcontextprotocol/typescript-sdk) beserta lisensinya dicantumkan di `NOTICE`.

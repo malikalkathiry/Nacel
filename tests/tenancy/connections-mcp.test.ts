@@ -2,6 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import {
 	authenticateMcpBearer,
+	handleMcpHttpRequest,
 	handleMcpRpcRequest,
 	mcpTokenPattern
 } from '../../src/lib/server/connections/mcp.ts';
@@ -335,5 +336,148 @@ describe('konektor MCP webapp (token scoped, RLS, gerbang R2)', () => {
 		expect(expiredId).toBeTruthy();
 
 		expect((await a.run(verifyAuditChain)).valid).toBe(true);
+	});
+
+	it('membatasi laju per token MCP dengan 429 sebelum DB/alat, mengisolasi antar token, reset jendela, dan menolak token dicabut', async () => {
+		const rl = await setupTenant('mcp-rl');
+		const createTok = async (label: string) => {
+			const res = (await rl.postKoneksi(koneksiActions.createMcpToken, {
+				label,
+				scope: 'read'
+			})) as { createdToken: string };
+			return res.createdToken;
+		};
+
+		const token1 = await createTok('Token Satu');
+		const token2 = await createTok('Token Dua');
+		const tokenRevoked = await createTok('Token Cabut');
+
+		const overview = await rl.run(listConnectionsOverview);
+		const revokedRow = overview.mcpTokens.find((t) => t.label === 'Token Cabut');
+		await rl.postKoneksi(koneksiActions.revokeMcpToken, { tokenId: revokedRow!.id });
+
+		const observedSql: string[] = [];
+		let connectCount = 0;
+		const trackedPool = {
+			query: (...args: unknown[]) => {
+				observedSql.push(String(args[0]));
+				return (database.app.query as (...a: unknown[]) => Promise<unknown>)(...args);
+			},
+			connect: () => {
+				connectCount += 1;
+				return database.app.connect();
+			}
+		} as unknown as typeof database.app;
+
+		const limits = { tokenLimit: 2, ipLimit: 50, invalidAuthIpLimit: 2, windowSeconds: 1 };
+		const pepper = 'test-pepper';
+		const clientIp = '198.51.100.42';
+
+		const callHttp = (
+			authHeader: string | null,
+			bodyObj: Record<string, unknown>,
+			onParse?: () => void
+		) =>
+			handleMcpHttpRequest(trackedPool, {
+				authorizationHeader: authHeader,
+				clientAddress: clientIp,
+				rateLimitPepper: pepper,
+				limits,
+				parseBody: () => {
+					onParse?.();
+					return Promise.resolve(bodyObj);
+				}
+			});
+
+		const r1 = await callHttp(`Bearer ${token1}`, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+		expect(r1.status).toBe(200);
+		const r2 = await callHttp(`Bearer ${token1}`, {
+			jsonrpc: '2.0',
+			id: 2,
+			method: 'tools/call',
+			params: { name: 'list_products', arguments: {} }
+		});
+		expect(r2.status).toBe(200);
+
+		const [t1Before] = await rl.run((db) =>
+			db.select().from(workspaceMcpTokens).where(eq(workspaceMcpTokens.label, 'Token Satu'))
+		);
+
+		observedSql.length = 0;
+		connectCount = 0;
+		let bodyParsedOn429 = false;
+
+		const limitedList = await callHttp(
+			`Bearer ${token1}`,
+			{ jsonrpc: '2.0', id: 3, method: 'tools/list' },
+			() => {
+				bodyParsedOn429 = true;
+			}
+		);
+		expect(limitedList.status).toBe(429);
+		expect(Number(limitedList.headers['Retry-After'])).toBeGreaterThanOrEqual(1);
+		expect((limitedList.body.error as { code: number }).code).toBe(-32029);
+
+		const limitedTool = await callHttp(
+			`Bearer ${token1}`,
+			{
+				jsonrpc: '2.0',
+				id: 4,
+				method: 'tools/call',
+				params: { name: 'list_products', arguments: {} }
+			},
+			() => {
+				bodyParsedOn429 = true;
+			}
+		);
+		expect(limitedTool.status).toBe(429);
+		expect(bodyParsedOn429).toBe(false);
+		expect(connectCount).toBe(0);
+		expect(observedSql.some((q) => q.includes('resolve_mcp_token'))).toBe(false);
+
+		const [t1After] = await rl.run((db) =>
+			db.select().from(workspaceMcpTokens).where(eq(workspaceMcpTokens.label, 'Token Satu'))
+		);
+		expect(t1After.lastUsedAt?.getTime()).toBe(t1Before.lastUsedAt?.getTime());
+
+		const token2Ok = await callHttp(`Bearer ${token2}`, {
+			jsonrpc: '2.0',
+			id: 5,
+			method: 'tools/call',
+			params: { name: 'list_products', arguments: {} }
+		});
+		expect(token2Ok.status).toBe(200);
+
+		const revokedRes = await callHttp(`Bearer ${tokenRevoked}`, {
+			jsonrpc: '2.0',
+			id: 6,
+			method: 'tools/list'
+		});
+		expect(revokedRes.status).toBe(401);
+
+		const badIp = '198.51.100.99';
+		const callBadIp = (authHeader: string | null) =>
+			handleMcpHttpRequest(trackedPool, {
+				authorizationHeader: authHeader,
+				clientAddress: badIp,
+				rateLimitPepper: pepper,
+				limits,
+				parseBody: () => Promise.resolve({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+			});
+		observedSql.length = 0;
+		expect((await callBadIp('Bearer salah-format')).status).toBe(401);
+		expect((await callBadIp('Bearer salah-format')).status).toBe(401);
+		const spam429 = await callBadIp('Bearer salah-format');
+		expect(spam429.status).toBe(429);
+		expect(Number(spam429.headers['Retry-After'])).toBeGreaterThanOrEqual(1);
+		expect(observedSql.some((q) => q.includes('resolve_mcp_token'))).toBe(false);
+
+		await new Promise((resolve) => setTimeout(resolve, 1200));
+		const afterReset = await callHttp(`Bearer ${token1}`, {
+			jsonrpc: '2.0',
+			id: 7,
+			method: 'tools/list'
+		});
+		expect(afterReset.status).toBe(200);
 	});
 });
