@@ -652,7 +652,8 @@
 						<div class="flex flex-col gap-0.5">
 							<span class="font-medium">API resmi bank / payment gateway</span>
 							<span class="text-xs text-muted-foreground">
-								Belum tersedia di v1. Pengiriman atau mutasi keluar lewat agen dilarang (R3).
+								Belum tersedia di v1. Pengiriman atau mutasi keluar tidak bisa dilakukan otomatis oleh
+								agen.
 							</span>
 						</div>
 						<span
@@ -929,7 +930,7 @@
 											<p class="text-xs text-amber-700 dark:text-amber-300">{ch.note}</p>
 										{/if}
 										<p class="text-xs text-muted-foreground">
-											Jadwal posting (R2): {ch.allowSchedulePosts ? 'Diizinkan' : 'Nonaktif'}
+											Jadwal posting (perlu persetujuan): {ch.allowSchedulePosts ? 'Diizinkan' : 'Nonaktif'}
 											{#if ch.monitorWeeklyInsights || ch.monitorComments || ch.monitorMentions}
 												· Pantauan aktif
 											{/if}

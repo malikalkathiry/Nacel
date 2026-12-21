@@ -77,7 +77,14 @@ export async function chatState(db: Database, userId: string, requestedThreadId?
 		.limit(1);
 
 	let liveText = '';
-	if (run && activeStatuses.includes(run.status)) {
+	const hasAssistantReply = run
+		? messages.some((m) => m.runId === run.id && m.role === 'assistant')
+		: false;
+	if (
+		run &&
+		(activeStatuses.includes(run.status) ||
+			((run.status === 'gagal' || run.status === 'dihentikan') && !hasAssistantReply))
+	) {
 		const chunks = await db
 			.select({ payload: agentEvents.payload })
 			.from(agentEvents)

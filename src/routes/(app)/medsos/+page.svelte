@@ -280,7 +280,7 @@
 						</p>
 					</div>
 					<span class="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
-						{activeChannelsCount} aktif · {schedulableChannelsCount} siap jadwal (R2)
+						{activeChannelsCount} aktif · {schedulableChannelsCount} siap jadwal (perlu persetujuan)
 					</span>
 				</div>
 				<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -289,7 +289,7 @@
 						<p class="mt-1 text-lg font-semibold tabular-nums">{postStatusCounts.draf}</p>
 					</div>
 					<div class="rounded-lg border bg-muted/20 p-3">
-						<p class="text-xs text-muted-foreground">Terjadwal (R2)</p>
+						<p class="text-xs text-muted-foreground">Terjadwal (perlu persetujuan)</p>
 						<p class="mt-1 text-lg font-semibold tabular-nums">{postStatusCounts.terjadwal}</p>
 					</div>
 					<div class="rounded-lg border bg-muted/20 p-3">

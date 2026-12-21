@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { deserialize } from '$app/forms';
-	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
@@ -32,7 +31,14 @@
 	let dragging = $state(false);
 	let sending = $state(false);
 	let deciding = $state(false);
-	let draft = $derived(prefill);
+	let lastPrefill = prefill;
+	let draft = $state(prefill);
+	$effect(() => {
+		if (prefill !== lastPrefill) {
+			lastPrefill = prefill;
+			if (!draft.trim()) draft = prefill;
+		}
+	});
 	let files = $state<File[]>([]);
 	let formError = $state<string | null>(null);
 	let decisionError = $state<string | null>(null);
@@ -203,7 +209,7 @@
 			const result = await postAction(`${resolve('/(app)/persetujuan')}?/decide`, body);
 			if (result.type === 'failure')
 				decisionError = (result.data?.message as string | undefined) ?? 'Keputusan gagal.';
-			await Promise.all([refresh(), invalidateAll()]);
+			await refresh();
 		} catch {
 			decisionError = 'Keputusan gagal. Periksa koneksi lalu coba lagi.';
 		} finally {

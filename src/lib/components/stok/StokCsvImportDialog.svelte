@@ -258,7 +258,7 @@
 				<Field label="Jika SKU / nama sudah terdaftar" id={`csv-dup-${mode}`}>
 					<Select id={`csv-dup-${mode}`} name="duplicateMode" bind:value={duplicateMode}>
 						<option value="skip">Lewati baris duplikat</option>
-						<option value="update">Perbarui data yang sudah ada (R2)</option>
+						<option value="update">Perbarui data yang sudah ada (perlu persetujuan)</option>
 					</Select>
 				</Field>
 			</div>

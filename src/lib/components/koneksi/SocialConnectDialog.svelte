@@ -157,7 +157,7 @@
 						<p class="mt-2">
 							Kata sandi media sosial tidak disimpan di Nacel. Izin yang diberikan hanya dipakai
 							untuk memantau kanal dan menyiapkan jadwal posting (penjadwalan selalu menunggu
-							persetujuan R2).
+							persetujuan Anda).
 						</p>
 					</div>
 

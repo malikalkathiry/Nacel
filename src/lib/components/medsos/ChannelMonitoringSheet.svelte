@@ -182,7 +182,7 @@
 						<span class="flex flex-col gap-0.5">
 							<span class="font-medium">Izinkan penjadwalan posting</span>
 							<span class="text-xs text-muted-foreground">
-								Setiap penjadwalan ke luar tetap selalu melewati persetujuan R2.
+								Setiap penjadwalan ke luar tetap selalu melewati persetujuan Anda.
 							</span>
 						</span>
 						<input
