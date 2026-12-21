@@ -20,6 +20,7 @@
 	import Field from '#lib/components/forms/Field.svelte';
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
+	import SocialBrowserDialog from '#lib/components/koneksi/SocialBrowserDialog.svelte';
 	import SocialConnectDialog from '#lib/components/koneksi/SocialConnectDialog.svelte';
 	import ChannelMonitoringSheet from '#lib/components/medsos/ChannelMonitoringSheet.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
@@ -35,6 +36,7 @@
 		workerStateLabels
 	} from '#lib/connections/connectors.js';
 	import { dateLabel, formatDateTime } from '#lib/format.js';
+	import { BROWSER_EXPERIMENT_WARNING } from '#lib/medsos/browser.js';
 	import {
 		socialChannelSettableStatuses,
 		socialChannelStatusClasses,
@@ -53,6 +55,11 @@
 
 	let connectOpen = $state(false);
 	let connectPlatform = $state<SocialPlatform>('instagram');
+	let browserOpen = $state(false);
+	let browserPlatform = $state<SocialPlatform>('instagram');
+	let browserChannelId = $state<string | null>(null);
+	let browserHandle = $state('');
+	let browserDisplayName = $state('');
 
 	const activeProviderOrder: SocialPlatform[] = ['instagram', 'facebook', 'tiktok'];
 	const oauthCards = $derived(
@@ -63,7 +70,9 @@
 	const channelCountsByPlatform = $derived(
 		Object.fromEntries(
 			activeProviderOrder.map((platform) => {
-				const list = data.channels.filter((c) => c.platform === platform);
+				const list = data.channels.filter(
+					(c) => c.platform === platform && c.connectionMode !== 'browser_eksperimen'
+				);
 				return [
 					platform,
 					{
@@ -73,6 +82,10 @@
 				];
 			})
 		) as Record<SocialPlatform, { active: number; reconnect: number }>
+	);
+
+	const browserConnectInfo = $derived(
+		form && 'browserConnect' in form ? form.browserConnect : null
 	);
 
 	const doneMessage = $derived(form && 'done' in form ? form.done : (data.oauthDone ?? undefined));
@@ -99,6 +112,17 @@
 	function openConnectDialog(platform: SocialPlatform) {
 		connectPlatform = platform;
 		connectOpen = true;
+	}
+
+	function openBrowserDialog(
+		platform: SocialPlatform,
+		channel?: { id: string; handle: string; displayName: string }
+	) {
+		browserPlatform = platform;
+		browserChannelId = channel?.id ?? null;
+		browserHandle = channel?.handle ?? '';
+		browserDisplayName = channel?.displayName ?? '';
+		browserOpen = true;
 	}
 
 	function isOAuthChannel(platform: SocialPlatform) {
@@ -760,6 +784,66 @@
 					{/each}
 				</div>
 
+				<div
+					id="medsos-eksperimen"
+					class="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50/60 p-4 dark:border-amber-800 dark:bg-amber-950/20"
+				>
+					<div class="flex flex-wrap items-start justify-between gap-2">
+						<div class="flex flex-col gap-1">
+							<div class="flex flex-wrap items-center gap-2">
+								<h3 class="text-sm font-semibold">Eksperimen browser (tanpa API resmi)</h3>
+								<span
+									class="rounded-full bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 dark:bg-amber-900 dark:text-amber-100"
+								>
+									Eksperimen
+								</span>
+								{#if !data.medsosBrowserEnabled}
+									<span
+										class="rounded-full bg-destructive/15 px-2 py-0.5 text-[11px] font-medium text-destructive"
+									>
+										Nonaktif bawaan (MEDSOS_BROWSER_ENABLED=true untuk menyalakan)
+									</span>
+								{/if}
+							</div>
+							<p class="text-xs leading-relaxed text-amber-950/90 dark:text-amber-100/90">
+								{BROWSER_EXPERIMENT_WARNING}
+							</p>
+						</div>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							class="h-11"
+							disabled={!data.medsosBrowserEnabled}
+							onclick={() => openBrowserDialog('instagram')}
+						>
+							Sambungkan lewat komputer saya
+						</Button>
+					</div>
+
+					{#if browserConnectInfo}
+						<div
+							class="flex flex-col gap-2 rounded-lg border border-amber-400 bg-background p-3 text-xs"
+							role="status"
+						>
+							<p class="font-medium text-foreground">
+								Kode sekali pakai untuk {socialPlatformLabels[browserConnectInfo.platform]} ({browserConnectInfo.handle})
+								· tampil sekali:
+							</p>
+							<p class="text-muted-foreground">
+								Jalankan di komputer Anda (Chromium akan terbuka untuk login langsung; cookie sesi
+								disaring dan diunggah terenkripsi tanpa disimpan di disk):
+							</p>
+							<pre
+								class="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px]">node scripts/connect-social.ts --url {data.appOrigin} --platform {browserConnectInfo.platform} --code {browserConnectInfo.code}</pre>
+							<p class="text-[11px] text-muted-foreground">
+								Berlaku sampai {formatDateTime(browserConnectInfo.expiresAt)} dan otomatis hangus setelah
+								dipakai.
+							</p>
+						</div>
+					{/if}
+				</div>
+
 				{#if data.channels.length > 0}
 					<Separator />
 					<ul class="flex flex-col gap-2">
@@ -767,12 +851,37 @@
 							<li class="flex flex-col gap-2 rounded-lg border p-3 text-sm">
 								<div class="flex flex-wrap items-start justify-between gap-2">
 									<div class="min-w-0">
-										<p class="truncate font-medium">{ch.displayName}</p>
+										<div class="flex flex-wrap items-center gap-2">
+											<p class="truncate font-medium">{ch.displayName}</p>
+											{#if ch.connectionMode === 'browser_eksperimen'}
+												<span
+													class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+												>
+													Eksperimen
+												</span>
+											{/if}
+										</div>
 										<p class="truncate text-xs text-muted-foreground">
 											{socialPlatformLabels[ch.platform]} · {ch.handle}
 											{ch.pageName ? ` · Page: ${ch.pageName}` : ''}
 										</p>
-										{#if ch.hasOAuthToken}
+										{#if ch.connectionMode === 'browser_eksperimen'}
+											<p class="text-xs text-muted-foreground">
+												{ch.hasBrowserSession
+													? 'Sesi cookie terenkripsi tersimpan di brankas · belum terbukti terhadap Instagram sungguhan'
+													: 'Belum ada sesi browser tersimpan'}
+											</p>
+											{#if ch.status === 'perlu_verifikasi'}
+												<p class="text-xs text-orange-700 dark:text-orange-300">
+													Verifikasi dibutuhkan: {ch.browserCheckpointReason ??
+														'Selesaikan checkpoint di browser komputer Anda lalu sambung ulang.'}
+												</p>
+											{:else if ch.browserCheckpointReason}
+												<p class="text-xs text-muted-foreground">
+													Keadaan pembaca: {ch.browserCheckpointReason}
+												</p>
+											{/if}
+										{:else if ch.hasOAuthToken}
 											<p class="text-xs text-muted-foreground">OAuth tersimpan terenkripsi</p>
 										{/if}
 										<p class="text-xs text-muted-foreground">
@@ -792,7 +901,41 @@
 								</div>
 
 								<div class="flex flex-wrap gap-2">
-									{#if ch.status === 'pilih_halaman'}
+									{#if ch.connectionMode === 'browser_eksperimen'}
+										<Button
+											type="button"
+											size="sm"
+											variant={ch.status === 'perlu_verifikasi' ? 'default' : 'outline'}
+											class="h-9"
+											disabled={!data.medsosBrowserEnabled}
+											onclick={() =>
+												openBrowserDialog(ch.platform, {
+													id: ch.id,
+													handle: ch.handle,
+													displayName: ch.displayName
+												})}
+										>
+											<RefreshCw class="size-3.5" />
+											{ch.status === 'perlu_verifikasi'
+												? 'Verifikasi di komputer saya'
+												: 'Sambung ulang komputer'}
+										</Button>
+										{#if ch.hasBrowserSession}
+											<ActionSheet
+												label="Putuskan sesi"
+												size="sm"
+												variant="ghost"
+												title={`Putuskan ${ch.displayName}?`}
+												description="Menghapus sesi cookie terenkripsi dari brankas dan mematikan pantauan browser kanal ini."
+												action="?/disconnectBrowser"
+												submitLabel="Putuskan sesi"
+											>
+												{#snippet fields()}
+													<input type="hidden" name="channelId" value={ch.id} />
+												{/snippet}
+											</ActionSheet>
+										{/if}
+									{:else if ch.status === 'pilih_halaman'}
 										<ActionSheet
 											label="Pilih Page"
 											size="sm"
@@ -899,4 +1042,13 @@
 	providers={data.oauthProviders}
 	channels={data.channels}
 	errorMessage={errorMessage ?? null}
+/>
+
+<SocialBrowserDialog
+	bind:open={browserOpen}
+	bind:selectedPlatform={browserPlatform}
+	bind:channelId={browserChannelId}
+	bind:handleValue={browserHandle}
+	bind:displayNameValue={browserDisplayName}
+	enabled={data.medsosBrowserEnabled}
 />

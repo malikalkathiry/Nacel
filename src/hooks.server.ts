@@ -8,13 +8,14 @@ import { withWorkspace } from '#lib/server/db/context.js';
 import { getPool } from '#lib/server/db/index.js';
 
 const toolApiPrefix = '/api/agent/tools/';
+const browserUploadPath = '/api/koneksi/browser/upload';
 const publicPaths = new Set(['/masuk', '/demo/enter', '/api/demo/exchange']);
 
 export const handle: Handle = async ({ event, resolve }) => {
-	if (event.url.pathname.startsWith(toolApiPrefix)) {
+	if (event.url.pathname.startsWith(toolApiPrefix) || event.url.pathname === browserUploadPath) {
 		event.locals.secureCookies = event.url.protocol === 'https:';
 		event.locals.session = null;
-		event.locals.withWorkspace = () => Promise.reject(new Error('Tool API tidak memakai sesi'));
+		event.locals.withWorkspace = () => Promise.reject(new Error('API token tidak memakai sesi'));
 		if (event.request.headers.has('cookie') || event.request.headers.has('origin')) {
 			error(403, 'Permintaan ditolak');
 		}

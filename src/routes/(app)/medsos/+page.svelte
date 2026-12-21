@@ -45,8 +45,14 @@
 	});
 
 	const attentionChannels = $derived(
-		data.channels.filter((c) => c.status === 'perlu_sambung_ulang' || c.status === 'pilih_halaman')
+		data.channels.filter(
+			(c) =>
+				c.status === 'perlu_sambung_ulang' ||
+				c.status === 'pilih_halaman' ||
+				c.status === 'perlu_verifikasi'
+		)
 	);
+	const observedSnapshots = $derived(data.channels.filter((c) => c.browserSnapshot !== null));
 	const activeChannelsCount = $derived(data.channels.filter((c) => c.status === 'aktif').length);
 	const monitoringEnabledCount = $derived(
 		data.channels.filter((c) => c.monitorComments || c.monitorMentions || c.monitorWeeklyInsights)
@@ -158,7 +164,9 @@
 					>
 						{ch.status === 'pilih_halaman'
 							? `Pilih Page (${ch.displayName})`
-							: `Sambung ulang (${ch.displayName})`}
+							: ch.status === 'perlu_verifikasi'
+								? `Verifikasi (${ch.displayName})`
+								: `Sambung ulang (${ch.displayName})`}
 					</Button>
 				{/each}
 			</div>
@@ -182,6 +190,11 @@
 							</span>
 							{#if ch.pageName}
 								<span class="truncate text-xs text-muted-foreground">Page: {ch.pageName}</span>
+							{/if}
+							{#if ch.connectionMode === 'browser_eksperimen' && ch.browserCheckpointReason && ch.status !== 'perlu_verifikasi'}
+								<span class="text-xs text-muted-foreground">
+									Keadaan pembaca: {ch.browserCheckpointReason}
+								</span>
 							{/if}
 						</div>
 						<div class="flex flex-wrap items-center justify-between gap-2">
@@ -209,6 +222,11 @@
 								</p>
 								{#if ch.pageName}
 									<p class="truncate text-xs text-muted-foreground">Page: {ch.pageName}</p>
+								{/if}
+								{#if ch.connectionMode === 'browser_eksperimen' && ch.browserCheckpointReason && ch.status !== 'perlu_verifikasi'}
+									<p class="text-xs text-muted-foreground">
+										Keadaan pembaca: {ch.browserCheckpointReason}
+									</p>
 								{/if}
 							</div>
 							<span
@@ -270,7 +288,29 @@
 					</div>
 				</div>
 				<div class="rounded-lg border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground">
-					{#if activeChannelsCount === 0}
+					{#if observedSnapshots.length > 0}
+						<ul class="flex flex-col gap-2">
+							{#each observedSnapshots as ch (ch.id)}
+								{@const snap = ch.browserSnapshot!}
+								<li class="rounded border bg-background p-2.5 text-foreground">
+									<div class="flex flex-wrap items-center justify-between gap-2">
+										<span class="font-medium">
+											{ch.displayName} ({socialPlatformLabels[ch.platform]})
+										</span>
+										<span class="text-[11px] text-muted-foreground">
+											Sumber: {snap.source === 'situs_tiruan'
+												? 'Situs tiruan'
+												: 'Eksperimen browser (belum terbukti terhadap Instagram sungguhan)'}
+										</span>
+									</div>
+									<p class="mt-1 text-xs text-muted-foreground">
+										Pengikut: {snap.followerCount ?? '-'} · Postingan: {snap.postCount ?? '-'} · Komentar:
+										{snap.comments.length} · Mention: {snap.mentions.length}
+									</p>
+								</li>
+							{/each}
+						</ul>
+					{:else if activeChannelsCount === 0}
 						Belum ada kanal aktif tersambung. Sambungkan akun resmi di Koneksi untuk mulai memantau
 						komentar, mention, dan insight mingguan.
 					{:else if monitoringEnabledCount === 0}
@@ -281,7 +321,8 @@
 						pada kanal untuk melihat izin yang dibutuhkan.
 					{:else}
 						Pantauan izin aktif pada {monitoringEnabledCount} kanal; belum ada catatan komentar, mention,
-						atau insight yang ditarik dari platform.
+						atau insight yang ditarik dari platform (eksperimen browser belum terbukti terhadap Instagram
+						sungguhan).
 					{/if}
 				</div>
 			</section>

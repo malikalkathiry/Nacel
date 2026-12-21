@@ -1,6 +1,11 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+	browserObservationSchema,
+	medsosBrowserSecretKind,
+	type SocialConnectionMode
+} from '../../../medsos/browser.js';
+import {
 	channelMonitoringCapabilities,
 	medsosOAuthSecretKind,
 	requiresPageSelection,
@@ -13,8 +18,14 @@ import {
 	type SocialPlatform
 } from '../../../medsos/posts.js';
 import type { Database } from '../../db/context.js';
-import { posters, socialChannels, socialPosts, socialPostTargets } from '../../db/schema.js';
-import { hasSecret } from '../../vault/index.js';
+import {
+	posters,
+	socialBrowserConnectCodes,
+	socialChannels,
+	socialPosts,
+	socialPostTargets
+} from '../../db/schema.js';
+import { deleteSecret, hasSecret } from '../../vault/index.js';
 import { ActionError, type ActionDefinition, type BaseTarget } from '../types.js';
 import { define, optionalText, provenance, text } from './shared.js';
 
@@ -430,6 +441,17 @@ const socialChannelSetStatus = define({
 				'Pilih Page Facebook/Instagram terlebih dahulu sebelum mengubah status'
 			);
 		}
+		if (existing.connectionMode === 'browser_eksperimen' && params.status === 'aktif') {
+			const hasSession = await hasSecret(db, {
+				workspaceId: context.workspaceId,
+				kind: medsosBrowserSecretKind(existing.id)
+			});
+			if (!hasSession) {
+				throw new ActionError(
+					'Sesi browser belum tersimpan; sambungkan lewat komputer Anda terlebih dahulu'
+				);
+			}
+		}
 
 		const nextNote = params.note !== undefined ? (params.note ? params.note : null) : existing.note;
 
@@ -505,14 +527,22 @@ const socialChannelUpdateMonitoring = define({
 			.for('update');
 		if (!existing) throw new ActionError('Kanal tidak ditemukan');
 
-		const hasOAuthToken = await hasSecret(db, {
-			workspaceId: context.workspaceId,
-			kind: medsosOAuthSecretKind(existing.id)
-		});
+		const [hasOAuthToken, hasBrowserSession] = await Promise.all([
+			hasSecret(db, {
+				workspaceId: context.workspaceId,
+				kind: medsosOAuthSecretKind(existing.id)
+			}),
+			hasSecret(db, {
+				workspaceId: context.workspaceId,
+				kind: medsosBrowserSecretKind(existing.id)
+			})
+		]);
 		const caps = channelMonitoringCapabilities({
 			platform: existing.platform as SocialPlatform,
 			status: existing.status as SocialChannelStatus,
+			connectionMode: existing.connectionMode as SocialConnectionMode,
 			hasOAuthToken,
+			hasBrowserSession,
 			oauthScopes: existing.oauthScopes
 		});
 
@@ -992,9 +1022,348 @@ const socialPostCancel = define({
 	}
 });
 
+const socialChannelStartBrowser = define({
+	type: 'social_channel.start_browser',
+	risk: 'R1',
+	userOnly: true,
+	schema: z
+		.object({
+			platform: z.enum(socialOAuthPlatforms),
+			handle: text(120),
+			displayName: optionalText(80),
+			channelId: z.uuid().optional()
+		})
+		.strict(),
+	resolveBaseTargets: async (params, db) => {
+		if (params.channelId) {
+			return [{ table: 'social_channels', id: params.channelId }];
+		}
+		const [existing] = await db
+			.select({ id: socialChannels.id })
+			.from(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.platform, params.platform),
+					sql`lower(btrim(${socialChannels.handle})) = lower(btrim(${params.handle}))`
+				)
+			);
+		return existing ? [{ table: 'social_channels', id: existing.id }] : [];
+	},
+	describe: (params) => ({
+		summary: `Siapkan sambungan browser eksperimen ${socialPlatformLabels[params.platform]} (${params.handle})`,
+		impacts: [
+			'Menyiapkan kanal mode eksperimen browser dan kode unggah sekali pakai; akun dapat dibatasi platform.',
+			'Kata sandi tidak disimpan di Nacel; hanya cookie sesi domain platform yang dienkripsi.'
+		]
+	}),
+	execute: async (db, params, context) => {
+		const normalizedHandle = params.handle.trim();
+		const displayName = (params.displayName ?? normalizedHandle).trim().slice(0, 80);
+
+		const [existing] = params.channelId
+			? await db
+					.select()
+					.from(socialChannels)
+					.where(
+						and(
+							eq(socialChannels.workspaceId, context.workspaceId),
+							eq(socialChannels.id, params.channelId)
+						)
+					)
+					.for('update')
+			: await db
+					.select()
+					.from(socialChannels)
+					.where(
+						and(
+							eq(socialChannels.workspaceId, context.workspaceId),
+							eq(socialChannels.platform, params.platform),
+							sql`lower(btrim(${socialChannels.handle})) = lower(btrim(${normalizedHandle}))`
+						)
+					)
+					.for('update');
+
+		if (params.channelId && !existing) {
+			throw new ActionError('Kanal tidak ditemukan');
+		}
+		if (existing) {
+			if (existing.connectionMode !== 'browser_eksperimen') {
+				throw new ActionError('Handle ini memakai mode OAuth resmi, bukan mode eksperimen browser');
+			}
+			if (existing.platform !== params.platform) {
+				throw new ActionError('Platform kanal tidak sesuai');
+			}
+			const nextStatus = existing.status === 'aktif' ? 'aktif' : 'perlu_sambung_ulang';
+			await db
+				.update(socialChannels)
+				.set({
+					displayName,
+					handle: normalizedHandle,
+					status: nextStatus,
+					version: sql`${socialChannels.version} + 1`,
+					updatedAt: sql`now()`
+				})
+				.where(
+					and(
+						eq(socialChannels.workspaceId, context.workspaceId),
+						eq(socialChannels.id, existing.id)
+					)
+				);
+			return {
+				entityType: 'social_channel',
+				entityId: existing.id,
+				before: {
+					status: existing.status,
+					handle: existing.handle,
+					connectionMode: existing.connectionMode,
+					version: existing.version
+				},
+				after: {
+					status: nextStatus,
+					handle: normalizedHandle,
+					connectionMode: 'browser_eksperimen',
+					version: existing.version + 1
+				}
+			};
+		}
+
+		const inserted = await db
+			.insert(socialChannels)
+			.values({
+				workspaceId: context.workspaceId,
+				platform: params.platform,
+				displayName,
+				handle: normalizedHandle,
+				pageName: null,
+				status: 'perlu_sambung_ulang',
+				connectionMode: 'browser_eksperimen',
+				...provenance(context)
+			})
+			.onConflictDoNothing()
+			.returning({ id: socialChannels.id });
+
+		if (!inserted[0]) {
+			throw new ActionError('Kanal dengan platform dan handle ini sudah terdaftar');
+		}
+
+		return {
+			entityType: 'social_channel',
+			entityId: inserted[0].id,
+			before: null,
+			after: {
+				platform: params.platform,
+				displayName,
+				handle: normalizedHandle,
+				status: 'perlu_sambung_ulang',
+				connectionMode: 'browser_eksperimen'
+			}
+		};
+	}
+});
+
+const socialChannelCompleteBrowserConnect = define({
+	type: 'social_channel.complete_browser_connect',
+	risk: 'R1',
+	userOnly: true,
+	schema: z
+		.object({
+			channelId: z.uuid(),
+			cookieCount: z.number().int().min(1).max(100)
+		})
+		.strict(),
+	baseTargets: (params) => [{ table: 'social_channels', id: params.channelId }],
+	describe: (params) => ({
+		summary: `Aktifkan sesi browser eksperimen (${params.cookieCount} cookie tersimpan)`,
+		impacts: ['Menandai kanal Aktif memakai sesi browser terenkripsi dari komputer operator.']
+	}),
+	execute: async (db, params, context) => {
+		const [existing] = await db
+			.select()
+			.from(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					eq(socialChannels.id, params.channelId)
+				)
+			)
+			.for('update');
+		if (!existing) throw new ActionError('Kanal tidak ditemukan');
+		if (existing.connectionMode !== 'browser_eksperimen') {
+			throw new ActionError('Kanal bukan mode eksperimen browser');
+		}
+
+		await db
+			.update(socialChannels)
+			.set({
+				status: 'aktif',
+				browserCheckpointReason: null,
+				note: null,
+				version: sql`${socialChannels.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(eq(socialChannels.workspaceId, context.workspaceId), eq(socialChannels.id, existing.id))
+			);
+
+		return {
+			entityType: 'social_channel',
+			entityId: existing.id,
+			before: { status: existing.status, version: existing.version },
+			after: { status: 'aktif', cookieCount: params.cookieCount, version: existing.version + 1 }
+		};
+	}
+});
+
+const socialChannelDisconnectBrowser = define({
+	type: 'social_channel.disconnect_browser',
+	risk: 'R1',
+	userOnly: true,
+	schema: z.object({ channelId: z.uuid() }).strict(),
+	baseTargets: (params) => [{ table: 'social_channels', id: params.channelId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ displayName: socialChannels.displayName })
+			.from(socialChannels)
+			.where(eq(socialChannels.id, params.channelId));
+		return {
+			summary: `Putuskan sesi browser eksperimen ${row?.displayName ?? ''}`,
+			impacts: ['Menghapus cookie sesi terenkripsi dari brankas dan menonaktifkan pantauan kanal.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [existing] = await db
+			.select()
+			.from(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					eq(socialChannels.id, params.channelId)
+				)
+			)
+			.for('update');
+		if (!existing) throw new ActionError('Kanal tidak ditemukan');
+		if (existing.connectionMode !== 'browser_eksperimen') {
+			throw new ActionError('Kanal bukan mode eksperimen browser');
+		}
+
+		await deleteSecret(db, {
+			workspaceId: context.workspaceId,
+			kind: medsosBrowserSecretKind(existing.id)
+		});
+		await db
+			.delete(socialBrowserConnectCodes)
+			.where(
+				and(
+					eq(socialBrowserConnectCodes.workspaceId, context.workspaceId),
+					eq(socialBrowserConnectCodes.channelId, existing.id)
+				)
+			);
+
+		await db
+			.update(socialChannels)
+			.set({
+				status: 'nonaktif',
+				monitorComments: false,
+				monitorMentions: false,
+				monitorWeeklyInsights: false,
+				browserCheckpointReason: null,
+				browserSnapshot: null,
+				note: 'Sesi browser eksperimen diputuskan.',
+				version: sql`${socialChannels.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(eq(socialChannels.workspaceId, context.workspaceId), eq(socialChannels.id, existing.id))
+			);
+
+		return {
+			entityType: 'social_channel',
+			entityId: existing.id,
+			before: { status: existing.status, version: existing.version },
+			after: { status: 'nonaktif', disconnected: true, version: existing.version + 1 }
+		};
+	}
+});
+
+const socialChannelRecordBrowserSync = define({
+	type: 'social_channel.record_browser_sync',
+	risk: 'R1',
+	allowSystem: true,
+	schema: z
+		.object({
+			channelId: z.uuid(),
+			status: z.enum(['aktif', 'perlu_verifikasi', 'perlu_sambung_ulang']),
+			checkpointReason: z.string().trim().max(300).nullable().optional(),
+			snapshot: browserObservationSchema.nullable().optional(),
+			syncDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+		})
+		.strict(),
+	baseTargets: (params) => [{ table: 'social_channels', id: params.channelId }],
+	describe: (params) => ({
+		summary: `Catat hasil pembacaan browser eksperimen (${params.status})`,
+		impacts: ['Memperbarui status kanal, hitungan harian, dan cuplikan bacaan non-posting.']
+	}),
+	execute: async (db, params, context) => {
+		const [existing] = await db
+			.select()
+			.from(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					eq(socialChannels.id, params.channelId)
+				)
+			)
+			.for('update');
+		if (!existing) throw new ActionError('Kanal tidak ditemukan');
+		if (existing.connectionMode !== 'browser_eksperimen') {
+			throw new ActionError('Kanal bukan mode eksperimen browser');
+		}
+
+		const nextCount =
+			existing.browserDailyDate === params.syncDate ? existing.browserDailyCount + 1 : 1;
+
+		await db
+			.update(socialChannels)
+			.set({
+				status: params.status,
+				browserCheckpointReason:
+					params.status === 'aktif' ? null : (params.checkpointReason ?? null),
+				browserLastSyncAt: sql`now()`,
+				browserDailyDate: params.syncDate,
+				browserDailyCount: nextCount,
+				...(params.snapshot !== undefined ? { browserSnapshot: params.snapshot } : {}),
+				version: sql`${socialChannels.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(eq(socialChannels.workspaceId, context.workspaceId), eq(socialChannels.id, existing.id))
+			);
+
+		return {
+			entityType: 'social_channel',
+			entityId: existing.id,
+			before: {
+				status: existing.status,
+				browserDailyCount: existing.browserDailyCount,
+				version: existing.version
+			},
+			after: {
+				status: params.status,
+				browserDailyCount: nextCount,
+				hasSnapshot: Boolean(params.snapshot),
+				version: existing.version + 1
+			}
+		};
+	}
+});
+
 export const medsosActions: ActionDefinition[] = [
 	socialChannelCreate,
 	socialChannelConnectOAuth,
+	socialChannelStartBrowser,
+	socialChannelCompleteBrowserConnect,
+	socialChannelDisconnectBrowser,
+	socialChannelRecordBrowserSync,
 	socialChannelSelectPage,
 	socialChannelSetStatus,
 	socialChannelUpdateMonitoring,

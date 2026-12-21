@@ -8,6 +8,11 @@ import {
 	workspaceSecrets
 } from '../db/schema.js';
 import {
+	medsosBrowserSecretKind,
+	type BrowserObservationSnapshot,
+	type SocialConnectionMode
+} from '../../medsos/browser.js';
+import {
 	medsosOAuthSecretKind,
 	type SocialChannelStatus,
 	type SocialOAuthPage,
@@ -34,6 +39,12 @@ export type SocialChannelSummary = {
 	oauthConnectedAt: Date | null;
 	oauthScopes: string | null;
 	hasOAuthToken: boolean;
+	connectionMode: SocialConnectionMode;
+	hasBrowserSession: boolean;
+	browserCheckpointReason: string | null;
+	browserLastSyncAt: Date | null;
+	browserDailyCount: number;
+	browserSnapshot: BrowserObservationSnapshot | null;
 	monitorComments: boolean;
 	monitorMentions: boolean;
 	monitorWeeklyInsights: boolean;
@@ -93,6 +104,11 @@ export async function listSocialChannels(
 				tokenExpiresAt: socialChannels.tokenExpiresAt,
 				oauthConnectedAt: socialChannels.oauthConnectedAt,
 				oauthScopes: socialChannels.oauthScopes,
+				connectionMode: socialChannels.connectionMode,
+				browserCheckpointReason: socialChannels.browserCheckpointReason,
+				browserLastSyncAt: socialChannels.browserLastSyncAt,
+				browserDailyCount: socialChannels.browserDailyCount,
+				browserSnapshot: socialChannels.browserSnapshot,
 				monitorComments: socialChannels.monitorComments,
 				monitorMentions: socialChannels.monitorMentions,
 				monitorWeeklyInsights: socialChannels.monitorWeeklyInsights,
@@ -106,7 +122,12 @@ export async function listSocialChannels(
 		db
 			.select({ kind: workspaceSecrets.kind })
 			.from(workspaceSecrets)
-			.where(like(workspaceSecrets.kind, 'medsos_oauth:%'))
+			.where(
+				or(
+					like(workspaceSecrets.kind, 'medsos_oauth:%'),
+					like(workspaceSecrets.kind, 'medsos_browser:%')
+				)
+			)
 	]);
 
 	const storedKinds = new Set(secretKinds.map((row) => row.kind));
@@ -115,8 +136,11 @@ export async function listSocialChannels(
 		...row,
 		platform: row.platform as SocialPlatform,
 		status: row.status as SocialChannelStatus,
+		connectionMode: row.connectionMode as SocialConnectionMode,
 		availablePages: Array.isArray(row.availablePages) ? row.availablePages : [],
-		hasOAuthToken: storedKinds.has(medsosOAuthSecretKind(row.id))
+		hasOAuthToken: storedKinds.has(medsosOAuthSecretKind(row.id)),
+		hasBrowserSession: storedKinds.has(medsosBrowserSecretKind(row.id)),
+		browserSnapshot: (row.browserSnapshot as BrowserObservationSnapshot | null) ?? null
 	}));
 }
 

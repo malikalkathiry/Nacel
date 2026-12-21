@@ -16,5 +16,6 @@ export const variables = defineEnvVars({
 	META_OAUTH_BASE_URL: { schema: (value) => value },
 	TIKTOK_CLIENT_ID: { schema: (value) => value },
 	TIKTOK_CLIENT_SECRET: { schema: (value) => value },
-	TIKTOK_OAUTH_BASE_URL: { schema: (value) => value }
+	TIKTOK_OAUTH_BASE_URL: { schema: (value) => value },
+	MEDSOS_BROWSER_ENABLED: { schema: (value) => value === 'true' }
 });

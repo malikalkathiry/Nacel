@@ -403,9 +403,10 @@ describe('koneksi dan detak jantung worker', () => {
 			const firstPhase = await applyMigrations(seqMigrator, { to: '0041' });
 			expect(firstPhase).toContain('0041_social_channel_monitoring.sql');
 			expect(firstPhase).not.toContain('0042_drop_mcp_connectors.sql');
+			expect(firstPhase).not.toContain('0043_medsos_browser_experiment.sql');
 
 			const pendingCheck = await seqMigrator.query<{ name: string }>(
-				`SELECT name FROM schema_migrations WHERE name = '0042_drop_mcp_connectors.sql'`
+				`SELECT name FROM schema_migrations WHERE name IN ('0042_drop_mcp_connectors.sql', '0043_medsos_browser_experiment.sql')`
 			);
 			expect(pendingCheck.rows).toHaveLength(0);
 
@@ -413,6 +414,18 @@ describe('koneksi dan detak jantung worker', () => {
 				`SELECT to_regclass('public.workspace_mcp_tokens')::text AS table_name`
 			);
 			expect(mcpBeforeDrop.rows[0].table_name).toBe('workspace_mcp_tokens');
+
+			const secondPhase = await applyMigrations(seqMigrator, { to: '0042' });
+			expect(secondPhase).toEqual(['0042_drop_mcp_connectors.sql']);
+
+			const mcpAfterDrop = await seqMigrator.query<{ table_name: string | null }>(
+				`SELECT to_regclass('public.workspace_mcp_tokens')::text AS table_name`
+			);
+			expect(mcpAfterDrop.rows[0].table_name).toBeNull();
+
+			const thirdPhase = await applyMigrations(seqMigrator);
+			expect(thirdPhase).toContain('0043_medsos_browser_experiment.sql');
+			expect(thirdPhase).toContain('0044_medsos_browser_worker.sql');
 
 			const userRes = await seqAdmin.query<{ id: string }>(
 				`INSERT INTO users (email) VALUES ($1) RETURNING id`,
@@ -424,8 +437,10 @@ describe('koneksi dan detak jantung worker', () => {
 				slug: `urutan-${randomBytes(4).toString('hex')}`
 			});
 
-			const runQueries = () =>
-				withWorkspace(seqApp, { workspaceId, userId }, async (db) => {
+			const afterMigrationsResult = await withWorkspace(
+				seqApp,
+				{ workspaceId, userId },
+				async (db) => {
 					const [overview, channels, posts, posters] = await Promise.all([
 						listConnectionsOverview(db),
 						listSocialChannels(db),
@@ -433,27 +448,12 @@ describe('koneksi dan detak jantung worker', () => {
 						listSelectablePosters(db)
 					]);
 					return { overview, channels, posts, posters };
-				});
-
-			const beforeDropResult = await runQueries();
-			expect(beforeDropResult.overview.channels).toEqual([]);
-			expect(beforeDropResult.channels).toEqual([]);
-			expect(beforeDropResult.posts).toEqual([]);
-			expect(beforeDropResult.posters).toEqual([]);
-
-			const secondPhase = await applyMigrations(seqMigrator, { to: '0042' });
-			expect(secondPhase).toEqual(['0042_drop_mcp_connectors.sql']);
-
-			const mcpAfterDrop = await seqMigrator.query<{ table_name: string | null }>(
-				`SELECT to_regclass('public.workspace_mcp_tokens')::text AS table_name`
+				}
 			);
-			expect(mcpAfterDrop.rows[0].table_name).toBeNull();
-
-			const afterDropResult = await runQueries();
-			expect(afterDropResult.overview.channels).toEqual([]);
-			expect(afterDropResult.channels).toEqual([]);
-			expect(afterDropResult.posts).toEqual([]);
-			expect(afterDropResult.posters).toEqual([]);
+			expect(afterMigrationsResult.overview.channels).toEqual([]);
+			expect(afterMigrationsResult.channels).toEqual([]);
+			expect(afterMigrationsResult.posts).toEqual([]);
+			expect(afterMigrationsResult.posters).toEqual([]);
 		} finally {
 			await seqApp.end().catch(() => {});
 			await seqMigrator.end().catch(() => {});
