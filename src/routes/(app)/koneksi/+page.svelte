@@ -261,26 +261,6 @@
 	</ActionSheet>
 {/snippet}
 
-{#snippet configureButton()}
-	<ActionSheet
-		label="Atur email mutasi bank"
-		icon={Plus}
-		title="Mutasi dari email"
-		description="Simpan aturan pengirim notifikasi resmi per rekening tanpa menyimpan kata sandi atau kunci API."
-		action="?/configureBankEmail"
-		submitLabel="Simpan aturan"
-	>
-		{#snippet fields()}
-			{@render emailRuleFields(
-				selectedAccountId,
-				senderFilterInput,
-				mailboxHintInput,
-				effectiveFromInput
-			)}
-		{/snippet}
-	</ActionSheet>
-{/snippet}
-
 <ModulePage
 	title="Koneksi"
 	description="Satu pintu untuk rekening kas/bank, kanal media sosial OAuth, dan impor marketplace."
@@ -442,8 +422,8 @@
 
 					<Separator />
 
-					<div class="flex flex-col gap-2">
-						<div class="flex flex-wrap items-center justify-between gap-2">
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<div class="flex flex-col gap-0.5">
 							<div class="flex items-center gap-2">
 								<Mail class="size-4 text-muted-foreground" />
 								<span class="font-medium">Email notifikasi mutasi bank (hanya baca)</span>
@@ -461,122 +441,39 @@
 									</span>
 								{/if}
 							</div>
-							<div class="flex flex-wrap items-center gap-2">
-								{#if data.composioGmailConfigured && !data.gmailConnected}
-									<form
-										method="POST"
-										action="?/startGmailOAuth"
-										use:enhance={() => {
-											return async ({ result, update }) => {
-												if (result.type === 'success' && typeof result.data?.authUrl === 'string') {
-													window.location.assign(result.data.authUrl);
-													return;
-												}
-												await update();
-											};
-										}}
-									>
-										<Button type="submit" size="sm" variant="outline" class="h-11">
-											Sambungkan Gmail
-										</Button>
-									</form>
-								{:else if data.gmailConnected}
-									<form method="POST" action="?/disconnectGmail" use:enhance>
-										<Button type="submit" size="sm" variant="ghost" class="h-11">
-											Putuskan Gmail
-										</Button>
-									</form>
-								{/if}
-								{#if data.connectors.length > 0}
-									{@render configureButton()}
-								{/if}
-							</div>
+							<span class="text-xs text-muted-foreground">
+								{data.gmailConnected
+									? 'Akun Gmail tersambung melalui Composio.'
+									: 'Sambungkan akun Gmail untuk membaca notifikasi mutasi bank.'}
+							</span>
 						</div>
-
-						{#if data.connectors.length === 0}
-							<div class="flex flex-col gap-2 rounded-lg border border-dashed p-3">
-								<p class="text-xs text-muted-foreground">
-									Belum ada aturan pengirim resmi email bank. Atur pengirim resmi untuk rekening
-									kas/bankmu.
-								</p>
-								<div>{@render configureButton()}</div>
-							</div>
-						{:else}
-							<ul class="flex flex-col gap-2">
-								{#each data.connectors as connector (connector.id)}
-									<li class="flex flex-col gap-2 rounded-lg border p-3">
-										<div class="flex flex-wrap items-start justify-between gap-2">
-											<div class="flex flex-col gap-0.5">
-												<span class="font-medium">
-													{connector.accountName}
-													{connector.accountNumberLast4 ? ` · ${connector.accountNumberLast4}` : ''}
-												</span>
-												<span class="text-xs text-muted-foreground">
-													Pengirim: {connector.senderFilter}
-													{connector.mailboxHint ? ` · ${connector.mailboxHint}` : ''}
-												</span>
-												<span class="text-xs text-muted-foreground">
-													{data.gmailConnected
-														? 'Sumber: Gmail tersambung (Composio)'
-														: 'Klik Sambungkan Gmail untuk mulai membaca mutasi'}
-												</span>
-												<span class="text-xs text-muted-foreground">
-													Mulai {dateLabel(connector.effectiveFrom)}
-													{connector.lastSyncedAt
-														? ` · Terakhir sinkron ${formatDateTime(connector.lastSyncedAt)}`
-														: ''}
-													{connector.lastImportedCount > 0 || connector.lastSkippedCount > 0
-														? ` · ${connector.lastImportedCount} impor, ${connector.lastSkippedCount} dilewati`
-														: ''}
-												</span>
-												{#if connector.lastErrorReason}
-													<span class="text-xs text-destructive">{connector.lastErrorReason}</span>
-												{/if}
-											</div>
-											<span
-												class="rounded-full px-2.5 py-0.5 text-xs font-medium {connectorStatusClasses[
-													connector.status
-												]}"
-											>
-												{connectorStatusLabels[connector.status]}
-											</span>
-										</div>
-
-										<div class="flex flex-wrap gap-2">
-											<ActionSheet
-												label="Ubah"
-												variant="outline"
-												title="Ubah aturan email mutasi"
-												description="Perbarui pengirim resmi atau tanggal mulai untuk rekening ini."
-												action="?/configureBankEmail"
-												submitLabel="Simpan perubahan"
-											>
-												{#snippet fields()}
-													{@render emailRuleFields(
-														connector.cashAccountId,
-														connector.senderFilter,
-														connector.mailboxHint ?? '',
-														connector.effectiveFrom,
-														true
-													)}
-												{/snippet}
-											</ActionSheet>
-											<form method="POST" action="?/setStatus" use:enhance={withKey()}>
-												<input type="hidden" name="connectorId" value={connector.id} />
-												<input
-													type="hidden"
-													name="status"
-													value={connector.status === 'nonaktif' ? 'menunggu_server' : 'nonaktif'}
-												/>
-												<Button type="submit" variant="outline" class="h-11">
-													{connector.status === 'nonaktif' ? 'Aktifkan' : 'Nonaktifkan'}
-												</Button>
-											</form>
-										</div>
-									</li>
-								{/each}
-							</ul>
-						{/if}
+						<div class="flex flex-wrap items-center gap-2">
+							{#if data.composioGmailConfigured && !data.gmailConnected}
+								<form
+									method="POST"
+									action="?/startGmailOAuth"
+									use:enhance={() => {
+										return async ({ result, update }) => {
+											if (result.type === 'success' && typeof result.data?.authUrl === 'string') {
+												window.location.assign(result.data.authUrl);
+												return;
+											}
+											await update();
+										};
+									}}
+								>
+									<Button type="submit" size="sm" variant="outline" class="h-11">
+										Sambungkan Gmail
+									</Button>
+								</form>
+							{:else if data.gmailConnected}
+								<form method="POST" action="?/disconnectGmail" use:enhance>
+									<Button type="submit" size="sm" variant="ghost" class="h-11">
+										Putuskan Gmail
+									</Button>
+								</form>
+							{/if}
+						</div>
 					</div>
 
 					<Separator />
