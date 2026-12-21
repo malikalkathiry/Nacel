@@ -25,19 +25,22 @@ Node 24 atau lebih baru dan npm. Tes dan pengembangan lokal memakai Postgres 16 
 
 Salin `.env.example` menjadi `.env.local`. Jangan memasukkan rahasia ke repositori.
 
-| Variabel                                      | Dipakai oleh | Fungsi                                                                                          |
-| --------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                | web          | koneksi Postgres, peran `nacel_app`                                                             |
-| `RATE_LIMIT_PEPPER`                           | web          | rahasia acak untuk hash IP pada pembatas laju                                                   |
-| `DEMO_LOGIN_ENABLED`                          | web          | `true` membuka masuk lewat tautan demo                                                          |
-| `AGENT_GLOBAL_ENABLED`                        | web, worker  | `true` menyalakan agen                                                                          |
-| `MEDSOS_BROWSER_ENABLED`                      | web, worker  | `true` menyalakan mode eksperimen browser (bawaan mati/`false`)                                 |
-| `MEDSOS_BROWSER_ALLOW_NO_SANDBOX`             | worker       | `true` mengizinkan Chromium `--no-sandbox` jika sandbox OS tidak tersedia (bawaan mati/`false`) |
-| `AGENT_TOOL_KEY`                              | web          | sama dengan `NACEL_TOOL_KEY` di Hermes                                                          |
-| `SECRETS_KEY`, `SECRETS_KEY_VERSION`          | web, worker  | kunci brankas (`openssl rand -base64 32`) dan versinya                                          |
-| `WORKER_DATABASE_URL`                         | worker       | koneksi Postgres, peran `nacel_worker`                                                          |
-| `HERMES_API_URL`, `HERMES_API_KEY`            | worker       | alamat dan kunci API Hermes                                                                     |
-| `ADMIN_DATABASE_URL`, `MIGRATOR_DATABASE_URL` | migrasi      | pembuatan peran dan penerapan migrasi                                                           |
+| Variabel                                         | Dipakai oleh | Fungsi                                                                                          |
+| ------------------------------------------------ | ------------ | ----------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                   | web          | koneksi Postgres, peran `nacel_app`                                                             |
+| `RATE_LIMIT_PEPPER`                              | web          | rahasia acak untuk hash IP pada pembatas laju                                                   |
+| `DEMO_LOGIN_ENABLED`                             | web          | `true` membuka masuk lewat tautan demo                                                          |
+| `AGENT_GLOBAL_ENABLED`                           | web, worker  | `true` menyalakan agen                                                                          |
+| `MEDSOS_BROWSER_ENABLED`                         | web, worker  | `true` menyalakan mode eksperimen browser (bawaan mati/`false`)                                 |
+| `MEDSOS_BROWSER_ALLOW_NO_SANDBOX`                | worker       | `true` mengizinkan Chromium `--no-sandbox` jika sandbox OS tidak tersedia (bawaan mati/`false`) |
+| `AGENT_TOOL_KEY`                                 | web          | sama dengan `NACEL_TOOL_KEY` di Hermes                                                          |
+| `SECRETS_KEY`, `SECRETS_KEY_VERSION`             | web, worker  | kunci brankas (`openssl rand -base64 32`) dan versinya                                          |
+| `WORKER_DATABASE_URL`                            | worker       | koneksi Postgres, peran `nacel_worker`                                                          |
+| `HERMES_API_URL`, `HERMES_API_KEY`               | worker       | alamat dan kunci API Hermes                                                                     |
+| `META_CLIENT_ID`, `META_CLIENT_SECRET`           | web          | OAuth Facebook Login (Page Facebook)                                                            |
+| `INSTAGRAM_CLIENT_ID`, `INSTAGRAM_CLIENT_SECRET` | web          | Instagram App ID & Secret untuk Business Login for Instagram                                    |
+| `TIKTOK_CLIENT_ID`, `TIKTOK_CLIENT_SECRET`       | web          | OAuth TikTok                                                                                    |
+| `ADMIN_DATABASE_URL`, `MIGRATOR_DATABASE_URL`    | migrasi      | pembuatan peran dan penerapan migrasi                                                           |
 
 ## Memulai
 
@@ -95,6 +98,28 @@ Di `/koneksi`, kartu **Eksperimen browser (tanpa API resmi)** terpisah dari kart
 - **Brankas & isolasi worker:** cookie sesi dienkripsi AES-256-GCM di `workspace_secrets` (`SECRETS_KEY`). Worker induk membaca `ciphertext`/`nonce`/`key_version` beserta satu kunci versi terkait, lalu mengirimkannya melalui pipa `stdin` (bukan `argv`, `process.env`, log, maupun pesan IPC `process.send`) ke proses anak `worker/social-browser-child.ts` yang mendekripsi cookie di memori proses anak (`env` minimal tanpa `DATABASE_URL` maupun `SECRETS_KEY`). Proses anak berjalan dalam process group (`PGID`) terpisah dengan Node `--permission`, pemantauan RSS agregat grup proses (`Node + Chromium`, batas `512` MB), dan timeout `SIGKILL` ke seluruh grup proses (`30` detik). Kemampuan awal hanya baca (komentar, mention, metrik profil), berbatas 1 sesi serentak, jeda acak `45–75` detik, dan maksimal `6` bacaan per kanal per hari; setiap respons `HTTP 429` atau checkpoint mengubah status ke `Perlu verifikasi` agar operator menyelesaikan verifikasi langsung di komputernya. Posting tetap selalu lewat persetujuan `R2`, tersedia tombol _Putuskan sesi_, dan saklar global `MEDSOS_BROWSER_ENABLED` **mati secara bawaan** (`false`) sampai operator menyalakannya (`true`).
 - **Sandbox Chromium (gagal tertutup):** saat diuji di `box-2432c9` sebagai user `nacel-worker`, `/usr/bin/chromium --headless --disable-gpu --disable-dev-shm-usage` tanpa `--no-sandbox` gagal memuat halaman (`Network service crashed` / `net::ERR_ABORTED`). Karena itu worker **gagal tertutup**: tanpa `MEDSOS_BROWSER_ALLOW_NO_SANDBOX=true` (bawaan mati/`false`, nilai selain `'true'` ditolak), worker menolak menjalankan sesi tanpa mengubah status kanal, menampilkan alasan sebagai keadaan pembaca (`Pembaca belum aktif di server ini.`), dan mencatat audit paling banyak sekali per periode harian. Menyalakan `MEDSOS_BROWSER_ALLOW_NO_SANDBOX=true` menonaktifkan sandbox Chromium (`--no-sandbox`) saat membuka halaman eksternal yang tidak tepercaya bersama cookie sesi—jika renderer Chromium dieksploitasi, kode berbahaya berjalan sebagai user worker tanpa isolasi sandbox browser (dan Playwright masih memerlukan `--allow-child-process` pada proses anak Node). Bila operator tetap menyalakannya di server tanpa sandbox Chromium, sangat disarankan menjalankan worker di bawah pembatas OS tambahan seperti cgroup atau `systemd-run` dengan `MemoryMax` serta user OS terpisah tanpa akses rahasia lain.
 - **Prasyarat host worker & operator:** perlu biner Chromium/Chrome lokal (`/usr/bin/chromium` sudah terpasang di `box-2432c9`), karena `npm install --ignore-scripts` memasang `playwright-core` tanpa mengunduh browser tambahan.
+
+## OAuth media sosial & Business Login for Instagram
+
+- **Status jujur:** jalur Business Login for Instagram baru diuji terhadap server tiruan lokal dan **belum diuji terhadap Meta asli** (tidak ada app key produksi dan akun penguji Meta selama pengembangan). Belum ada repo terbuka lain yang diadaptasi untuk modul ini; implementasi mengikuti pola OAuth `src/lib/server/medsos/oauth.ts` dan brankas `workspace_secrets`.
+- **Rujukan dokumentasi Meta:** [Business Login for Instagram](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login) (ringkasan dokumen yang dirujuk saat implementasi: otorisasi ke `https://www.instagram.com/oauth/authorize`, tukar kode ke `https://api.instagram.com/oauth/access_token`, tukar token jangka panjang 60 hari & refresh ke `https://graph.instagram.com/access_token` dan `/refresh_access_token`, baca profil `/me?fields=id,user_id,username,account_type`).
+- **Kredensial terpisah & tanpa fallback ke Facebook:** Business Login for Instagram memakai `INSTAGRAM_CLIENT_ID` dan `INSTAGRAM_CLIENT_SECRET` (Instagram App ID & Secret dari menu _Instagram > API setup with Instagram login_), terpisah dari `META_CLIENT_ID` dan `META_CLIENT_SECRET` (Facebook Login untuk Facebook Page). Jika env Instagram kosong, kartu Instagram tampil nonaktif dan tidak dialihkan ke Facebook Login.
+- **Alasan tanpa PKCE:** dokumen Business Login jalur ini memakai penukaran server-to-server dengan `client_secret` dan tidak mendokumentasikan `code_challenge`; karena itu Nacel tidak mengirim parameter PKCE yang tidak didokumentasikan, tetapi tetap menegakkan `state` acak 256-bit yang di-hash dan terikat ke `workspace_id`, `user_id`, dan `session_id`, pemotongan akhiran `#_` pada `code`, pencegahan pemakaian ulang kode (`code_hash`), serta enkripsi AES-256-GCM di brankas.
+- **Akun profesional & izin:** akun harus bertipe `BUSINESS` atau `MEDIA_CREATOR` (tidak memerlukan Facebook Page); akun pribadi (`PERSONAL`) ditolak dengan pesan untuk mengubah tipe akun menjadi Creator atau Business di pengaturan Instagram. Sambung awal hanya meminta `instagram_business_basic`; izin tambahan (`instagram_business_manage_insights`, `instagram_business_manage_comments`) hanya diminta lewat tombol _Sambung ulang untuk izin ini_ di pengaturan pantauan. Catatan izin: `instagram_business_manage_comments` di Meta mencakup kemampuan kelola (balas dan hapus komentar), bukan sekadar membaca.
+- **Masa berlaku token 60 hari:** waktu kedaluwarsa disimpan di `social_channels.token_expires_at` dan brankas. Pembaharuan otomatis terjadwal di worker belum terpasang, sehingga tanpa sambung ulang atau job refresh berkala, token kedaluwarsa setelah ~60 hari dan status kanal otomatis beralih ke `Perlu disambung ulang` saat memuat halaman atau menjadwalkan posting.
+- **Matriks pantauan (Insights & Mentions) dan prasyarat posting mendatang:**
+  - _Insights:_ metrik akun/media di `graph.instagram.com` memerlukan `instagram_business_manage_insights` di samping `instagram_business_basic` (bukan terbuka dengan `instagram_business_basic` saja).
+  - _Mentions:_ ringkasan dokumen Meta mencantumkan `GET /<IG_ID>/tags`, `GET /<IG_ID>?fields=mentioned_comment|mentioned_media`, dan `POST /<IG_ID>/mentions` memakai `instagram_business_basic` + `instagram_business_manage_comments` (Stories tidak didukung).
+  - _Prasyarat posting gambar feed (belum diimplementasikan):_ Meta mengunduh `image_url` langsung dari server publik HTTPS tanpa login atau tantangan bot (butuh signed URL HMAC TTL pendek), format **JPEG** (bukan PNG/WebP — poster Konva Nacel perlu dikonversi PNG ke JPEG di rute penyaji), ukuran maksimal `8 MB`, rasio aspek `4:5` sampai `1.91:1`, lebar `320–1440 px`, ruang warna sRGB, serta memakai `user_id` dari `/me` (prioritas di `external_account_id`).
+- **Rute publik dashboard Meta:** `/privacy` dan `/data-deletion` tersedia sebagai halaman statis publik (HTTP `200`, tanpa login) untuk pengisian kolom _Privacy Policy URL_ dan _User Data Deletion_ pada mode Development.
+
+### Prasyarat aplikasi Meta untuk akun uji/demo
+
+1. Buat aplikasi di Meta for Developers dalam mode pengembangan (_Development_), lalu tambahkan produk **Instagram** (`API setup with Instagram login`).
+2. Di bagian _Business login settings_, salin **Instagram App ID** (`INSTAGRAM_CLIENT_ID`) dan **Instagram App Secret** (`INSTAGRAM_CLIENT_SECRET`).
+3. Daftarkan **Redirect URI** persis sama: `http://localhost:5173/medsos/oauth/callback` untuk lokal dan `https://<domain-aplikasi>/medsos/oauth/callback` untuk produksi, serta isi `/privacy` dan `/data-deletion` bila form pengaturan aplikasi mewajibkannya.
+4. Tambahkan akun Instagram yang akan dipakai sebagai **Instagram Tester** di menu _App roles > Roles_ dan terima undangannya di pengaturan akun Instagram (_Apps and websites > Tester invites_). Dengan status _Standard Access_, semua akun penguji dapat menyambung tanpa menunggu App Review (App Review / _Advanced Access_ baru dibutuhkan untuk akun pengguna publik lain).
+5. Pastikan akun Instagram uji sudah diubah menjadi akun profesional (**Business** atau **Creator**) di aplikasi Instagram sebelum login OAuth.
 
 ## Lisensi dan penghargaan
 

@@ -41,7 +41,7 @@
 
 	const platformRequirements: Record<SocialOAuthPlatform, string> = {
 		instagram:
-			'Akun Instagram harus bertipe Business atau Creator dan sudah terhubung ke Facebook Page yang Anda kelola.',
+			'Akun Instagram harus bertipe Business atau Creator (akun profesional). Tidak memerlukan Facebook Page.',
 		facebook: 'Masuk memakai akun Facebook yang menjadi pengelola (admin) Facebook Page toko Anda.',
 		tiktok: 'Masuk memakai akun TikTok bisnis atau kreator yang ingin Anda pantau atau jadwalkan.'
 	};
@@ -115,7 +115,9 @@
 						<div class="flex flex-col">
 							<span class="font-medium">{activeProvider.label}</span>
 							<span class="text-xs text-muted-foreground">
-								Otorisasi resmi OAuth 2.0 + PKCE · token tersimpan terenkripsi di brankas
+								{activePlatform === 'instagram'
+									? 'Otorisasi resmi Business Login for Instagram (OAuth 2.0) · token tersimpan terenkripsi di brankas'
+									: 'Otorisasi resmi OAuth 2.0 + PKCE · token tersimpan terenkripsi di brankas'}
 							</span>
 						</div>
 						{#if activeCount > 0}

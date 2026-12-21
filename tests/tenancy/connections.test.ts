@@ -426,6 +426,7 @@ describe('koneksi dan detak jantung worker', () => {
 			const thirdPhase = await applyMigrations(seqMigrator);
 			expect(thirdPhase).toContain('0043_medsos_browser_experiment.sql');
 			expect(thirdPhase).toContain('0044_medsos_browser_worker.sql');
+			expect(thirdPhase).toContain('0045_instagram_login_no_page.sql');
 
 			const userRes = await seqAdmin.query<{ id: string }>(
 				`INSERT INTO users (email) VALUES ($1) RETURNING id`,

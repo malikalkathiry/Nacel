@@ -888,7 +888,8 @@ const socialPostSchedule = define({
 			.select({
 				id: socialChannels.id,
 				status: socialChannels.status,
-				allowSchedulePosts: socialChannels.allowSchedulePosts
+				allowSchedulePosts: socialChannels.allowSchedulePosts,
+				tokenExpiresAt: socialChannels.tokenExpiresAt
 			})
 			.from(socialChannels)
 			.where(
@@ -904,6 +905,16 @@ const socialPostSchedule = define({
 		}
 		if (lockedChannels.some((channel) => channel.status !== 'aktif')) {
 			throw new ActionError('Semua kanal target harus berstatus Aktif sebelum dijadwalkan');
+		}
+		if (
+			lockedChannels.some(
+				(channel) =>
+					channel.tokenExpiresAt !== null && channel.tokenExpiresAt.getTime() <= Date.now()
+			)
+		) {
+			throw new ActionError(
+				'Token OAuth kanal target sudah kedaluwarsa; sambungkan ulang di Koneksi'
+			);
 		}
 		if (lockedChannels.some((channel) => !channel.allowSchedulePosts)) {
 			throw new ActionError('Salah satu kanal target menonaktifkan penjadwalan posting');

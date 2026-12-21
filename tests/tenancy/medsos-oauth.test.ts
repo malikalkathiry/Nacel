@@ -3,7 +3,11 @@ import { createServer as createHttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { medsosOAuthSecretKind } from '../../src/lib/medsos/posts.ts';
+import { handle as hooksHandle } from '../../src/hooks.server.ts';
+import {
+	channelMonitoringCapabilities,
+	medsosOAuthSecretKind
+} from '../../src/lib/medsos/posts.ts';
 import { runTool } from '../../src/lib/server/agent/tools.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import {
@@ -17,8 +21,10 @@ import { submitProposal } from '../../src/lib/server/gateway/service.ts';
 import { listSocialChannels } from '../../src/lib/server/medsos/read.ts';
 import {
 	completeSocialOAuthCallback,
+	getOAuthProviderConfig,
 	listOAuthProviderStatuses,
 	OAuthFlowError,
+	refreshInstagramLongLivedToken,
 	resolvePublicOAuthEndpoint,
 	startSocialOAuth
 } from '../../src/lib/server/medsos/oauth.ts';
@@ -47,9 +53,10 @@ async function startFakeOAuthServer() {
 		string,
 		{
 			platform: string;
-			codeChallenge: string;
+			codeChallenge?: string;
 			redirectUri: string;
 			accessToken: string;
+			longAccessToken?: string;
 			refreshToken: string;
 			pages?: Array<{
 				id: string;
@@ -57,6 +64,9 @@ async function startFakeOAuthServer() {
 				access_token?: string;
 				instagram_business_account?: { id: string; username: string; name: string };
 			}>;
+			igUser?: { id: string; user_id: string; username: string; account_type?: string };
+			igProfileShape?: 'array' | 'flat';
+			igPermissions?: string[];
 			tiktokUser?: { open_id: string; display_name: string; username: string };
 		}
 	>();
@@ -72,12 +82,33 @@ async function startFakeOAuthServer() {
 				const verifier = body.get('code_verifier') ?? '';
 				const redirectUri = body.get('redirect_uri') ?? '';
 				const record = issuedCodes.get(code);
+				if (!record || record.redirectUri !== redirectUri) {
+					res.writeHead(400, { 'Content-Type': 'application/json' });
+					res.end(JSON.stringify({ error: 'invalid_grant' }));
+					return;
+				}
+				if (record.platform === 'instagram') {
+					if (
+						body.get('client_id') !== 'ig-id-dummy' ||
+						body.get('client_secret') !== 'ig-secret-dummy' ||
+						body.has('code_verifier')
+					) {
+						res.writeHead(400, { 'Content-Type': 'application/json' });
+						res.end(JSON.stringify({ error: 'invalid_client' }));
+						return;
+					}
+					res.writeHead(200, { 'Content-Type': 'application/json' });
+					res.end(
+						JSON.stringify({
+							access_token: record.accessToken,
+							user_id: record.igUser?.user_id ?? '17841400999',
+							permissions: record.igPermissions ?? ['instagram_business_basic']
+						})
+					);
+					return;
+				}
 				const expectedChallenge = createHash('sha256').update(verifier, 'utf8').digest('base64url');
-				if (
-					!record ||
-					record.redirectUri !== redirectUri ||
-					record.codeChallenge !== expectedChallenge
-				) {
+				if (record.codeChallenge !== expectedChallenge) {
 					res.writeHead(400, { 'Content-Type': 'application/json' });
 					res.end(JSON.stringify({ error: 'invalid_grant' }));
 					return;
@@ -89,8 +120,70 @@ async function startFakeOAuthServer() {
 						refresh_token: record.refreshToken,
 						token_type: 'Bearer',
 						expires_in: 3600,
-						scope: 'pages_show_list,instagram_basic'
+						scope: 'pages_show_list,pages_read_engagement'
 					})
+				);
+				return;
+			}
+
+			if (req.method === 'GET' && url.pathname === '/access_token') {
+				const grantType = url.searchParams.get('grant_type');
+				const clientSecret = url.searchParams.get('client_secret');
+				const shortToken = url.searchParams.get('access_token');
+				const entry = [...issuedCodes.values()].find((v) => v.accessToken === shortToken);
+				if (
+					grantType !== 'ig_exchange_token' ||
+					clientSecret !== 'ig-secret-dummy' ||
+					!entry ||
+					!entry.longAccessToken
+				) {
+					res.writeHead(400, { 'Content-Type': 'application/json' });
+					res.end(JSON.stringify({ error: 'invalid_token' }));
+					return;
+				}
+				res.writeHead(200, { 'Content-Type': 'application/json' });
+				res.end(
+					JSON.stringify({
+						access_token: entry.longAccessToken,
+						token_type: 'bearer',
+						expires_in: 5184000
+					})
+				);
+				return;
+			}
+
+			if (req.method === 'GET' && url.pathname === '/refresh_access_token') {
+				const grantType = url.searchParams.get('grant_type');
+				const longToken = url.searchParams.get('access_token');
+				const entry = [...issuedCodes.values()].find((v) => v.longAccessToken === longToken);
+				if (grantType !== 'ig_refresh_token' || !entry) {
+					res.writeHead(400, { 'Content-Type': 'application/json' });
+					res.end(JSON.stringify({ error: 'invalid_token' }));
+					return;
+				}
+				res.writeHead(200, { 'Content-Type': 'application/json' });
+				res.end(
+					JSON.stringify({
+						access_token: 'ig-refreshed-secret-9000',
+						token_type: 'bearer',
+						expires_in: 5184000
+					})
+				);
+				return;
+			}
+
+			if (req.method === 'GET' && url.pathname === '/me') {
+				const auth = req.headers.authorization ?? '';
+				const token = auth.replace(/^Bearer\s+/i, '');
+				const entry = [...issuedCodes.values()].find((v) => v.longAccessToken === token);
+				if (!entry || !entry.igUser) {
+					res.writeHead(401, { 'Content-Type': 'application/json' });
+					res.end(JSON.stringify({ error: 'unauthorized' }));
+					return;
+				}
+				res.writeHead(200, { 'Content-Type': 'application/json' });
+				res.end(
+					JSON.stringify(entry.igProfileShape === 'flat' ? entry.igUser : { data: [entry.igUser] })
 				);
 				return;
 			}
@@ -235,7 +328,7 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 			META_CLIENT_SECRET: 'meta-secret-1'
 		});
 		expect(partial.find((p) => p.platform === 'facebook')?.configured).toBe(true);
-		expect(partial.find((p) => p.platform === 'instagram')?.configured).toBe(true);
+		expect(partial.find((p) => p.platform === 'instagram')?.configured).toBe(false);
 		expect(partial.find((p) => p.platform === 'tiktok')?.configured).toBe(false);
 
 		const a = await setupTenant('oauth-unconf');
@@ -286,11 +379,11 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 		expect(agentAttempt).toMatchObject({ kind: 'rejected', code: 'forbidden' });
 
 		const redirectUri = 'https://app.nacel.test/medsos/oauth/callback';
-		const igStart = await a.run((db) =>
+		const fbStart = await a.run((db) =>
 			startSocialOAuth(
 				db,
 				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
-				{ platform: 'instagram', redirectUri },
+				{ platform: 'facebook', redirectUri },
 				{ env, keyRing: ring }
 			)
 		);
@@ -298,84 +391,73 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 		expect(storedStatesBefore).toHaveLength(1);
 		expect(storedStatesBefore[0].verifierCiphertext).not.toBeNull();
 		expect(storedStatesBefore[0].verifierNonce).not.toBeNull();
-		const igAuthUrl = new URL(igStart.authorizationUrl);
-		expect(igAuthUrl.searchParams.get('code_challenge_method')).toBe('S256');
-		expect(igAuthUrl.searchParams.get('client_id')).toBe('meta-id-dummy');
+		const fbAuthUrl = new URL(fbStart.authorizationUrl);
+		expect(fbAuthUrl.searchParams.get('code_challenge_method')).toBe('S256');
+		expect(fbAuthUrl.searchParams.get('client_id')).toBe('meta-id-dummy');
 
-		const igAccessSecret = 'meta-access-secret-9991';
-		const igRefreshSecret = 'meta-refresh-secret-8881';
-		fakeOAuth.issueCode('code-ig-1', {
-			platform: 'instagram',
-			codeChallenge: igAuthUrl.searchParams.get('code_challenge')!,
+		const fbAccessSecret = 'meta-access-secret-9991';
+		const fbRefreshSecret = 'meta-refresh-secret-8881';
+		fakeOAuth.issueCode('code-fb-1', {
+			platform: 'facebook',
+			codeChallenge: fbAuthUrl.searchParams.get('code_challenge')!,
 			redirectUri,
-			accessToken: igAccessSecret,
-			refreshToken: igRefreshSecret,
+			accessToken: fbAccessSecret,
+			refreshToken: fbRefreshSecret,
 			pages: [
 				{
 					id: 'fb-page-1',
 					name: 'Toko Batik FB',
-					access_token: 'page-secret-never-save',
-					instagram_business_account: {
-						id: 'ig-biz-1',
-						username: 'tokobatik.id',
-						name: 'Toko Batik IG'
-					}
+					access_token: 'page-secret-never-save'
 				},
 				{
 					id: 'fb-page-2',
-					name: 'Toko Batik Cabang',
-					instagram_business_account: {
-						id: 'ig-biz-2',
-						username: 'tokobatik.cabang',
-						name: 'Toko Batik Cabang'
-					}
+					name: 'Toko Batik Cabang'
 				}
 			]
 		});
 
-		const igCallback = await completeSocialOAuthCallback(
+		const fbCallback = await completeSocialOAuthCallback(
 			a.run,
 			{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
-			{ state: igStart.state, code: 'code-ig-1' },
+			{ state: fbStart.state, code: 'code-fb-1' },
 			{ env, keyRing: ring, allowInsecureLocalhostForTest: true }
 		);
-		expect(igCallback).toMatchObject({
-			platform: 'instagram',
+		expect(fbCallback).toMatchObject({
+			platform: 'facebook',
 			status: 'pilih_halaman',
 			redirectCode: 'pilih_halaman'
 		});
 
-		const channelsAfterIg = await a.run((db) => listSocialChannels(db));
-		expect(channelsAfterIg).toHaveLength(1);
-		expect(channelsAfterIg[0]).toMatchObject({
-			platform: 'instagram',
-			handle: '@tokobatik.id',
+		const channelsAfterFb = await a.run((db) => listSocialChannels(db));
+		expect(channelsAfterFb).toHaveLength(1);
+		expect(channelsAfterFb[0]).toMatchObject({
+			platform: 'facebook',
 			status: 'pilih_halaman',
 			pageName: null,
 			hasOAuthToken: true
 		});
-		expect(channelsAfterIg[0].availablePages).toEqual([
-			{ id: 'ig-biz-1', name: 'Toko Batik IG', username: 'tokobatik.id' },
-			{ id: 'ig-biz-2', name: 'Toko Batik Cabang', username: 'tokobatik.cabang' }
+		expect(channelsAfterFb[0].availablePages).toEqual([
+			{ id: 'fb-page-1', name: 'Toko Batik FB' },
+			{ id: 'fb-page-2', name: 'Toko Batik Cabang' }
 		]);
-		expect(JSON.stringify(channelsAfterIg)).not.toContain(igAccessSecret);
-		expect(JSON.stringify(channelsAfterIg)).not.toContain(igRefreshSecret);
-		expect(JSON.stringify(channelsAfterIg)).not.toContain('page-secret-never-save');
+		expect(JSON.stringify(channelsAfterFb)).not.toContain(fbAccessSecret);
+		expect(JSON.stringify(channelsAfterFb)).not.toContain(fbRefreshSecret);
+		expect(JSON.stringify(channelsAfterFb)).not.toContain('page-secret-never-save');
 
-		const storedIgSecret = await readSecretForWorker(
+		const storedFbSecret = await readSecretForWorker(
 			database.worker,
-			{ workspaceId: a.workspaceId, kind: medsosOAuthSecretKind(igCallback.channelId) },
+			{ workspaceId: a.workspaceId, kind: medsosOAuthSecretKind(fbCallback.channelId) },
 			ring
 		);
-		expect(JSON.parse(storedIgSecret!.plaintext)).toMatchObject({
-			platform: 'instagram',
-			accessToken: igAccessSecret,
-			refreshToken: igRefreshSecret
+		expect(JSON.parse(storedFbSecret!.plaintext)).toMatchObject({
+			platform: 'facebook',
+			accessToken: fbAccessSecret,
+			refreshToken: fbRefreshSecret
 		});
 
 		const form = new FormData();
 		form.set('idempotencyKey', crypto.randomUUID());
-		form.set('channelId', igCallback.channelId);
+		form.set('channelId', fbCallback.channelId);
 		form.set('pageName', 'Toko Batik Cabang');
 		const selected = await koneksiActions.selectPage({
 			request: new Request('http://localhost/koneksi', { method: 'POST', body: form }),
@@ -383,11 +465,11 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 		} as never);
 		expect((selected as { done?: string }).done).toContain('Toko Batik Cabang');
 
-		const [igActive] = await a.run((db) => listSocialChannels(db));
-		expect(igActive).toMatchObject({
+		const [fbActive] = await a.run((db) => listSocialChannels(db));
+		expect(fbActive).toMatchObject({
 			status: 'aktif',
 			pageName: 'Toko Batik Cabang',
-			externalPageId: 'ig-biz-2'
+			externalPageId: 'fb-page-2'
 		});
 
 		const ttStart = await a.run((db) =>
@@ -438,8 +520,8 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 		const props = await a.run((db) => db.select().from(proposals));
 		const audits = await a.run((db) => db.select().from(auditEvents));
 		for (const blob of [JSON.stringify(toolOut), JSON.stringify(props), JSON.stringify(audits)]) {
-			expect(blob).not.toContain(igAccessSecret);
-			expect(blob).not.toContain(igRefreshSecret);
+			expect(blob).not.toContain(fbAccessSecret);
+			expect(blob).not.toContain(fbRefreshSecret);
 			expect(blob).not.toContain(ttAccessSecret);
 			expect(blob).not.toContain(ttRefreshSecret);
 		}
@@ -681,5 +763,350 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 			oauthError: 'Kode otorisasi OAuth sudah pernah digunakan.',
 			oauthDone: 'Kanal media sosial berhasil disambungkan lewat OAuth.'
 		});
+	});
+
+	it('menjalankan Business Login for Instagram (tanpa Page FB, tanpa PKCE, potong #_, scope minimal/monitoring), menolak akun PERSONAL, dan menangani token kedaluwarsa', async () => {
+		const a = await setupTenant('oauth-ig-a');
+		const b = await setupTenant('oauth-ig-b');
+		const fakeOAuth = await startFakeOAuthServer();
+		const ring = createSecretsKeyRing({ key: randomBytes(32).toString('base64'), version: 1 });
+		const redirectUri = 'https://app.nacel.test/medsos/oauth/callback';
+
+		expect(
+			getOAuthProviderConfig('instagram', {
+				META_CLIENT_ID: 'meta-only-id',
+				META_CLIENT_SECRET: 'meta-only-secret'
+			})
+		).toBeNull();
+		const prodDefaultConfig = getOAuthProviderConfig('instagram', {
+			INSTAGRAM_CLIENT_ID: 'ig-prod-id',
+			INSTAGRAM_CLIENT_SECRET: 'ig-prod-secret'
+		});
+		expect(prodDefaultConfig).toMatchObject({
+			authUrl: 'https://www.instagram.com/oauth/authorize',
+			tokenUrl: 'https://api.instagram.com/oauth/access_token',
+			longLivedTokenUrl: 'https://graph.instagram.com/access_token',
+			refreshTokenUrl: 'https://graph.instagram.com/refresh_access_token',
+			scopes: ['instagram_business_basic'],
+			usePkce: false
+		});
+
+		const igEnv = {
+			INSTAGRAM_CLIENT_ID: 'ig-id-dummy',
+			INSTAGRAM_CLIENT_SECRET: 'ig-secret-dummy',
+			INSTAGRAM_OAUTH_BASE_URL: fakeOAuth.baseUrl
+		};
+
+		const igStart = await a.run((db) =>
+			startSocialOAuth(
+				db,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+				{ platform: 'instagram', redirectUri },
+				{ env: igEnv, keyRing: ring }
+			)
+		);
+		const igAuthUrl = new URL(igStart.authorizationUrl);
+		expect(igAuthUrl.pathname).toBe('/oauth/authorize');
+		expect(igAuthUrl.searchParams.get('client_id')).toBe('ig-id-dummy');
+		expect(igAuthUrl.searchParams.get('scope')).toBe('instagram_business_basic');
+		expect(igAuthUrl.searchParams.get('code_challenge')).toBeNull();
+		expect(igAuthUrl.searchParams.get('code_challenge_method')).toBeNull();
+
+		const shortSecret = 'ig-short-secret-111';
+		const longSecret = 'ig-long-secret-222';
+		fakeOAuth.issueCode('code-ig-biz-1', {
+			platform: 'instagram',
+			redirectUri,
+			accessToken: shortSecret,
+			longAccessToken: longSecret,
+			refreshToken: '',
+			igUser: {
+				id: '178414001',
+				user_id: '178414001',
+				username: 'batik.nusantara',
+				account_type: 'BUSINESS'
+			},
+			igPermissions: ['instagram_business_basic']
+		});
+
+		await expect(
+			completeSocialOAuthCallback(
+				a.run,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: crypto.randomUUID() },
+				{ state: igStart.state, code: 'code-ig-biz-1#_' },
+				{ env: igEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+			)
+		).rejects.toMatchObject({ code: 'state_tidak_valid' });
+
+		await expect(
+			completeSocialOAuthCallback(
+				b.run,
+				{ workspaceId: b.workspaceId, userId: b.userId, sessionId: b.sessionId },
+				{ state: igStart.state, code: 'code-ig-biz-1#_' },
+				{ env: igEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+			)
+		).rejects.toMatchObject({ code: 'state_tidak_valid' });
+
+		const igOk = await completeSocialOAuthCallback(
+			a.run,
+			{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+			{ state: igStart.state, code: 'code-ig-biz-1#_' },
+			{ env: igEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+		);
+		expect(igOk).toEqual({
+			channelId: expect.any(String) as string,
+			platform: 'instagram',
+			status: 'aktif',
+			redirectCode: 'tersambung'
+		});
+
+		const igReplayStart = await a.run((db) =>
+			startSocialOAuth(
+				db,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+				{ platform: 'instagram', redirectUri },
+				{ env: igEnv, keyRing: ring }
+			)
+		);
+		await expect(
+			completeSocialOAuthCallback(
+				a.run,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+				{ state: igReplayStart.state, code: 'code-ig-biz-1' },
+				{ env: igEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+			)
+		).rejects.toMatchObject({ code: 'kode_ganda' });
+
+		const [igChannel] = await a.run((db) => listSocialChannels(db));
+		expect(igChannel).toMatchObject({
+			platform: 'instagram',
+			status: 'aktif',
+			handle: '@batik.nusantara',
+			pageName: null,
+			externalAccountId: '178414001',
+			oauthScopes: 'instagram_business_basic',
+			hasOAuthToken: true
+		});
+		expect(igChannel.tokenExpiresAt).not.toBeNull();
+		const daysLeft = (igChannel.tokenExpiresAt!.getTime() - Date.now()) / (24 * 3600 * 1000);
+		expect(daysLeft).toBeGreaterThan(55);
+		expect(daysLeft).toBeLessThan(65);
+
+		const storedSecret = await readSecretForWorker(
+			database.worker,
+			{ workspaceId: a.workspaceId, kind: medsosOAuthSecretKind(igOk.channelId) },
+			ring
+		);
+		expect(JSON.parse(storedSecret!.plaintext)).toMatchObject({
+			platform: 'instagram',
+			accessToken: longSecret
+		});
+		const audits = await a.run((db) => db.select().from(auditEvents));
+		const loadedUi = await koneksiLoad({
+			locals: { session: { ...a, id: a.sessionId }, withWorkspace: a.run },
+			url: new URL('http://localhost/koneksi')
+		} as never);
+		for (const blob of [JSON.stringify(audits), JSON.stringify(loadedUi)]) {
+			expect(blob).not.toContain(shortSecret);
+			expect(blob).not.toContain(longSecret);
+			expect(blob).not.toContain('ig-secret-dummy');
+		}
+
+		const igCreatorLowerStart = await a.run((db) =>
+			startSocialOAuth(
+				db,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+				{
+					platform: 'instagram',
+					channelId: igOk.channelId,
+					scopePreset: 'monitoring',
+					redirectUri
+				},
+				{ env: igEnv, keyRing: ring }
+			)
+		);
+		expect(new URL(igCreatorLowerStart.authorizationUrl).searchParams.get('scope')).toBe(
+			'instagram_business_basic,instagram_business_manage_insights,instagram_business_manage_comments'
+		);
+		fakeOAuth.issueCode('code-ig-creator-lower', {
+			platform: 'instagram',
+			redirectUri,
+			accessToken: 'ig-short-creator-1',
+			longAccessToken: 'ig-long-creator-2',
+			refreshToken: '',
+			igUser: {
+				id: '178414001',
+				user_id: '178414001',
+				username: 'batik.nusantara',
+				account_type: 'media_creator'
+			},
+			igPermissions: [
+				'instagram_business_basic',
+				'instagram_business_manage_insights',
+				'instagram_business_manage_comments'
+			]
+		});
+		const igMonitoringOk = await completeSocialOAuthCallback(
+			a.run,
+			{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+			{ state: igCreatorLowerStart.state, code: 'code-ig-creator-lower' },
+			{ env: igEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+		);
+		expect(igMonitoringOk.status).toBe('aktif');
+
+		const igFlatStart = await a.run((db) =>
+			startSocialOAuth(
+				db,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+				{ platform: 'instagram', channelId: igOk.channelId, redirectUri },
+				{ env: igEnv, keyRing: ring }
+			)
+		);
+		fakeOAuth.issueCode('code-ig-flat', {
+			platform: 'instagram',
+			redirectUri,
+			accessToken: 'ig-short-flat-1',
+			longAccessToken: 'ig-long-flat-2',
+			refreshToken: '',
+			igProfileShape: 'flat',
+			igUser: {
+				id: '178414001',
+				user_id: '178414001',
+				username: 'batik.nusantara',
+				account_type: 'business'
+			},
+			igPermissions: [
+				'instagram_business_basic',
+				'instagram_business_manage_insights',
+				'instagram_business_manage_comments'
+			]
+		});
+		const igFlatOk = await completeSocialOAuthCallback(
+			a.run,
+			{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+			{ state: igFlatStart.state, code: 'code-ig-flat' },
+			{ env: igEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+		);
+		expect(igFlatOk.status).toBe('aktif');
+		const [igMonChannel] = await a.run((db) => listSocialChannels(db));
+		expect(
+			channelMonitoringCapabilities({
+				platform: 'instagram',
+				status: igMonChannel.status,
+				hasOAuthToken: igMonChannel.hasOAuthToken,
+				oauthScopes: igMonChannel.oauthScopes
+			}).weeklyInsights.available
+		).toBe(true);
+
+		const personalStart = await b.run((db) =>
+			startSocialOAuth(
+				db,
+				{ workspaceId: b.workspaceId, userId: b.userId, sessionId: b.sessionId },
+				{ platform: 'instagram', redirectUri },
+				{ env: igEnv, keyRing: ring }
+			)
+		);
+		fakeOAuth.issueCode('code-ig-personal', {
+			platform: 'instagram',
+			redirectUri,
+			accessToken: 'ig-short-personal',
+			longAccessToken: 'ig-long-personal',
+			refreshToken: '',
+			igUser: {
+				id: '178414999',
+				user_id: '178414999',
+				username: 'pribadi.user',
+				account_type: 'PERSONAL'
+			}
+		});
+		await expect(
+			completeSocialOAuthCallback(
+				b.run,
+				{ workspaceId: b.workspaceId, userId: b.userId, sessionId: b.sessionId },
+				{ state: personalStart.state, code: 'code-ig-personal' },
+				{ env: igEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+			)
+		).rejects.toMatchObject({
+			code: 'akun_harus_profesional',
+			message: 'Ubah akun menjadi Creator atau Business di pengaturan Instagram'
+		});
+		expect(await b.run((db) => listSocialChannels(db))).toEqual([]);
+
+		const unknownStart = await b.run((db) =>
+			startSocialOAuth(
+				db,
+				{ workspaceId: b.workspaceId, userId: b.userId, sessionId: b.sessionId },
+				{ platform: 'instagram', redirectUri },
+				{ env: igEnv, keyRing: ring }
+			)
+		);
+		fakeOAuth.issueCode('code-ig-unknown', {
+			platform: 'instagram',
+			redirectUri,
+			accessToken: 'ig-short-unknown',
+			longAccessToken: 'ig-long-unknown',
+			refreshToken: '',
+			igUser: {
+				id: '178414998',
+				user_id: '178414998',
+				username: 'unknown.user'
+			}
+		});
+		await expect(
+			completeSocialOAuthCallback(
+				b.run,
+				{ workspaceId: b.workspaceId, userId: b.userId, sessionId: b.sessionId },
+				{ state: unknownStart.state, code: 'code-ig-unknown' },
+				{ env: igEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+			)
+		).rejects.toMatchObject({ code: 'akun_harus_profesional' });
+
+		const loadedPersonalErr = await koneksiLoad({
+			locals: { session: { ...b, id: b.sessionId }, withWorkspace: b.run },
+			url: new URL('http://localhost/koneksi?oauth_error=akun_harus_profesional')
+		} as never);
+		expect(loadedPersonalErr).toMatchObject({
+			oauthError: 'Ubah akun menjadi Creator atau Business di pengaturan Instagram'
+		});
+
+		const refreshed = await refreshInstagramLongLivedToken(
+			getOAuthProviderConfig('instagram', igEnv)!,
+			{ accessToken: 'ig-long-creator-2' },
+			true
+		);
+		expect(refreshed.accessToken).toBe('ig-refreshed-secret-9000');
+
+		await a.run((db) =>
+			db
+				.update(socialChannels)
+				.set({ tokenExpiresAt: sql`now() - interval '1 hour'` })
+				.where(eq(socialChannels.id, igOk.channelId))
+		);
+		await koneksiLoad({
+			locals: { session: { ...a, id: a.sessionId }, withWorkspace: a.run },
+			url: new URL('http://localhost/koneksi')
+		} as never);
+		const [expiredCh] = await a.run((db) => listSocialChannels(db));
+		expect(expiredCh.status).toBe('perlu_sambung_ulang');
+		expect(expiredCh.note).toContain('kedaluwarsa');
+		expect(await a.run((db) => verifyAuditChain(db))).toMatchObject({ valid: true });
+
+		for (const publicPath of ['/privacy', '/data-deletion']) {
+			const res = await hooksHandle({
+				event: {
+					request: new Request(`https://app.nacel.test${publicPath}`, { method: 'GET' }),
+					url: new URL(`https://app.nacel.test${publicPath}`),
+					cookies: {
+						get: () => undefined,
+						set: () => {},
+						delete: () => {},
+						serialize: () => ''
+					},
+					locals: {}
+				} as never,
+				resolve: () => Promise.resolve(new Response('ok', { status: 200 }))
+			});
+			expect(res.status).toBe(200);
+		}
 	});
 });

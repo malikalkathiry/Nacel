@@ -229,6 +229,7 @@
 						<form method="POST" action={`${resolve('/(app)/koneksi')}?/startOAuth`}>
 							<input type="hidden" name="platform" value={channel.platform} />
 							<input type="hidden" name="channelId" value={channel.id} />
+							<input type="hidden" name="scopePreset" value="monitoring" />
 							<Button type="submit" variant="outline" size="sm" class="h-11 w-full">
 								Sambung ulang untuk izin ini
 							</Button>

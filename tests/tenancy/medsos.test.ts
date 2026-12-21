@@ -198,28 +198,37 @@ describe('medsos kanal dan jadwal posting', () => {
 	it('menegakkan Pilih Page (isBetweenSteps), duplikat handle, jadwal fail-closed, dan poster disetujui', async () => {
 		const t = await setupTenant('medsos-flow');
 
-		const igPending = await t.submit(t.user, 'social_channel.create', {
-			platform: 'instagram',
-			displayName: 'IG Toko',
-			handle: '@ig.toko'
+		const fbPending = await t.submit(t.user, 'social_channel.create', {
+			platform: 'facebook',
+			displayName: 'FB Toko',
+			handle: '@fb.toko'
 		});
-		expect(igPending.kind).toBe('executed');
+		expect(fbPending.kind).toBe('executed');
 
-		const dupIg = await t.submit(t.user, 'social_channel.create', {
-			platform: 'instagram',
-			displayName: 'IG Duplikat',
-			handle: '  @IG.TOKO '
+		const dupFb = await t.submit(t.user, 'social_channel.create', {
+			platform: 'facebook',
+			displayName: 'FB Duplikat',
+			handle: '  @FB.TOKO '
 		});
-		expect(dupIg.kind).toBe('failed');
+		expect(dupFb.kind).toBe('failed');
 
-		const [ig] = await t.run((db) => listSocialChannels(db));
-		expect(ig.status).toBe('pilih_halaman');
+		const [fb] = await t.run((db) => listSocialChannels(db));
+		expect(fb.status).toBe('pilih_halaman');
 
 		const blockedStatus = await t.submit(t.user, 'social_channel.set_status', {
-			channelId: ig.id,
+			channelId: fb.id,
 			status: 'aktif'
 		});
 		expect(blockedStatus.kind).toBe('failed');
+
+		const igDirect = await t.submit(t.user, 'social_channel.create', {
+			platform: 'instagram',
+			displayName: 'IG Bisnis',
+			handle: '@ig.bisnis'
+		});
+		expect(igDirect.kind).toBe('executed');
+		const channelsNow = await t.run((db) => listSocialChannels(db));
+		expect(channelsNow.find((c) => c.platform === 'instagram')?.status).toBe('aktif');
 
 		const [siapProd] = await t.run((db) =>
 			db
@@ -252,7 +261,7 @@ describe('medsos kanal dan jadwal posting', () => {
 		await t.postList(medsosActions.createPost, [
 			['title', 'Promo Teh'],
 			['caption', 'Diskon sore hari'],
-			['channelIds', ig.id],
+			['channelIds', fb.id],
 			['posterId', unapprovedPoster.id],
 			['scheduledLocal', '2099-12-25T19:00']
 		]);
@@ -264,10 +273,10 @@ describe('medsos kanal dan jadwal posting', () => {
 		expect(schedWhilePilihPage.kind).toBe('failed');
 
 		const selectedPage = await t.postList(koneksiActions.selectPage, [
-			['channelId', ig.id],
-			['pageName', 'IG Bisnis Toko']
+			['channelId', fb.id],
+			['pageName', 'FB Bisnis Toko']
 		]);
-		expect((selectedPage as { done?: string }).done).toContain('IG Bisnis Toko');
+		expect((selectedPage as { done?: string }).done).toContain('FB Bisnis Toko');
 
 		const schedUnapprovedPoster = await t.submit(t.user, 'social_post.schedule', {
 			postId: post.id

@@ -196,6 +196,9 @@
 									Keadaan pembaca: {ch.browserCheckpointReason}
 								</span>
 							{/if}
+							{#if ch.status === 'perlu_sambung_ulang' && ch.note}
+								<span class="text-xs text-amber-700 dark:text-amber-300">{ch.note}</span>
+							{/if}
 						</div>
 						<div class="flex flex-wrap items-center justify-between gap-2">
 							<span
@@ -227,6 +230,9 @@
 									<p class="text-xs text-muted-foreground">
 										Keadaan pembaca: {ch.browserCheckpointReason}
 									</p>
+								{/if}
+								{#if ch.status === 'perlu_sambung_ulang' && ch.note}
+									<p class="text-xs text-amber-700 dark:text-amber-300">{ch.note}</p>
 								{/if}
 							</div>
 							<span

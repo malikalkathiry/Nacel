@@ -3,7 +3,7 @@ import { lookup } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { isIPv4, isIPv6 } from 'node:net';
-import { and, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import {
 	medsosOAuthSecretKind,
 	requiresPageSelection,
@@ -28,10 +28,15 @@ export type OAuthEnv = {
 	META_CLIENT_ID?: string;
 	META_CLIENT_SECRET?: string;
 	META_OAUTH_BASE_URL?: string;
+	INSTAGRAM_CLIENT_ID?: string;
+	INSTAGRAM_CLIENT_SECRET?: string;
+	INSTAGRAM_OAUTH_BASE_URL?: string;
 	TIKTOK_CLIENT_ID?: string;
 	TIKTOK_CLIENT_SECRET?: string;
 	TIKTOK_OAUTH_BASE_URL?: string;
 };
+
+export type OAuthScopePreset = 'basic' | 'monitoring';
 
 export type OAuthProviderConfig = {
 	platform: SocialOAuthPlatform;
@@ -40,9 +45,13 @@ export type OAuthProviderConfig = {
 	clientSecret: string;
 	authUrl: string;
 	tokenUrl: string;
+	longLivedTokenUrl?: string;
+	refreshTokenUrl?: string;
 	profileUrl: string;
 	scopes: string[];
+	monitoringScopes?: string[];
 	clientParamName: 'client_id' | 'client_key';
+	usePkce: boolean;
 };
 
 export type OAuthProviderStatus = {
@@ -64,7 +73,7 @@ export type ConsumedOAuthState = {
 	id: string;
 	platform: SocialOAuthPlatform;
 	channelId: string | null;
-	codeVerifier: string;
+	codeVerifier: string | null;
 	redirectUri: string;
 };
 
@@ -271,12 +280,11 @@ export function getOAuthProviderConfig(
 	const custom = overrides?.[platform];
 	if (custom) return custom;
 
-	if (platform === 'facebook' || platform === 'instagram') {
+	if (platform === 'facebook') {
 		const clientId = env.META_CLIENT_ID?.trim();
 		const clientSecret = env.META_CLIENT_SECRET?.trim();
 		if (!clientId || !clientSecret) return null;
 		const base = cleanBaseUrl(env.META_OAUTH_BASE_URL);
-		const isInstagram = platform === 'instagram';
 		return {
 			platform,
 			label: socialPlatformLabels[platform],
@@ -288,13 +296,43 @@ export function getOAuthProviderConfig(
 				: 'https://graph.facebook.com/v21.0/oauth/access_token',
 			profileUrl: base
 				? `${base}/me/accounts`
-				: isInstagram
-					? 'https://graph.facebook.com/v21.0/me/accounts?fields=id,name,instagram_business_account{id,username,name}'
-					: 'https://graph.facebook.com/v21.0/me/accounts?fields=id,name',
-			scopes: isInstagram
-				? ['instagram_basic', 'pages_show_list']
-				: ['pages_show_list', 'pages_read_engagement'],
-			clientParamName: 'client_id'
+				: 'https://graph.facebook.com/v21.0/me/accounts?fields=id,name',
+			scopes: ['pages_show_list', 'pages_read_engagement'],
+			monitoringScopes: ['pages_show_list', 'pages_read_engagement', 'read_insights'],
+			clientParamName: 'client_id',
+			usePkce: true
+		};
+	}
+
+	if (platform === 'instagram') {
+		const clientId = env.INSTAGRAM_CLIENT_ID?.trim();
+		const clientSecret = env.INSTAGRAM_CLIENT_SECRET?.trim();
+		if (!clientId || !clientSecret) return null;
+		const base = cleanBaseUrl(env.INSTAGRAM_OAUTH_BASE_URL);
+		return {
+			platform: 'instagram',
+			label: socialPlatformLabels.instagram,
+			clientId,
+			clientSecret,
+			authUrl: base ? `${base}/oauth/authorize` : 'https://www.instagram.com/oauth/authorize',
+			tokenUrl: base
+				? `${base}/oauth/access_token`
+				: 'https://api.instagram.com/oauth/access_token',
+			longLivedTokenUrl: base ? `${base}/access_token` : 'https://graph.instagram.com/access_token',
+			refreshTokenUrl: base
+				? `${base}/refresh_access_token`
+				: 'https://graph.instagram.com/refresh_access_token',
+			profileUrl: base
+				? `${base}/me?fields=id,user_id,username,account_type`
+				: 'https://graph.instagram.com/me?fields=id,user_id,username,account_type',
+			scopes: ['instagram_business_basic'],
+			monitoringScopes: [
+				'instagram_business_basic',
+				'instagram_business_manage_insights',
+				'instagram_business_manage_comments'
+			],
+			clientParamName: 'client_id',
+			usePkce: false
 		};
 	}
 
@@ -313,7 +351,9 @@ export function getOAuthProviderConfig(
 			? `${base}/v2/user/info/?fields=open_id,display_name,username`
 			: 'https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,username',
 		scopes: ['user.info.basic'],
-		clientParamName: 'client_key'
+		monitoringScopes: ['user.info.basic', 'video.list'],
+		clientParamName: 'client_key',
+		usePkce: true
 	};
 }
 
@@ -327,12 +367,16 @@ export function listOAuthProviderStatuses(
 			? getOAuthProviderConfig(platform as SocialOAuthPlatform, env, overrides)
 			: null;
 		const configured = Boolean(resolved);
+		const customBase =
+			platform === 'tiktok'
+				? env.TIKTOK_OAUTH_BASE_URL?.trim()
+				: platform === 'instagram'
+					? env.INSTAGRAM_OAUTH_BASE_URL?.trim()
+					: env.META_OAUTH_BASE_URL?.trim();
 		const isCustomBase =
 			Boolean(resolved?.authUrl.includes('127.0.0.1')) ||
 			Boolean(resolved?.authUrl.includes('localhost')) ||
-			Boolean(
-				platform === 'tiktok' ? env.TIKTOK_OAUTH_BASE_URL?.trim() : env.META_OAUTH_BASE_URL?.trim()
-			);
+			Boolean(customBase);
 		return {
 			platform,
 			label: socialPlatformLabels[platform],
@@ -359,6 +403,10 @@ function pkceAadKind(stateHash: string): string {
 	return `medsos_oauth_pkce:${stateHash.slice(0, 48)}`;
 }
 
+export function cleanAuthorizationCode(rawCode: string): string {
+	return rawCode.trim().replace(/#_$/, '').trim();
+}
+
 export async function startSocialOAuth(
 	db: Database,
 	context: { workspaceId: string; userId: string; sessionId: string },
@@ -366,6 +414,7 @@ export async function startSocialOAuth(
 		platform: SocialOAuthPlatform;
 		channelId?: string | null;
 		redirectUri: string;
+		scopePreset?: OAuthScopePreset;
 	},
 	options: {
 		env?: OAuthEnv;
@@ -405,16 +454,18 @@ export async function startSocialOAuth(
 
 	const state = randomBytes(32).toString('base64url');
 	const stateHash = sha256Hex(state);
-	const codeVerifier = generatePkceVerifier();
-	const codeChallenge = pkceChallengeS256(codeVerifier);
-	const encryptedVerifier = encryptSecret(
-		{
-			workspaceId: context.workspaceId,
-			kind: pkceAadKind(stateHash),
-			plaintext: codeVerifier
-		},
-		options.keyRing
-	);
+	const codeVerifier = provider.usePkce ? generatePkceVerifier() : null;
+	const codeChallenge = codeVerifier ? pkceChallengeS256(codeVerifier) : null;
+	const encryptedVerifier = codeVerifier
+		? encryptSecret(
+				{
+					workspaceId: context.workspaceId,
+					kind: pkceAadKind(stateHash),
+					plaintext: codeVerifier
+				},
+				options.keyRing
+			)
+		: null;
 	const expiresAt = new Date(Date.now() + oauthStateTtlMs);
 
 	await db.insert(socialOauthStates).values({
@@ -424,21 +475,28 @@ export async function startSocialOAuth(
 		platform: input.platform,
 		channelId: verifiedChannelId,
 		stateHash,
-		verifierCiphertext: encryptedVerifier.ciphertext,
-		verifierNonce: encryptedVerifier.nonce,
-		verifierKeyVersion: encryptedVerifier.keyVersion,
+		verifierCiphertext: encryptedVerifier?.ciphertext ?? null,
+		verifierNonce: encryptedVerifier?.nonce ?? null,
+		verifierKeyVersion: encryptedVerifier?.keyVersion ?? null,
 		redirectUri: input.redirectUri,
 		expiresAt
 	});
+
+	const requestedScopes =
+		input.scopePreset === 'monitoring' && provider.monitoringScopes
+			? provider.monitoringScopes
+			: provider.scopes;
 
 	const authUrl = new URL(provider.authUrl);
 	authUrl.searchParams.set(provider.clientParamName, provider.clientId);
 	authUrl.searchParams.set('redirect_uri', input.redirectUri);
 	authUrl.searchParams.set('response_type', 'code');
-	authUrl.searchParams.set('scope', provider.scopes.join(','));
+	authUrl.searchParams.set('scope', requestedScopes.join(','));
 	authUrl.searchParams.set('state', state);
-	authUrl.searchParams.set('code_challenge', codeChallenge);
-	authUrl.searchParams.set('code_challenge_method', 'S256');
+	if (codeChallenge) {
+		authUrl.searchParams.set('code_challenge', codeChallenge);
+		authUrl.searchParams.set('code_challenge_method', 'S256');
+	}
 
 	return { authorizationUrl: authUrl.toString(), state };
 }
@@ -455,6 +513,11 @@ export async function consumeOAuthState(
 	}
 ): Promise<ConsumedOAuthState> {
 	await purgeExpiredOAuthStates(db, input.workspaceId);
+
+	const cleanedCode = cleanAuthorizationCode(input.code);
+	if (!cleanedCode) {
+		throw new OAuthFlowError('state_tidak_valid', 'Parameter callback OAuth tidak lengkap.');
+	}
 
 	const stateHash = sha256Hex(input.state);
 	const now = new Date();
@@ -482,25 +545,34 @@ export async function consumeOAuthState(
 		});
 
 	const row = claimed[0];
-	if (!row || !row.verifierCiphertext || !row.verifierNonce || row.verifierKeyVersion === null) {
+	if (!row) {
 		throw new OAuthFlowError(
 			'state_tidak_valid',
 			'Sesi otorisasi OAuth tidak valid, kedaluwarsa, atau sudah dipakai.'
 		);
 	}
 
-	const codeVerifier = decryptSecret(
-		{
-			workspaceId: input.workspaceId,
-			kind: pkceAadKind(stateHash),
-			ciphertext: row.verifierCiphertext,
-			nonce: row.verifierNonce,
-			keyVersion: row.verifierKeyVersion
-		},
-		input.keyRing
-	);
+	let codeVerifier: string | null = null;
+	if (row.platform !== 'instagram') {
+		if (!row.verifierCiphertext || !row.verifierNonce || row.verifierKeyVersion === null) {
+			throw new OAuthFlowError(
+				'state_tidak_valid',
+				'Sesi otorisasi OAuth tidak valid, kedaluwarsa, atau sudah dipakai.'
+			);
+		}
+		codeVerifier = decryptSecret(
+			{
+				workspaceId: input.workspaceId,
+				kind: pkceAadKind(stateHash),
+				ciphertext: row.verifierCiphertext,
+				nonce: row.verifierNonce,
+				keyVersion: row.verifierKeyVersion
+			},
+			input.keyRing
+		);
+	}
 
-	const codeHash = sha256Hex(`${row.platform}:${input.code}`);
+	const codeHash = sha256Hex(`${row.platform}:${cleanedCode}`);
 	try {
 		await db
 			.update(socialOauthStates)
@@ -560,18 +632,172 @@ type ProviderExchangeResult = {
 	tokenPayloadJson: string;
 };
 
+function extractOAuthPayload(
+	data: Record<string, unknown>,
+	requiredKey?: string
+): Record<string, unknown> {
+	if (Array.isArray(data.data)) {
+		const first = asRecord(data.data[0]);
+		if (first && (!requiredKey || typeof first[requiredKey] === 'string')) return first;
+		return requiredKey ? data : {};
+	}
+	const nested = asRecord(data.data);
+	if (nested && (!requiredKey || typeof nested[requiredKey] === 'string')) return nested;
+	return data;
+}
+
+function normalizePermissionsValue(raw: unknown): string | null {
+	if (Array.isArray(raw)) {
+		const items = raw
+			.filter((entry): entry is string => typeof entry === 'string')
+			.map((entry) => entry.trim())
+			.filter((entry) => entry.length > 0);
+		return items.length > 0 ? items.join(',').slice(0, 500) : null;
+	}
+	return cleanString(raw, 500);
+}
+
+async function exchangeInstagramCode(
+	provider: OAuthProviderConfig,
+	input: { code: string; redirectUri: string },
+	allowInsecureLocalhostForTest: boolean
+): Promise<ProviderExchangeResult> {
+	const cleanedCode = cleanAuthorizationCode(input.code);
+	const form = new URLSearchParams();
+	form.set('client_id', provider.clientId);
+	form.set('client_secret', provider.clientSecret);
+	form.set('grant_type', 'authorization_code');
+	form.set('redirect_uri', input.redirectUri);
+	form.set('code', cleanedCode);
+
+	const shortRes = await oauthHttpJson(
+		provider.tokenUrl,
+		{
+			method: 'POST',
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+			body: form.toString()
+		},
+		allowInsecureLocalhostForTest
+	);
+	if (shortRes.status < 200 || shortRes.status >= 300) {
+		throw new OAuthFlowError('gagal_tukar_token', 'Penyedia OAuth menolak penukaran kode.');
+	}
+
+	const shortPayload = extractOAuthPayload(shortRes.data, 'access_token');
+	const shortAccessToken = cleanString(shortPayload.access_token, 8000);
+	if (!shortAccessToken) {
+		throw new OAuthFlowError(
+			'gagal_tukar_token',
+			'Token akses tidak ditemukan dari penyedia OAuth.'
+		);
+	}
+	const shortUserId =
+		cleanString(shortPayload.user_id, 128) ??
+		(typeof shortPayload.user_id === 'number' ? String(shortPayload.user_id) : null);
+	const grantedScopes =
+		normalizePermissionsValue(shortPayload.permissions) ??
+		normalizePermissionsValue(shortPayload.scope);
+
+	const longUrl = new URL(provider.longLivedTokenUrl ?? 'https://graph.instagram.com/access_token');
+	longUrl.searchParams.set('grant_type', 'ig_exchange_token');
+	longUrl.searchParams.set('client_secret', provider.clientSecret);
+	longUrl.searchParams.set('access_token', shortAccessToken);
+
+	const longRes = await oauthHttpJson(
+		longUrl.toString(),
+		{ method: 'GET' },
+		allowInsecureLocalhostForTest
+	);
+	if (longRes.status < 200 || longRes.status >= 300) {
+		throw new OAuthFlowError('gagal_tukar_token', 'Gagal menukar token jangka panjang Instagram.');
+	}
+
+	const longPayload = extractOAuthPayload(longRes.data, 'access_token');
+	const longAccessToken = cleanString(longPayload.access_token, 8000);
+	if (!longAccessToken) {
+		throw new OAuthFlowError(
+			'gagal_tukar_token',
+			'Token akses jangka panjang tidak ditemukan dari Instagram.'
+		);
+	}
+	const tokenType = cleanString(longPayload.token_type, 60) ?? 'Bearer';
+	const expiresIn =
+		typeof longPayload.expires_in === 'number' && Number.isFinite(longPayload.expires_in)
+			? longPayload.expires_in
+			: 60 * 24 * 3600;
+	const tokenExpiresAt =
+		expiresIn > 0 ? new Date(Date.now() + expiresIn * 1000).toISOString() : null;
+
+	const profileRes = await oauthHttpJson(
+		provider.profileUrl,
+		{
+			method: 'GET',
+			headers: { Authorization: `Bearer ${longAccessToken}` }
+		},
+		allowInsecureLocalhostForTest
+	);
+	if (profileRes.status < 200 || profileRes.status >= 300) {
+		throw new OAuthFlowError(
+			'gagal_tukar_token',
+			'Gagal mengambil profil akun dari penyedia OAuth.'
+		);
+	}
+
+	const profileObj = extractOAuthPayload(profileRes.data);
+	const rawAccountType = cleanString(profileObj.account_type, 64);
+	const accountType = rawAccountType?.toUpperCase() ?? '';
+	if (accountType !== 'BUSINESS' && accountType !== 'MEDIA_CREATOR') {
+		throw new OAuthFlowError(
+			'akun_harus_profesional',
+			'Ubah akun menjadi Creator atau Business di pengaturan Instagram'
+		);
+	}
+	const externalAccountId =
+		cleanString(profileObj.user_id, 128) ?? cleanString(profileObj.id, 128) ?? shortUserId;
+	const username = cleanString(profileObj.username, 120);
+	if (!externalAccountId || !username) {
+		throw new OAuthFlowError('gagal_tukar_token', 'Profil akun Instagram tidak lengkap.');
+	}
+
+	const tokenPayloadJson = JSON.stringify({
+		platform: 'instagram',
+		accessToken: longAccessToken,
+		refreshToken: null,
+		tokenType,
+		expiresAt: tokenExpiresAt,
+		scope: grantedScopes,
+		issuedAt: new Date().toISOString()
+	});
+
+	return {
+		displayName: username.slice(0, 80),
+		handle: normalizeHandle(username, `@instagram_${externalAccountId.slice(0, 12)}`),
+		externalAccountId,
+		availablePages: [],
+		oauthScopes: grantedScopes,
+		tokenExpiresAt,
+		tokenPayloadJson
+	};
+}
+
 export async function exchangeCodeWithProvider(
 	provider: OAuthProviderConfig,
-	input: { code: string; codeVerifier: string; redirectUri: string },
+	input: { code: string; codeVerifier: string | null; redirectUri: string },
 	allowInsecureLocalhostForTest = false
 ): Promise<ProviderExchangeResult> {
+	if (provider.platform === 'instagram') {
+		return exchangeInstagramCode(provider, input, allowInsecureLocalhostForTest);
+	}
+
 	const form = new URLSearchParams();
 	form.set(provider.clientParamName, provider.clientId);
 	form.set('client_secret', provider.clientSecret);
 	form.set('code', input.code);
 	form.set('grant_type', 'authorization_code');
 	form.set('redirect_uri', input.redirectUri);
-	form.set('code_verifier', input.codeVerifier);
+	if (input.codeVerifier) {
+		form.set('code_verifier', input.codeVerifier);
+	}
 
 	const tokenRes = await oauthHttpJson(
 		provider.tokenUrl,
@@ -586,8 +812,7 @@ export async function exchangeCodeWithProvider(
 		throw new OAuthFlowError('gagal_tukar_token', 'Penyedia OAuth menolak penukaran kode.');
 	}
 
-	const nested = asRecord(tokenRes.data.data);
-	const payload = nested && typeof nested.access_token === 'string' ? nested : tokenRes.data;
+	const payload = extractOAuthPayload(tokenRes.data, 'access_token');
 	const accessToken = cleanString(payload.access_token, 8000);
 	if (!accessToken) {
 		throw new OAuthFlowError(
@@ -629,28 +854,12 @@ export async function exchangeCodeWithProvider(
 		);
 	}
 
-	if (provider.platform === 'facebook' || provider.platform === 'instagram') {
+	if (provider.platform === 'facebook') {
 		const rawList = Array.isArray(profileRes.data.data) ? profileRes.data.data : [];
 		const pages: SocialOAuthPage[] = [];
 		for (const item of rawList) {
 			const rec = asRecord(item);
 			if (!rec) continue;
-			if (provider.platform === 'instagram') {
-				const ig = asRecord(rec.instagram_business_account);
-				if (ig) {
-					const igId = cleanString(ig.id, 128);
-					const igName = cleanString(ig.name, 120) ?? cleanString(rec.name, 120);
-					const igUser = cleanString(ig.username, 120);
-					if (igId && (igName || igUser)) {
-						pages.push({
-							id: igId,
-							name: igName ?? igUser!,
-							username: igUser
-						});
-					}
-					continue;
-				}
-			}
 			const id = cleanString(rec.id, 128);
 			const name = cleanString(rec.name, 120);
 			const username = cleanString(rec.username, 120);
@@ -726,7 +935,7 @@ export async function completeSocialOAuthCallback(
 		throw new OAuthFlowError(code, 'Otorisasi OAuth dibatalkan atau ditolak penyedia.');
 	}
 	const rawState = input.state?.trim() ?? '';
-	const rawCode = input.code?.trim() ?? '';
+	const rawCode = cleanAuthorizationCode(input.code ?? '');
 	if (!rawState || rawState.length > 256 || !rawCode || rawCode.length > 2048) {
 		throw new OAuthFlowError('state_tidak_valid', 'Parameter callback OAuth tidak lengkap.');
 	}
@@ -823,6 +1032,60 @@ export async function completeSocialOAuthCallback(
 				? 'pilih_halaman'
 				: 'tersambung'
 	};
+}
+
+export async function refreshInstagramLongLivedToken(
+	provider: OAuthProviderConfig,
+	input: { accessToken: string },
+	allowInsecureLocalhostForTest = false
+): Promise<{ accessToken: string; tokenType: string; expiresAt: string }> {
+	const refreshUrl = new URL(
+		provider.refreshTokenUrl ?? 'https://graph.instagram.com/refresh_access_token'
+	);
+	refreshUrl.searchParams.set('grant_type', 'ig_refresh_token');
+	refreshUrl.searchParams.set('access_token', input.accessToken);
+
+	const res = await oauthHttpJson(
+		refreshUrl.toString(),
+		{ method: 'GET' },
+		allowInsecureLocalhostForTest
+	);
+	if (res.status < 200 || res.status >= 300) {
+		throw new OAuthFlowError('gagal_tukar_token', 'Gagal memperbarui token Instagram.');
+	}
+
+	const payload = extractOAuthPayload(res.data, 'access_token');
+	const accessToken = cleanString(payload.access_token, 8000);
+	if (!accessToken) {
+		throw new OAuthFlowError('gagal_tukar_token', 'Token baru Instagram tidak valid.');
+	}
+	const tokenType = cleanString(payload.token_type, 60) ?? 'Bearer';
+	const expiresIn =
+		typeof payload.expires_in === 'number' && Number.isFinite(payload.expires_in)
+			? payload.expires_in
+			: 60 * 24 * 3600;
+	const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
+	return { accessToken, tokenType, expiresAt };
+}
+
+export async function expireExpiredOAuthChannels(db: Database): Promise<number> {
+	const expired = await db
+		.update(socialChannels)
+		.set({
+			status: 'perlu_sambung_ulang',
+			note: 'Token OAuth kedaluwarsa; sambungkan ulang.',
+			version: sql`${socialChannels.version} + 1`,
+			updatedAt: sql`now()`
+		})
+		.where(
+			and(
+				eq(socialChannels.status, 'aktif'),
+				isNotNull(socialChannels.tokenExpiresAt),
+				lte(socialChannels.tokenExpiresAt, sql`now()`)
+			)
+		)
+		.returning({ id: socialChannels.id });
+	return expired.length;
 }
 
 export async function purgeExpiredOAuthStates(db: Database, workspaceId: string) {

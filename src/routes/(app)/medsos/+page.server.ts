@@ -8,7 +8,7 @@ import {
 } from '#lib/medsos/posts.js';
 import { config } from '#lib/server/config.js';
 import { handleUserForm } from '#lib/server/gateway/form.js';
-import { listOAuthProviderStatuses } from '#lib/server/medsos/oauth.js';
+import { expireExpiredOAuthChannels, listOAuthProviderStatuses } from '#lib/server/medsos/oauth.js';
 import {
 	listSelectablePosters,
 	listSocialChannels,
@@ -40,7 +40,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const query = url.searchParams.get('q')?.trim().slice(0, 80) ?? '';
 
 	const [channels, posts, posters] = await Promise.all([
-		locals.withWorkspace((db) => listSocialChannels(db)),
+		locals.withWorkspace(async (db) => {
+			await expireExpiredOAuthChannels(db);
+			return listSocialChannels(db);
+		}),
 		locals.withWorkspace((db) =>
 			listSocialPosts(db, {
 				channelId: channelId || undefined,

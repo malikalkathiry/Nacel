@@ -11,7 +11,7 @@ export const socialPlatformLabels: Record<SocialPlatform, string> = {
 };
 
 export function requiresPageSelection(platform: SocialPlatform) {
-	return platform === 'facebook' || platform === 'instagram';
+	return platform === 'facebook';
 }
 
 export const socialOAuthPlatforms = ['facebook', 'instagram', 'tiktok'] as const;
@@ -38,6 +38,7 @@ export const oauthErrorMessages: Record<string, string> = {
 	state_tidak_valid: 'Sesi otorisasi OAuth tidak valid, kedaluwarsa, atau sudah dipakai.',
 	kode_ganda: 'Kode otorisasi OAuth sudah pernah digunakan.',
 	gagal_tukar_token: 'Gagal menukar kode otorisasi dengan penyedia OAuth.',
+	akun_harus_profesional: 'Ubah akun menjadi Creator atau Business di pengaturan Instagram',
 	tidak_ada_halaman: 'Akun yang disambungkan tidak memiliki Page atau akun bisnis aktif.',
 	gagal_simpan: 'Gagal menyimpan sambungan kanal media sosial.'
 };
@@ -250,14 +251,20 @@ export function channelMonitoringCapabilities(channel: {
 
 	const commentsByPlatform: Record<SocialPlatform, string[][]> = {
 		facebook: [['pages_read_engagement', 'pages_read_user_content']],
-		instagram: [['instagram_basic', 'instagram_manage_comments']],
+		instagram: [
+			['instagram_business_basic', 'instagram_business_manage_comments'],
+			['instagram_basic', 'instagram_manage_comments']
+		],
 		threads: [['threads_basic', 'threads_manage_replies']],
 		tiktok: [['video.list']]
 	};
 
 	const mentionsByPlatform: Record<SocialPlatform, string[][]> = {
 		facebook: [['pages_read_user_content']],
-		instagram: [['instagram_basic', 'instagram_manage_comments']],
+		instagram: [
+			['instagram_business_basic', 'instagram_business_manage_comments'],
+			['instagram_basic', 'instagram_manage_comments']
+		],
 		threads: [['threads_basic', 'threads_manage_replies']],
 		tiktok: [['user.info.basic']]
 	};

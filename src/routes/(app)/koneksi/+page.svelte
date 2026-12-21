@@ -765,20 +765,34 @@
 									>
 										Perlu sambung ulang
 									</span>
+								{:else if !provider.configured}
+									<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+										Nonaktif
+									</span>
 								{:else}
 									<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
 										Belum tersambung
 									</span>
 								{/if}
 							</div>
+							{#if !provider.configured}
+								<p class="text-xs text-muted-foreground">
+									Aplikasi OAuth {provider.label} belum disiapkan di server.
+								</p>
+							{/if}
 							<Button
 								type="button"
 								variant="outline"
 								size="sm"
 								class="h-11 w-full"
+								disabled={!provider.configured}
 								onclick={() => openConnectDialog(provider.platform)}
 							>
-								{counts.reconnect > 0 && counts.active === 0 ? 'Sambung ulang' : 'Sambungkan'}
+								{!provider.configured
+									? 'Belum disiapkan'
+									: counts.reconnect > 0 && counts.active === 0
+										? 'Sambung ulang'
+										: 'Sambungkan'}
 							</Button>
 						</div>
 					{/each}
@@ -882,7 +896,15 @@
 												</p>
 											{/if}
 										{:else if ch.hasOAuthToken}
-											<p class="text-xs text-muted-foreground">OAuth tersimpan terenkripsi</p>
+											<p class="text-xs text-muted-foreground">
+												OAuth tersimpan terenkripsi
+												{#if ch.tokenExpiresAt}
+													· berlaku s.d. {formatDateTime(ch.tokenExpiresAt)} (tanpa refresh otomatis)
+												{/if}
+											</p>
+										{/if}
+										{#if ch.status === 'perlu_sambung_ulang' && ch.note}
+											<p class="text-xs text-amber-700 dark:text-amber-300">{ch.note}</p>
 										{/if}
 										<p class="text-xs text-muted-foreground">
 											Jadwal posting (R2): {ch.allowSchedulePosts ? 'Diizinkan' : 'Nonaktif'}
