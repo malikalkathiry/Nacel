@@ -9,6 +9,7 @@ import {
 	validateBrowserSessionPayload
 } from '../../medsos/browser.js';
 import type { SocialOAuthPlatform } from '../../medsos/posts.js';
+import { getPool } from '../db/index.js';
 import { withWorkspace, type Database } from '../db/context.js';
 import { socialBrowserConnectCodes, socialChannels } from '../db/schema.js';
 import { submitProposal } from '../gateway/service.js';
@@ -262,4 +263,13 @@ export async function submitBrowserVerificationCode(
 	}
 
 	return outcome;
+}
+
+export async function completeBrowserSessionUploadFromServer(input: {
+	code: string;
+	rawState: unknown;
+	keyRing: SecretsKeyRing;
+	allowLocalhostForTest?: boolean;
+}) {
+	return completeBrowserSessionUpload(getPool(), input);
 }

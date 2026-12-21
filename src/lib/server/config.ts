@@ -15,7 +15,8 @@ import {
 	META_OAUTH_BASE_URL,
 	TIKTOK_CLIENT_ID,
 	TIKTOK_CLIENT_SECRET,
-	TIKTOK_OAUTH_BASE_URL
+	TIKTOK_OAUTH_BASE_URL,
+	MEDSOS_BROWSER_ENABLED
 } from '$app/env/private';
 import { createSecretsKeyRingFromEnv } from './vault/crypto.js';
 
@@ -28,6 +29,7 @@ export const config = {
 	},
 	demoLoginEnabled: DEMO_LOGIN_ENABLED,
 	agentEnabled: AGENT_GLOBAL_ENABLED,
+	medsosBrowserEnabled: MEDSOS_BROWSER_ENABLED,
 	agentDailyLimitWorkspace: AGENT_DAILY_LIMIT_WORKSPACE,
 	agentDailyLimitGlobal: AGENT_DAILY_LIMIT_GLOBAL,
 	get agentToolKey() {

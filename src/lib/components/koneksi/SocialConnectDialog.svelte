@@ -20,6 +20,7 @@
 	type ChannelStatusSummary = {
 		platform: SocialPlatform;
 		status: SocialChannelStatus;
+		connectionMode?: 'oauth' | 'browser_eksperimen';
 	};
 
 	let {
@@ -61,7 +62,11 @@
 		}
 	);
 
-	const platformChannels = $derived(channels.filter((c) => c.platform === activePlatform));
+	const platformChannels = $derived(
+		channels.filter(
+			(c) => c.platform === activePlatform && c.connectionMode !== 'browser_eksperimen'
+		)
+	);
 	const activeCount = $derived(platformChannels.filter((c) => c.status === 'aktif').length);
 	const reconnectCount = $derived(
 		platformChannels.filter((c) => c.status === 'perlu_sambung_ulang').length

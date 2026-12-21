@@ -9,6 +9,11 @@ import { workspaceConnectors } from '#lib/server/db/schema.js';
 import { formParams, handleUserForm, parseRupiah } from '#lib/server/gateway/form.js';
 import { submitProposal } from '#lib/server/gateway/service.js';
 import {
+	BrowserConnectError,
+	issueBrowserConnectCode,
+	submitBrowserVerificationCode
+} from '#lib/server/medsos/browser.js';
+import {
 	listOAuthProviderStatuses,
 	OAuthFlowError,
 	startSocialOAuth
@@ -26,6 +31,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		oauthProviders: listOAuthProviderStatuses(config.oauthEnv),
 		oauthDone: oauthDoneMessages[oauthDoneKey] ?? null,
 		oauthError: oauthErrorMessages[oauthErrorKey] ?? null,
+		medsosBrowserEnabled: config.medsosBrowserEnabled,
+		appOrigin: url?.origin ?? '',
 		today
 	};
 };
@@ -215,5 +222,120 @@ export const actions: Actions = {
 			monitorMentions: data.get('monitorMentions') === 'true',
 			monitorWeeklyInsights: data.get('monitorWeeklyInsights') === 'true',
 			allowSchedulePosts: data.get('allowSchedulePosts') === 'true'
+		})),
+	startBrowserConnect: async (event) => {
+		if (!config.medsosBrowserEnabled) {
+			return fail(503, { message: 'Eksperimen browser medsos sedang dinonaktifkan.' });
+		}
+		if (!event.locals.session) {
+			return fail(401, { message: 'Sesi tidak ditemukan.' });
+		}
+		const session = event.locals.session;
+		const data = await event.request.formData();
+		const keyParsed = z.uuid().safeParse(data.get('idempotencyKey'));
+		const idempotencyKey = keyParsed.success ? keyParsed.data : crypto.randomUUID();
+		const rawDisplayName = data.get('displayName');
+		const parsed = z
+			.object({
+				platform: z.enum(socialOAuthPlatforms),
+				handle: z.string().trim().min(1).max(120),
+				displayName: z.string().trim().max(80).optional(),
+				channelId: z.uuid().optional()
+			})
+			.safeParse({
+				platform: data.get('platform'),
+				handle: data.get('handle'),
+				displayName:
+					typeof rawDisplayName === 'string' && rawDisplayName.trim() ? rawDisplayName : undefined,
+				channelId:
+					typeof data.get('channelId') === 'string' && data.get('channelId')
+						? data.get('channelId')
+						: undefined
+			});
+		if (!parsed.success) {
+			return fail(400, { message: 'Isi platform dan username akun dengan benar.' });
+		}
+
+		return event.locals.withWorkspace(async (db) => {
+			const outcome = await submitProposal(
+				db,
+				{ workspaceId: session.workspaceId, actor: { type: 'user', id: session.userId } },
+				{
+					actionType: 'social_channel.start_browser',
+					params: parsed.data,
+					idempotencyKey,
+					mode: 'direct'
+				}
+			);
+			if (outcome.kind === 'rejected') {
+				return fail(outcome.code === 'invalid_params' ? 400 : 409, { message: outcome.message });
+			}
+			if (outcome.kind === 'failed') {
+				return fail(422, { message: outcome.proposal.error ?? 'Gagal menyiapkan kanal.' });
+			}
+			if (outcome.kind !== 'executed') {
+				return fail(409, { message: 'Aksi belum selesai dijalankan.' });
+			}
+			const channelId = (outcome.proposal.result as { entityId: string }).entityId;
+			const issued = await issueBrowserConnectCode(db, {
+				workspaceId: session.workspaceId,
+				userId: session.userId,
+				channelId
+			});
+			return {
+				done: outcome.proposal.summary,
+				browserConnect: {
+					channelId,
+					platform: parsed.data.platform,
+					handle: parsed.data.handle,
+					code: issued.code,
+					expiresAt: issued.expiresAt.toISOString()
+				}
+			};
+		});
+	},
+	submitBrowserVerification: async (event) => {
+		if (!config.medsosBrowserEnabled) {
+			return fail(503, { message: 'Eksperimen browser medsos sedang dinonaktifkan.' });
+		}
+		if (!event.locals.session) {
+			return fail(401, { message: 'Sesi tidak ditemukan.' });
+		}
+		const session = event.locals.session;
+		const data = await event.request.formData();
+		const parsed = z
+			.object({
+				channelId: z.uuid(),
+				verificationCode: z.string().trim().min(4).max(32)
+			})
+			.safeParse({
+				channelId: data.get('channelId'),
+				verificationCode: data.get('verificationCode')
+			});
+		data.delete('verificationCode');
+		if (!parsed.success) {
+			return fail(400, { message: 'Kode verifikasi harus 4–32 karakter.' });
+		}
+		return event.locals.withWorkspace(async (db) => {
+			try {
+				await submitBrowserVerificationCode(db, {
+					workspaceId: session.workspaceId,
+					userId: session.userId,
+					channelId: parsed.data.channelId,
+					verificationCode: parsed.data.verificationCode,
+					keyRing: config.secretsKeyRing
+				});
+				return { done: 'Kode verifikasi tersimpan terenkripsi di brankas.' };
+			} catch (error) {
+				if (error instanceof BrowserConnectError) {
+					return fail(error.status, { message: error.message });
+				}
+				return fail(422, { message: 'Gagal menyimpan kode verifikasi.' });
+			}
+		});
+	},
+	disconnectBrowser: (event) =>
+		handleUserForm(event, 'social_channel.disconnect_browser', ({ channelId }) => ({
+			channelId
 		}))
 };
