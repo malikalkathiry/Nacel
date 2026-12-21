@@ -394,9 +394,7 @@ export function listOAuthProviderStatuses(
 ): OAuthProviderStatus[] {
 	return socialPlatforms.map((platform) => {
 		const oauthSupported = (socialOAuthPlatforms as readonly string[]).includes(platform);
-		const resolved = oauthSupported
-			? getOAuthProviderConfig(platform as SocialOAuthPlatform, env, overrides)
-			: null;
+		const resolved = oauthSupported ? getOAuthProviderConfig(platform, env, overrides) : null;
 		const configured = Boolean(resolved);
 		const customBase =
 			platform === 'tiktok'

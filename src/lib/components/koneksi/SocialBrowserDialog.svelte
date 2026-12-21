@@ -32,7 +32,7 @@
 	const platforms: SocialOAuthPlatform[] = ['instagram', 'facebook', 'tiktok'];
 	const activePlatform = $derived<SocialOAuthPlatform>(
 		(socialOAuthPlatforms as readonly string[]).includes(selectedPlatform)
-			? (selectedPlatform as SocialOAuthPlatform)
+			? selectedPlatform
 			: 'instagram'
 	);
 </script>
