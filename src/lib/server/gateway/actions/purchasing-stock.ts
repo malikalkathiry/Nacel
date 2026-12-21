@@ -1,5 +1,6 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { MAX_IMPORT_ROWS } from '../../../catalog/import.js';
 import type { Database } from '../../db/context.js';
 import {
 	products,
@@ -483,6 +484,384 @@ const stockAdjust = define({
 	}
 });
 
+const productImportRowSchema = z
+	.object({
+		rowNo: z.number().int().min(1).max(MAX_IMPORT_ROWS),
+		sku: optionalText(60).nullable().optional(),
+		name: text(120),
+		unit: text(20).default('pcs'),
+		sellPriceIdr: priceIdr.nullable().optional(),
+		initialStock: quantity.nullable().optional(),
+		minStock: quantity.default('0'),
+		reorderQty: quantity.default('0'),
+		locationName: optionalText(80).nullable().optional(),
+		batch: optionalText(60).nullable().optional(),
+		expiresOn: z.iso.date().nullable().optional()
+	})
+	.strict();
+
+const supplierImportRowSchema = z
+	.object({
+		rowNo: z.number().int().min(1).max(MAX_IMPORT_ROWS),
+		name: text(120),
+		phoneE164: phoneE164.nullable().optional(),
+		email: z.email().max(254).nullable().optional(),
+		address: optionalText(500).nullable().optional(),
+		leadTimeDays: z.number().int().min(0).max(365).nullable().optional(),
+		notes: optionalText(1000).nullable().optional()
+	})
+	.strict();
+
+const catalogImportProducts = define({
+	type: 'catalog.import_products',
+	risk: 'R1',
+	resolveRisk: async (params, db) => {
+		const hasInitialStock = params.rows.some((r) => r.initialStock && Number(r.initialStock) > 0);
+		if (hasInitialStock) return 'R2';
+		if (params.duplicateMode === 'update') {
+			const skus = params.rows.map((r) => r.sku).filter((s): s is string => Boolean(s));
+			if (skus.length > 0) {
+				const existing = await db
+					.select({ id: products.id })
+					.from(products)
+					.where(inArray(products.sku, skus))
+					.limit(1);
+				if (existing.length > 0) return 'R2';
+			}
+		}
+		return 'R1';
+	},
+	schema: z
+		.object({
+			duplicateMode: z.enum(['skip', 'update']),
+			rows: z.array(productImportRowSchema).min(1).max(MAX_IMPORT_ROWS)
+		})
+		.strict(),
+	describe: (params) => {
+		const stockRows = params.rows.filter(
+			(r) => r.initialStock && Number(r.initialStock) > 0
+		).length;
+		return {
+			summary: `Impor CSV ${params.rows.length} baris produk (${params.duplicateMode === 'update' ? 'perbarui duplikat' : 'lewati duplikat'})`,
+			impacts: [
+				'Menambahkan produk baru ke katalog Stok.',
+				...(params.duplicateMode === 'update'
+					? [
+							'Memperbarui nama, satuan, stok minimum, atau harga jual produk yang SKU-nya sudah ada.'
+						]
+					: []),
+				...(stockRows > 0
+					? [`Mencatat stok awal untuk ${stockRows} baris ke buku besar pergerakan stok.`]
+					: [])
+			]
+		};
+	},
+	execute: async (db, params, context) => {
+		const [existingProducts, existingLocations] = await Promise.all([
+			db
+				.select({
+					id: products.id,
+					sku: products.sku,
+					name: products.name,
+					archivedAt: products.archivedAt
+				})
+				.from(products)
+				.where(eq(products.workspaceId, context.workspaceId)),
+			db
+				.select({ id: stockLocations.id, name: stockLocations.name })
+				.from(stockLocations)
+				.where(eq(stockLocations.workspaceId, context.workspaceId))
+		]);
+
+		const skuMap = new Map<string, { id: string; archivedAt: Date | null }>();
+		for (const p of existingProducts) {
+			if (p.sku) skuMap.set(p.sku.toLowerCase(), { id: p.id, archivedAt: p.archivedAt });
+		}
+		const locMap = new Map<string, string>();
+		for (const loc of existingLocations) {
+			locMap.set(loc.name.trim().toLowerCase(), loc.id);
+		}
+
+		let imported = 0;
+		let updated = 0;
+		let skipped = 0;
+		let failed = 0;
+		let firstEntityId = context.workspaceId;
+		const rowResults: Array<{
+			rowNo: number;
+			label: string;
+			status: 'diimpor' | 'diperbarui' | 'dilewati' | 'galat';
+			reason?: string;
+		}> = [];
+
+		for (const row of params.rows) {
+			const skuKey = row.sku ? row.sku.toLowerCase() : null;
+			const existing = skuKey ? skuMap.get(skuKey) : undefined;
+			let locationId: string | null = null;
+			if (row.locationName) {
+				locationId = locMap.get(row.locationName.trim().toLowerCase()) ?? null;
+				if (!locationId) {
+					failed += 1;
+					rowResults.push({
+						rowNo: row.rowNo,
+						label: row.name,
+						status: 'galat',
+						reason: `Lokasi "${row.locationName}" tidak ditemukan.`
+					});
+					continue;
+				}
+			}
+
+			if (existing && existing.archivedAt) {
+				failed += 1;
+				rowResults.push({
+					rowNo: row.rowNo,
+					label: row.name,
+					status: 'galat',
+					reason: `SKU "${row.sku}" milik produk yang diarsipkan.`
+				});
+				continue;
+			}
+
+			if (existing && params.duplicateMode === 'skip') {
+				skipped += 1;
+				rowResults.push({
+					rowNo: row.rowNo,
+					label: row.name,
+					status: 'dilewati',
+					reason: `SKU "${row.sku}" sudah ada.`
+				});
+				continue;
+			}
+
+			await db.execute(sql`SAVEPOINT catalog_import_row`);
+			try {
+				let targetId: string;
+				const hasStock = Boolean(row.initialStock && Number(row.initialStock) > 0);
+				if (existing) {
+					await db
+						.update(products)
+						.set({
+							name: row.name,
+							unit: row.unit,
+							minStock: row.minStock,
+							reorderQty: row.reorderQty,
+							...(row.sellPriceIdr !== undefined && row.sellPriceIdr !== null
+								? { sellPriceIdr: row.sellPriceIdr }
+								: {}),
+							version: sql`${products.version} + 1`,
+							updatedAt: sql`now()`
+						})
+						.where(
+							and(eq(products.workspaceId, context.workspaceId), eq(products.id, existing.id))
+						);
+					targetId = existing.id;
+					if (firstEntityId === context.workspaceId) firstEntityId = targetId;
+					updated += 1;
+					rowResults.push({ rowNo: row.rowNo, label: row.name, status: 'diperbarui' });
+				} else {
+					const [created] = await db
+						.insert(products)
+						.values({
+							workspaceId: context.workspaceId,
+							sku: row.sku ?? null,
+							name: row.name,
+							unit: row.unit,
+							minStock: row.minStock,
+							reorderQty: row.reorderQty,
+							sellPriceIdr: row.sellPriceIdr ?? null,
+							...provenance(context)
+						})
+						.returning({ id: products.id });
+					targetId = created.id;
+					if (skuKey) skuMap.set(skuKey, { id: targetId, archivedAt: null });
+					if (firstEntityId === context.workspaceId) firstEntityId = targetId;
+					imported += 1;
+					rowResults.push({ rowNo: row.rowNo, label: row.name, status: 'diimpor' });
+				}
+
+				if (hasStock && row.initialStock) {
+					await db
+						.insert(stockMovements)
+						.values({
+							workspaceId: context.workspaceId,
+							productId: targetId,
+							qtyDelta: row.initialStock,
+							reason: 'penyesuaian',
+							sourceKey: `import:${context.proposalId}:${row.rowNo}`,
+							note: 'Stok awal dari impor CSV',
+							locationId,
+							batch: row.batch ?? null,
+							expiresOn: row.expiresOn ?? null,
+							...provenance(context)
+						})
+						.onConflictDoNothing();
+					await db
+						.update(products)
+						.set({ version: sql`${products.version} + 1`, updatedAt: sql`now()` })
+						.where(and(eq(products.workspaceId, context.workspaceId), eq(products.id, targetId)));
+				}
+				await db.execute(sql`RELEASE SAVEPOINT catalog_import_row`);
+			} catch (err) {
+				await db.execute(sql`ROLLBACK TO SAVEPOINT catalog_import_row`);
+				failed += 1;
+				rowResults.push({
+					rowNo: row.rowNo,
+					label: row.name,
+					status: 'galat',
+					reason: err instanceof Error ? err.message : 'Gagal menyimpan baris.'
+				});
+			}
+		}
+
+		return {
+			entityType: 'product',
+			entityId: firstEntityId,
+			before: null,
+			after: {
+				imported,
+				updated,
+				skipped,
+				failed,
+				rows: rowResults
+			}
+		};
+	}
+});
+
+const catalogImportSuppliers = define({
+	type: 'catalog.import_suppliers',
+	risk: 'R1',
+	resolveRisk: async (params, db) => {
+		if (params.duplicateMode !== 'update') return 'R1';
+		const names = params.rows.map((r) => r.name.trim().toLowerCase());
+		if (names.length === 0) return 'R1';
+		const existing = await db
+			.select({ name: suppliers.name })
+			.from(suppliers)
+			.where(isNull(suppliers.archivedAt));
+		const nameSet = new Set(existing.map((s) => s.name.trim().toLowerCase()));
+		return names.some((n) => nameSet.has(n)) ? 'R2' : 'R1';
+	},
+	schema: z
+		.object({
+			duplicateMode: z.enum(['skip', 'update']),
+			rows: z.array(supplierImportRowSchema).min(1).max(MAX_IMPORT_ROWS)
+		})
+		.strict(),
+	describe: (params) => ({
+		summary: `Impor CSV ${params.rows.length} baris pemasok (${params.duplicateMode === 'update' ? 'perbarui duplikat' : 'lewati duplikat'})`,
+		impacts: [
+			'Menambahkan daftar pemasok baru ke workspace.',
+			...(params.duplicateMode === 'update'
+				? ['Memperbarui kontak, alamat, dan lama pengiriman pemasok yang sudah terdaftar.']
+				: [])
+		]
+	}),
+	execute: async (db, params, context) => {
+		const existingSuppliers = await db
+			.select({ id: suppliers.id, name: suppliers.name })
+			.from(suppliers)
+			.where(and(eq(suppliers.workspaceId, context.workspaceId), isNull(suppliers.archivedAt)));
+
+		const nameMap = new Map<string, string>();
+		for (const s of existingSuppliers) {
+			nameMap.set(s.name.trim().toLowerCase(), s.id);
+		}
+
+		let imported = 0;
+		let updated = 0;
+		let skipped = 0;
+		let failed = 0;
+		let firstEntityId = context.workspaceId;
+		const rowResults: Array<{
+			rowNo: number;
+			label: string;
+			status: 'diimpor' | 'diperbarui' | 'dilewati' | 'galat';
+			reason?: string;
+		}> = [];
+
+		for (const row of params.rows) {
+			const nameKey = row.name.trim().toLowerCase();
+			const existingId = nameMap.get(nameKey);
+			if (existingId && params.duplicateMode === 'skip') {
+				skipped += 1;
+				rowResults.push({
+					rowNo: row.rowNo,
+					label: row.name,
+					status: 'dilewati',
+					reason: 'Nama pemasok sudah terdaftar.'
+				});
+				continue;
+			}
+
+			await db.execute(sql`SAVEPOINT supplier_import_row`);
+			try {
+				if (existingId) {
+					await db
+						.update(suppliers)
+						.set({
+							...(row.phoneE164 !== undefined ? { phoneE164: row.phoneE164 } : {}),
+							...(row.email !== undefined ? { email: row.email } : {}),
+							...(row.address !== undefined ? { address: row.address } : {}),
+							...(row.leadTimeDays !== undefined ? { leadTimeDays: row.leadTimeDays } : {}),
+							...(row.notes !== undefined ? { notes: row.notes } : {}),
+							version: sql`${suppliers.version} + 1`,
+							updatedAt: sql`now()`
+						})
+						.where(
+							and(eq(suppliers.workspaceId, context.workspaceId), eq(suppliers.id, existingId))
+						);
+					if (firstEntityId === context.workspaceId) firstEntityId = existingId;
+					updated += 1;
+					rowResults.push({ rowNo: row.rowNo, label: row.name, status: 'diperbarui' });
+				} else {
+					const [created] = await db
+						.insert(suppliers)
+						.values({
+							workspaceId: context.workspaceId,
+							name: row.name,
+							phoneE164: row.phoneE164 ?? null,
+							email: row.email ?? null,
+							address: row.address ?? null,
+							leadTimeDays: row.leadTimeDays ?? null,
+							notes: row.notes ?? null,
+							...provenance(context)
+						})
+						.returning({ id: suppliers.id });
+					nameMap.set(nameKey, created.id);
+					if (firstEntityId === context.workspaceId) firstEntityId = created.id;
+					imported += 1;
+					rowResults.push({ rowNo: row.rowNo, label: row.name, status: 'diimpor' });
+				}
+				await db.execute(sql`RELEASE SAVEPOINT supplier_import_row`);
+			} catch (err) {
+				await db.execute(sql`ROLLBACK TO SAVEPOINT supplier_import_row`);
+				failed += 1;
+				rowResults.push({
+					rowNo: row.rowNo,
+					label: row.name,
+					status: 'galat',
+					reason: err instanceof Error ? err.message : 'Gagal menyimpan pemasok.'
+				});
+			}
+		}
+
+		return {
+			entityType: 'supplier',
+			entityId: firstEntityId,
+			before: null,
+			after: {
+				imported,
+				updated,
+				skipped,
+				failed,
+				rows: rowResults
+			}
+		};
+	}
+});
+
 export const purchasingStockActions: ActionDefinition[] = [
 	supplierCreate,
 	supplierPriceSet,
@@ -490,5 +869,7 @@ export const purchasingStockActions: ActionDefinition[] = [
 	poPlace,
 	poReceive,
 	stockLocationCreate,
-	stockAdjust
+	stockAdjust,
+	catalogImportProducts,
+	catalogImportSuppliers
 ];

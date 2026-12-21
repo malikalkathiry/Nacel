@@ -1,3 +1,4 @@
+import { handleCatalogImportAction } from '#lib/server/catalog/import-action.js';
 import { listProducts, listSupplierPrices, listSuppliers } from '#lib/server/catalog/read.js';
 import { handleUserForm, normalizePhone } from '#lib/server/gateway/form.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -29,5 +30,6 @@ export const actions: Actions = {
 				...(leadTimeDays ? { leadTimeDays: Number(leadTimeDays) } : {})
 			}),
 			{ phoneE164: 'phone' }
-		)
+		),
+	importSuppliers: (event) => handleCatalogImportAction(event, 'catalog.import_suppliers')
 };

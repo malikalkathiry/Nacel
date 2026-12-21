@@ -580,6 +580,8 @@ describe('paritas registri aksi', () => {
 			'po.receive',
 			'stock_location.create',
 			'stock.adjust',
+			'catalog.import_products',
+			'catalog.import_suppliers',
 			'staff.create',
 			'staff.update',
 			'staff.archive',
