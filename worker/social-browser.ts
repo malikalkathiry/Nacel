@@ -16,6 +16,7 @@ import type { SecretsKeyRing } from '../src/lib/server/vault/crypto.ts';
 import { getWorkerSecretsKeyRing } from './secrets.ts';
 import {
 	BrowserWorkerError,
+	isBrowserNoSandboxAllowed,
 	type BrowserChildRequest,
 	type BrowserChildSuccess
 } from './social-browser-child.ts';
@@ -110,6 +111,9 @@ export async function buildBrowserTargetUrl(
 
 export function sanitizeBrowserSyncError(error: unknown): string {
 	if (error instanceof BrowserWorkerError) {
+		if (error.code === 'sandbox_tidak_tersedia') {
+			return 'Sandbox browser tidak tersedia di server ini.';
+		}
 		if (error.code === 'browser_timeout') return 'Pembacaan browser melewati batas waktu.';
 		if (error.code === 'browser_memori') return 'Penggunaan memori browser melewati batas.';
 		if (error.code === 'sesi_tidak_valid') return 'Sesi browser tidak valid atau kedaluwarsa.';
@@ -332,6 +336,7 @@ function formatDateKey(value: string | Date | null): string | null {
 
 export type SyncBrowserChannelOptions = {
 	enabled?: () => boolean;
+	allowNoSandbox?: () => boolean;
 	keyRing?: SecretsKeyRing;
 	targetUrlOverride?: string;
 	allowLocalhostForTest?: boolean;
@@ -364,6 +369,71 @@ export type SyncBrowserChannelResult =
 			snapshot: BrowserObservationSnapshot | null;
 			checkpointReason: string | null;
 	  };
+
+async function persistBrowserSyncOutcome(input: {
+	pool: pg.Pool;
+	workspaceId: string;
+	channelId: string;
+	previousStatus: string;
+	previousVersion: number;
+	usedToday: number;
+	syncDate: string;
+	incrementDailyCount: boolean;
+	outcome: BrowserChildSuccess;
+}): Promise<SyncBrowserChannelResult> {
+	await inWorkspaceTx(input.pool, input.workspaceId, async (client) => {
+		const nextCount = input.incrementDailyCount ? input.usedToday + 1 : input.usedToday;
+		await client.query(
+			`UPDATE social_channels
+			 SET status = $3,
+			     browser_checkpoint_reason = $4,
+			     browser_last_sync_at = CASE WHEN $8 THEN now() ELSE browser_last_sync_at END,
+			     browser_daily_date = $5::date,
+			     browser_daily_count = $6,
+			     browser_snapshot = COALESCE($7::jsonb, browser_snapshot),
+			     version = version + 1,
+			     updated_at = now()
+			 WHERE workspace_id = $1 AND id = $2`,
+			[
+				input.workspaceId,
+				input.channelId,
+				input.outcome.status,
+				input.outcome.status === 'aktif' ? null : input.outcome.checkpointReason,
+				input.syncDate,
+				nextCount,
+				input.outcome.snapshot ? JSON.stringify(input.outcome.snapshot) : null,
+				input.incrementDailyCount
+			]
+		);
+
+		await client.query(
+			`SELECT append_audit('system', NULL, $1, 'social_channel', $2::uuid, NULL, $3::jsonb, $4::jsonb)`,
+			[
+				input.outcome.status === 'aktif' ? 'dieksekusi' : 'gagal',
+				input.channelId,
+				JSON.stringify({
+					status: input.previousStatus,
+					browserDailyCount: input.usedToday,
+					version: input.previousVersion
+				}),
+				JSON.stringify({
+					status: input.outcome.status,
+					browserDailyCount: nextCount,
+					hasSnapshot: Boolean(input.outcome.snapshot),
+					checkpointReason: input.outcome.checkpointReason,
+					version: input.previousVersion + 1
+				})
+			]
+		);
+	});
+
+	return {
+		ok: true,
+		status: input.outcome.status,
+		snapshot: input.outcome.snapshot,
+		checkpointReason: input.outcome.checkpointReason
+	};
+}
 
 export async function syncExperimentalBrowserChannel(
 	pool: pg.Pool,
@@ -402,6 +472,30 @@ export async function syncExperimentalBrowserChannel(
 		const dailyCap = options.dailyCap ?? MEDSOS_BROWSER_LIMITS.maxDailyReadsPerChannel;
 		const existingDate = formatDateKey(channel.browser_daily_date);
 		const usedToday = existingDate === syncDate ? channel.browser_daily_count : 0;
+
+		const noSandboxAllowed =
+			options.allowNoSandbox !== undefined
+				? options.allowNoSandbox() === true
+				: isBrowserNoSandboxAllowed();
+		if (!noSandboxAllowed) {
+			return await persistBrowserSyncOutcome({
+				pool,
+				workspaceId: channel.workspace_id,
+				channelId: channel.id,
+				previousStatus: channel.status,
+				previousVersion: channel.version,
+				usedToday,
+				syncDate,
+				incrementDailyCount: false,
+				outcome: {
+					ok: true,
+					status: 'perlu_verifikasi',
+					checkpointReason: 'Sandbox browser tidak tersedia di server ini.',
+					snapshot: null
+				}
+			});
+		}
+
 		if (usedToday >= dailyCap) {
 			return { ok: false, skipped: 'daily_limit' };
 		}
@@ -472,6 +566,7 @@ export async function syncExperimentalBrowserChannel(
 					executablePath: options.executablePath,
 					timeoutMs: options.timeoutMs,
 					allowLocalhostForTest: options.allowLocalhostForTest,
+					allowNoSandbox: true,
 					source: options.source
 				},
 				{
@@ -482,65 +577,27 @@ export async function syncExperimentalBrowserChannel(
 			);
 		} catch (error) {
 			const reason = sanitizeBrowserSyncError(error);
+			const isSandboxUnavailable =
+				error instanceof BrowserWorkerError && error.code === 'sandbox_tidak_tersedia';
 			outcome = {
 				ok: true,
-				status: 'perlu_sambung_ulang',
+				status: isSandboxUnavailable ? 'perlu_verifikasi' : 'perlu_sambung_ulang',
 				checkpointReason: reason,
 				snapshot: null
 			};
 		}
 
-		await inWorkspaceTx(pool, channel.workspace_id, async (client) => {
-			const nextCount = usedToday + 1;
-			await client.query(
-				`UPDATE social_channels
-				 SET status = $3,
-				     browser_checkpoint_reason = $4,
-				     browser_last_sync_at = now(),
-				     browser_daily_date = $5::date,
-				     browser_daily_count = $6,
-				     browser_snapshot = COALESCE($7::jsonb, browser_snapshot),
-				     version = version + 1,
-				     updated_at = now()
-				 WHERE workspace_id = $1 AND id = $2`,
-				[
-					channel.workspace_id,
-					channel.id,
-					outcome.status,
-					outcome.status === 'aktif' ? null : outcome.checkpointReason,
-					syncDate,
-					nextCount,
-					outcome.snapshot ? JSON.stringify(outcome.snapshot) : null
-				]
-			);
-
-			await client.query(
-				`SELECT append_audit('system', NULL, $1, 'social_channel', $2::uuid, NULL, $3::jsonb, $4::jsonb)`,
-				[
-					outcome.status === 'aktif' ? 'dieksekusi' : 'gagal',
-					channel.id,
-					JSON.stringify({
-						status: channel.status,
-						browserDailyCount: usedToday,
-						version: channel.version
-					}),
-					JSON.stringify({
-						status: outcome.status,
-						browserDailyCount: nextCount,
-						hasSnapshot: Boolean(outcome.snapshot),
-						checkpointReason: outcome.checkpointReason,
-						version: channel.version + 1
-					})
-				]
-			);
+		return await persistBrowserSyncOutcome({
+			pool,
+			workspaceId: channel.workspace_id,
+			channelId: channel.id,
+			previousStatus: channel.status,
+			previousVersion: channel.version,
+			usedToday,
+			syncDate,
+			incrementDailyCount: true,
+			outcome
 		});
-
-		return {
-			ok: true,
-			status: outcome.status,
-			snapshot: outcome.snapshot,
-			checkpointReason: outcome.checkpointReason
-		};
 	} finally {
 		inProcessBusy = false;
 	}

@@ -30,6 +30,7 @@ export type WorkerOptions = {
 	imapTimeoutMs?: number;
 	imapAllowPlaintextForTest?: boolean;
 	medsosBrowserEnabled?: () => boolean;
+	medsosBrowserAllowNoSandbox?: () => boolean;
 	socialBrowserPollMs?: number;
 	socialBrowserMinIntervalSeconds?: number;
 	socialBrowserAllowLocalhostForTest?: boolean;
@@ -120,6 +121,7 @@ export async function startWorker(options: WorkerOptions) {
 		async ([job]) => {
 			await syncExperimentalBrowserChannel(pool, job.data.channelId, {
 				enabled: options.medsosBrowserEnabled,
+				allowNoSandbox: options.medsosBrowserAllowNoSandbox,
 				keyRing: options.secretsKeyRing,
 				allowLocalhostForTest: options.socialBrowserAllowLocalhostForTest
 			});
@@ -250,7 +252,8 @@ if (import.meta.main) {
 		}),
 		figcraftBin: process.env.FIGCRAFT_BIN,
 		enabled: () => process.env.AGENT_GLOBAL_ENABLED !== 'false',
-		medsosBrowserEnabled: () => process.env.MEDSOS_BROWSER_ENABLED === 'true'
+		medsosBrowserEnabled: () => process.env.MEDSOS_BROWSER_ENABLED === 'true',
+		medsosBrowserAllowNoSandbox: () => process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX === 'true'
 	});
 	const shutdown = () => void worker.stop().then(() => process.exit(0));
 	process.on('SIGINT', shutdown);

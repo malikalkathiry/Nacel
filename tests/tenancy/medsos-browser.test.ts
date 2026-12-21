@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createServer as createHttpServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { eq, sql } from 'drizzle-orm';
@@ -34,7 +35,16 @@ import {
 	actions as koneksiActions,
 	load as koneksiLoad
 } from '../../src/routes/(app)/koneksi/+page.server.ts';
-import { resolveBrowserExecutable, runConnectSocialBrowser } from '../../scripts/connect-social.ts';
+import {
+	buildConnectBrowserLaunchArgs,
+	resolveBrowserExecutable,
+	runConnectSocialBrowser
+} from '../../scripts/connect-social.ts';
+import {
+	buildWorkerBrowserLaunchArgs,
+	isBrowserNoSandboxAllowed,
+	runIsolatedBrowserExtraction
+} from '../../worker/social-browser-child.ts';
 import {
 	buildIsolatedBrowserChildEnv,
 	syncExperimentalBrowserChannel
@@ -528,6 +538,32 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 		const spy = vi.spyOn(config, 'medsosBrowserEnabled', 'get').mockReturnValue(true);
 		try {
 			expect(resolveBrowserExecutable()).toBeTruthy();
+			expect(buildConnectBrowserLaunchArgs()).not.toContain('--no-sandbox');
+			expect(buildWorkerBrowserLaunchArgs(false)).not.toContain('--no-sandbox');
+			expect(buildWorkerBrowserLaunchArgs(true)).toContain('--no-sandbox');
+			expect(isBrowserNoSandboxAllowed(undefined)).toBe(false);
+			expect(isBrowserNoSandboxAllowed('')).toBe(false);
+			expect(isBrowserNoSandboxAllowed('false')).toBe(false);
+			expect(isBrowserNoSandboxAllowed('1')).toBe(false);
+			expect(isBrowserNoSandboxAllowed('TRUE')).toBe(false);
+			expect(isBrowserNoSandboxAllowed('true')).toBe(true);
+
+			const readmeText = readFileSync('README.md', 'utf8');
+			expect(readmeText).toContain('MEDSOS_BROWSER_ALLOW_NO_SANDBOX');
+			expect(readmeText).toContain('systemd-run');
+			expect(readmeText).toContain('MemoryMax');
+			expect(readmeText).toContain('cgroup');
+
+			await expect(
+				runIsolatedBrowserExtraction({
+					workspaceId: '00000000-0000-0000-0000-000000000001',
+					kind: 'medsos_browser:00000000-0000-0000-0000-000000000002',
+					encrypted: { ciphertextBase64: '', nonceBase64: '', keyVersion: 1 },
+					decryptionKeyBase64: '',
+					platform: 'instagram',
+					targetUrl: 'https://www.instagram.com/toko/'
+				})
+			).rejects.toThrow('Sandbox browser tidak tersedia di server ini.');
 
 			const childEnv = buildIsolatedBrowserChildEnv(512);
 			expect(childEnv.DATABASE_URL).toBeUndefined();
@@ -591,14 +627,56 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 			});
 			expect(defaultOffSkip).toEqual({ ok: false, skipped: 'disabled_global' });
 
-			const syncOk = await syncExperimentalBrowserChannel(database.worker, channelId, {
-				enabled: () => true,
-				keyRing: testKeyRing,
-				targetUrlOverride: `${mockSite.baseUrl}/dashboard`,
-				allowLocalhostForTest: true,
-				ignoreDelayForTest: true,
-				source: 'situs_tiruan'
+			const prevNoSandboxEnv = process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX;
+			process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX = '1';
+			let syncNoSandboxRefused: Awaited<ReturnType<typeof syncExperimentalBrowserChannel>>;
+			try {
+				syncNoSandboxRefused = await syncExperimentalBrowserChannel(database.worker, channelId, {
+					enabled: () => true,
+					keyRing: testKeyRing,
+					targetUrlOverride: `${mockSite.baseUrl}/dashboard`,
+					allowLocalhostForTest: true,
+					ignoreDelayForTest: true,
+					source: 'situs_tiruan'
+				});
+			} finally {
+				if (prevNoSandboxEnv === undefined) delete process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX;
+				else process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX = prevNoSandboxEnv;
+			}
+			expect(syncNoSandboxRefused).toEqual({
+				ok: true,
+				status: 'perlu_verifikasi',
+				snapshot: null,
+				checkpointReason: 'Sandbox browser tidak tersedia di server ini.'
 			});
+			const chBlockedSandbox = (await t.run((db) => listSocialChannels(db)))[0];
+			expect(chBlockedSandbox.status).toBe('perlu_verifikasi');
+			expect(chBlockedSandbox.browserCheckpointReason).toBe(
+				'Sandbox browser tidak tersedia di server ini.'
+			);
+
+			await t.run((db) =>
+				db
+					.update(socialChannels)
+					.set({ status: 'aktif', version: sql`${socialChannels.version} + 1` })
+					.where(eq(socialChannels.id, channelId))
+			);
+
+			process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX = 'true';
+			let syncOk: Awaited<ReturnType<typeof syncExperimentalBrowserChannel>>;
+			try {
+				syncOk = await syncExperimentalBrowserChannel(database.worker, channelId, {
+					enabled: () => true,
+					keyRing: testKeyRing,
+					targetUrlOverride: `${mockSite.baseUrl}/dashboard`,
+					allowLocalhostForTest: true,
+					ignoreDelayForTest: true,
+					source: 'situs_tiruan'
+				});
+			} finally {
+				if (prevNoSandboxEnv === undefined) delete process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX;
+				else process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX = prevNoSandboxEnv;
+			}
 			expect(syncOk).toMatchObject({
 				ok: true,
 				status: 'aktif',
@@ -614,6 +692,7 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 
 			const cooldownSkip = await syncExperimentalBrowserChannel(database.worker, channelId, {
 				enabled: () => true,
+				allowNoSandbox: () => true,
 				keyRing: testKeyRing,
 				targetUrlOverride: `${mockSite.baseUrl}/dashboard`,
 				allowLocalhostForTest: true,
@@ -623,6 +702,7 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 
 			const dailyLimitSkip = await syncExperimentalBrowserChannel(database.worker, channelId, {
 				enabled: () => true,
+				allowNoSandbox: () => true,
 				keyRing: testKeyRing,
 				targetUrlOverride: `${mockSite.baseUrl}/dashboard`,
 				allowLocalhostForTest: true,
@@ -640,6 +720,7 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 			mockSite.setMode('429');
 			const sync429 = await syncExperimentalBrowserChannel(database.worker, channelId, {
 				enabled: () => true,
+				allowNoSandbox: () => true,
 				keyRing: testKeyRing,
 				targetUrlOverride: `${mockSite.baseUrl}/dashboard`,
 				allowLocalhostForTest: true,
@@ -683,6 +764,7 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 			mockSite.setMode('checkpoint');
 			const syncCheckpoint = await syncExperimentalBrowserChannel(database.worker, channelId, {
 				enabled: () => true,
+				allowNoSandbox: () => true,
 				keyRing: testKeyRing,
 				targetUrlOverride: `${mockSite.baseUrl}/dashboard`,
 				allowLocalhostForTest: true,
@@ -704,6 +786,7 @@ describe('medsos eksperimen browser dan isolasi worker', () => {
 			mockSite.setMode('slow');
 			const syncTimeout = await syncExperimentalBrowserChannel(database.worker, channelId, {
 				enabled: () => true,
+				allowNoSandbox: () => true,
 				keyRing: testKeyRing,
 				targetUrlOverride: `${mockSite.baseUrl}/dashboard`,
 				allowLocalhostForTest: true,

@@ -28,6 +28,10 @@ export function resolveBrowserExecutable(explicitPath?: string): string | undefi
 	return undefined;
 }
 
+export function buildConnectBrowserLaunchArgs(): string[] {
+	return ['--disable-dev-shm-usage'];
+}
+
 export type ConnectSocialOptions = {
 	url: string;
 	code: string;
@@ -62,7 +66,7 @@ export async function runConnectSocialBrowser(options: ConnectSocialOptions): Pr
 	const browser = await chromium.launch({
 		headless: options.headless ?? false,
 		...(executablePath ? { executablePath } : {}),
-		args: ['--no-sandbox', '--disable-dev-shm-usage']
+		args: buildConnectBrowserLaunchArgs()
 	});
 
 	let filteredState: ReturnType<typeof filterStorageStateForPlatform>;

@@ -17,6 +17,19 @@ export class BrowserWorkerError extends Error {
 	}
 }
 
+export function isBrowserNoSandboxAllowed(
+	value = process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX
+): boolean {
+	return value === 'true';
+}
+
+export function buildWorkerBrowserLaunchArgs(allowNoSandbox: boolean): string[] {
+	if (allowNoSandbox) {
+		return ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'];
+	}
+	return ['--disable-gpu', '--disable-dev-shm-usage'];
+}
+
 export type BrowserChildRequest = {
 	workspaceId: string;
 	kind: string;
@@ -31,6 +44,7 @@ export type BrowserChildRequest = {
 	executablePath?: string;
 	timeoutMs?: number;
 	allowLocalhostForTest?: boolean;
+	allowNoSandbox?: boolean;
 	source?: 'browser_eksperimen' | 'situs_tiruan';
 };
 
@@ -67,6 +81,13 @@ function parseIntAttr(value: string | null): number | null {
 export async function runIsolatedBrowserExtraction(
 	req: BrowserChildRequest
 ): Promise<BrowserChildSuccess> {
+	if (req.allowNoSandbox !== true) {
+		throw new BrowserWorkerError(
+			'sandbox_tidak_tersedia',
+			'Sandbox browser tidak tersedia di server ini.'
+		);
+	}
+
 	const keyRing: SecretsKeyRing = {
 		activeVersion: req.encrypted.keyVersion,
 		keys: new Map([[req.encrypted.keyVersion, Buffer.from(req.decryptionKeyBase64, 'base64')]])
@@ -104,7 +125,7 @@ export async function runIsolatedBrowserExtraction(
 	const browser = await chromium.launch({
 		headless: true,
 		...(executablePath ? { executablePath } : {}),
-		args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage']
+		args: buildWorkerBrowserLaunchArgs(req.allowNoSandbox)
 	});
 
 	try {
