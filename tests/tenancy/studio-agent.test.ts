@@ -1,15 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { loadImage, createCanvas } from '@napi-rs/canvas';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { enqueueRun } from '../../src/lib/server/agent/enqueue.ts';
+import { hashRunToken, newRunToken } from '../../src/lib/server/agent/run-token.ts';
+import { callTool } from '../../src/lib/server/agent/tool-call.ts';
 import { runTool, type ToolName } from '../../src/lib/server/agent/tools.ts';
-import { getPoster, listPosters } from '../../src/lib/server/catalog/read.ts';
+import { getPoster, listPosters, readPosterFile } from '../../src/lib/server/catalog/read.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
-import { products, proposals } from '../../src/lib/server/db/schema.ts';
+import { agentRuns, products, proposals } from '../../src/lib/server/db/schema.ts';
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
 import { decideAndExecute, submitProposal } from '../../src/lib/server/gateway/service.ts';
+import { buildStudioAgentPrompt } from '../../src/lib/studio/agent-prompt.ts';
 import { buildStudioOpsJsonSchema, type StudioScene } from '../../src/lib/studio/scene.ts';
+import { executeRender } from '../../worker/render.ts';
 import { useDatabase } from '../support/database.ts';
 
 const database = useDatabase();
@@ -373,5 +378,182 @@ describe('studio editor gateway ops dan alat agen', () => {
 			)
 		) as Record<string, unknown>;
 		expect(exported).toEqual(buildStudioOpsJsonSchema());
+	});
+
+	it('menyelesaikan poster DISKON 50% tanpa foto pada desain terbuka dalam 3 langkah tool dan merender PNG sah', async () => {
+		const createdTenant = await database.createTenant('studio-promo-batch');
+		const run = <T>(work: Parameters<typeof withWorkspace<T>>[2]) =>
+			withWorkspace(database.app, createdTenant, work);
+		const created = await run((db) =>
+			submitProposal(
+				db,
+				{
+					workspaceId: createdTenant.workspaceId,
+					actor: { type: 'user', id: createdTenant.userId }
+				},
+				{
+					actionType: 'studio.create_design',
+					params: {
+						title: 'Tes',
+						width: 1080,
+						height: 1350,
+						templateKey: 'canvas-v1'
+					},
+					idempotencyKey: crypto.randomUUID(),
+					mode: 'direct'
+				}
+			)
+		);
+		expect(created.kind).toBe('executed');
+		if (created.kind !== 'executed') throw new Error('create failed');
+		const posterId = (created.proposal.result as { entityId: string }).entityId;
+
+		const prompt = buildStudioAgentPrompt({
+			posterId,
+			title: 'Tes',
+			version: 1,
+			width: 1080,
+			height: 1350,
+			layerCount: 0,
+			selectedLayer: null,
+			instruction: 'buat poster simple dengan HOOK DISKON 50% tanpa foto produk'
+		});
+		expect(prompt).toContain(`posterId=${posterId} v1`);
+
+		const queued = await run((db) =>
+			enqueueRun(db, {
+				workspaceId: createdTenant.workspaceId,
+				userId: createdTenant.userId,
+				threadId: null,
+				prompt,
+				workspaceDailyLimit: 100,
+				globalDailyLimit: 100000
+			})
+		);
+		if (!queued.ok) throw new Error('enqueue failed');
+
+		const token = newRunToken();
+		const claimed = await database.worker.query(
+			'SELECT run_id FROM claim_agent_run($1, $2, $3, $4)',
+			[queued.runId, 'worker-studio-e2e', hashRunToken(token), 180]
+		);
+		expect(claimed.rowCount).toBe(1);
+
+		const step1 = await callTool(database.app, {
+			token,
+			tool: 'studio_get_design',
+			body: { posterId }
+		});
+		expect(step1).toMatchObject({ status: 200, body: { ok: true } });
+
+		const promoOps = [
+			{ op: 'set_background', color: '#FFF7ED' },
+			{
+				op: 'add_layer',
+				layer: {
+					id: '11111111-1111-4111-8111-111111111111',
+					type: 'shape',
+					shape: 'badge_diskon',
+					x: 80,
+					y: 90,
+					width: 360,
+					height: 96,
+					fill: '#DC2626',
+					cornerRadius: 24,
+					label: 'PROMO SPESIAL',
+					labelFontFamily: 'Montserrat',
+					labelFontSize: 30,
+					labelColor: '#FFFFFF'
+				}
+			},
+			{
+				op: 'add_layer',
+				layer: {
+					id: '22222222-2222-4222-8222-222222222222',
+					type: 'text',
+					text: 'DISKON 50%',
+					x: 80,
+					y: 360,
+					width: 920,
+					height: 240,
+					fontFamily: 'Bebas Neue',
+					fontSize: 150,
+					fontWeight: 700,
+					fill: '#111827',
+					align: 'center'
+				}
+			},
+			{
+				op: 'add_layer',
+				layer: {
+					id: '33333333-3333-4333-8333-333333333333',
+					type: 'shape',
+					shape: 'rect',
+					x: 240,
+					y: 960,
+					width: 600,
+					height: 110,
+					fill: '#111827',
+					cornerRadius: 24,
+					label: 'PESAN SEKARANG',
+					labelFontFamily: 'Montserrat',
+					labelFontSize: 36,
+					labelColor: '#FACC15'
+				}
+			}
+		];
+
+		const step2 = await callTool(database.app, {
+			token,
+			tool: 'studio_apply_ops',
+			body: { posterId, expectedVersion: 1, ops: promoOps }
+		});
+		expect(step2).toMatchObject({ status: 200, body: { ok: true } });
+
+		const step3 = await callTool(database.app, {
+			token,
+			tool: 'studio_render',
+			body: { posterId, expectedVersion: 2 }
+		});
+		expect(step3).toMatchObject({ status: 200, body: { ok: true } });
+
+		const [runRow] = await run((db) =>
+			db.select().from(agentRuns).where(eq(agentRuns.id, queued.runId))
+		);
+		expect(runRow.toolCallsCount).toBe(3);
+
+		const allPosters = await run(listPosters);
+		expect(allPosters).toHaveLength(1);
+		expect(allPosters[0].id).toBe(posterId);
+		expect(allPosters[0].title).toBe('Tes');
+
+		await executeRender({
+			pool: database.worker,
+			posterId,
+			workerId: 'worker-studio-e2e',
+			figcraftBin: 'figcraft-cli'
+		});
+		const rendered = await run((db) => getPoster(db, posterId));
+		expect(rendered?.status).toBe('siap');
+		if (!rendered?.renderFileId) throw new Error('missing renderFileId');
+		const renderFileId = rendered.renderFileId;
+
+		const file = await run((db) => readPosterFile(db, renderFileId));
+		expect(file).not.toBeNull();
+		if (!file) throw new Error('missing file');
+		expect(file.bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+		expect(file.bytes.readUInt32BE(16)).toBe(1080);
+		expect(file.bytes.readUInt32BE(20)).toBe(1350);
+
+		const img = await loadImage(file.bytes);
+		const canvas = createCanvas(1080, 1350);
+		const ctx = canvas.getContext('2d');
+		ctx.drawImage(img, 0, 0);
+		const badgePixel = ctx.getImageData(120, 130, 1, 1).data;
+		const ctaPixel = ctx.getImageData(300, 1015, 1, 1).data;
+		expect(badgePixel[0]).toBeGreaterThan(180);
+		expect(badgePixel[1]).toBeLessThan(80);
+		expect(ctaPixel[0]).toBeLessThan(40);
+		expect(ctaPixel[1]).toBeLessThan(40);
 	});
 });

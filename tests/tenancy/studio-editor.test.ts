@@ -311,7 +311,7 @@ describe('studio editor rute dan aksi browser', () => {
 		const headerLine = sanitizedPrompt.split('\n')[0];
 		expect(headerLine.startsWith('[Studio · ')).toBe(true);
 		expect(headerLine.endsWith(']')).toBe(true);
-		expect(headerLine.slice(1, -1)).not.toMatch(/[\[\]\r\n]/);
+		expect(headerLine.slice(1, -1)).not.toMatch(/[[\]\r\n]/);
 
 		const capped = buildStudioAgentPrompt({
 			posterId: 'poster-9',
