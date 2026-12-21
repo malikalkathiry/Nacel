@@ -95,6 +95,10 @@ class NacelToolsTest(unittest.TestCase):
         self.assertIn("Contoh 1", schema["description"])
         self.assertIn("Contoh 2", schema["description"])
         self.assertIn("DISKON 50%", schema["description"])
+        self.assertIn("jangan studio_create_design", schema["description"])
+        self.assertIn("shape dan text", schema["description"])
+        _, create_schema, _ = self.ctx.tools["studio_create_design"]
+        self.assertIn("posterId", create_schema["description"])
 
     def test_forwards_with_session_token_and_tool_key(self):
         result = self.call("list_products", {"search": "kain"}, session_id=TOKEN)
