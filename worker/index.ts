@@ -6,10 +6,12 @@ import { createHermesClient, type HermesClient } from './hermes.ts';
 import { syncImapConnectorById } from './imap.ts';
 import { executeRender } from './render.ts';
 import { defaultTiming, executeRun, type RunTiming } from './run.ts';
+import { syncExperimentalBrowserChannel } from './social-browser.ts';
 
 const queue = 'agent-run';
 const posterQueue = 'poster-render';
 const imapQueue = 'imap-sync';
+const socialBrowserQueue = 'social-browser-sync';
 
 export type WorkerOptions = {
 	databaseUrl: string;
@@ -27,6 +29,10 @@ export type WorkerOptions = {
 	imapMaxMessages?: number;
 	imapTimeoutMs?: number;
 	imapAllowPlaintextForTest?: boolean;
+	medsosBrowserEnabled?: () => boolean;
+	socialBrowserPollMs?: number;
+	socialBrowserMinIntervalSeconds?: number;
+	socialBrowserAllowLocalhostForTest?: boolean;
 };
 
 export async function startWorker(options: WorkerOptions) {
@@ -107,6 +113,19 @@ export async function startWorker(options: WorkerOptions) {
 		}
 	);
 
+	await boss.createQueue(socialBrowserQueue, { policy: 'short' });
+	await boss.work<{ channelId: string }>(
+		socialBrowserQueue,
+		{ localConcurrency: 1, pollingIntervalSeconds: 1 },
+		async ([job]) => {
+			await syncExperimentalBrowserChannel(pool, job.data.channelId, {
+				enabled: options.medsosBrowserEnabled,
+				keyRing: options.secretsKeyRing,
+				allowLocalhostForTest: options.socialBrowserAllowLocalhostForTest
+			});
+		}
+	);
+
 	const dispatchPosters = async () => {
 		const queued = await pool.query<{ poster_id: string; version: number }>(
 			'SELECT poster_id, version FROM list_queued_poster_renders(10)'
@@ -153,6 +172,24 @@ export async function startWorker(options: WorkerOptions) {
 		}
 	};
 
+	const dispatchSocialBrowser = async () => {
+		const isBrowserEnabled =
+			options.medsosBrowserEnabled ?? (() => process.env.MEDSOS_BROWSER_ENABLED !== 'false');
+		if (!isBrowserEnabled()) return;
+		const minInterval = options.socialBrowserMinIntervalSeconds ?? 45;
+		const due = await pool.query<{ id: string }>(
+			'SELECT id FROM list_due_social_browser_channels(5, $1)',
+			[minInterval]
+		);
+		for (const row of due.rows) {
+			await boss.send(
+				socialBrowserQueue,
+				{ channelId: row.id },
+				{ singletonKey: row.id, retryLimit: 0, expireInSeconds: 120 }
+			);
+		}
+	};
+
 	const reap = async () => {
 		await pool.query('SELECT reap_stale_agent_runs()');
 		await pool.query('SELECT reap_stale_posters()');
@@ -172,6 +209,13 @@ export async function startWorker(options: WorkerOptions) {
 		() => void dispatchImap().catch((e: Error) => console.error('dispatch imap', e.message)),
 		options.imapPollMs ?? 60_000
 	);
+	const socialBrowserDispatcher = setInterval(
+		() =>
+			void dispatchSocialBrowser().catch((e: Error) =>
+				console.error('dispatch browser', e.message)
+			),
+		options.socialBrowserPollMs ?? 60_000
+	);
 	const reaper = setInterval(
 		() => void reap().catch((e: Error) => console.error('reaper', e.message)),
 		options.reapMs ?? 30_000
@@ -183,6 +227,7 @@ export async function startWorker(options: WorkerOptions) {
 			clearInterval(dispatcher);
 			clearInterval(posterDispatcher);
 			clearInterval(imapDispatcher);
+			clearInterval(socialBrowserDispatcher);
 			clearInterval(reaper);
 			await boss.stop({ graceful: true, timeout: 130_000 });
 			await pool.end();
@@ -204,7 +249,8 @@ if (import.meta.main) {
 			portCookie: process.env.HERMES_PORT_COOKIE
 		}),
 		figcraftBin: process.env.FIGCRAFT_BIN,
-		enabled: () => process.env.AGENT_GLOBAL_ENABLED !== 'false'
+		enabled: () => process.env.AGENT_GLOBAL_ENABLED !== 'false',
+		medsosBrowserEnabled: () => process.env.MEDSOS_BROWSER_ENABLED !== 'false'
 	});
 	const shutdown = () => void worker.stop().then(() => process.exit(0));
 	process.on('SIGINT', shutdown);

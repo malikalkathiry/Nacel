@@ -7,7 +7,9 @@ import {
 	browserPlatformLoginUrls,
 	filterStorageStateForPlatform
 } from '../src/lib/medsos/browser.ts';
-import { socialPlatforms, type SocialPlatform } from '../src/lib/medsos/posts.ts';
+import type { SocialPlatform } from '../src/lib/medsos/posts.ts';
+
+const supportedPlatforms = new Set(['facebook', 'instagram', 'threads', 'tiktok']);
 
 const candidateBrowsers = [
 	'/usr/bin/chromium',
@@ -145,7 +147,7 @@ function parseArgs(argv: string[]) {
 	const platform = (map.get('platform') ?? 'instagram') as SocialPlatform;
 	const loginUrl = map.get('login-url');
 	const executablePath = map.get('executable-path');
-	if (!url || !code || !(socialPlatforms as readonly string[]).includes(platform)) {
+	if (!url || !code || !supportedPlatforms.has(platform)) {
 		throw new Error(
 			'Pemakaian: node scripts/connect-social.ts --url <alamat> --platform <instagram|facebook|tiktok> --code <kode>'
 		);

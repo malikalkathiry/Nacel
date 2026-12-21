@@ -424,7 +424,10 @@ describe('koneksi dan detak jantung worker', () => {
 			expect(mcpAfterDrop.rows[0].table_name).toBeNull();
 
 			const thirdPhase = await applyMigrations(seqMigrator);
-			expect(thirdPhase).toEqual(['0043_medsos_browser_experiment.sql']);
+			expect(thirdPhase).toEqual([
+				'0043_medsos_browser_experiment.sql',
+				'0044_medsos_browser_worker.sql'
+			]);
 
 			const userRes = await seqAdmin.query<{ id: string }>(
 				`INSERT INTO users (email) VALUES ($1) RETURNING id`,
