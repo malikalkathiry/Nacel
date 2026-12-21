@@ -63,7 +63,7 @@
 {#if desktop.current}
 	{#if open}
 		<aside
-			class="flex min-h-0 w-96 shrink-0 flex-col gap-3 overflow-hidden rounded-2xl border bg-card p-4"
+			class="flex min-h-0 w-[28rem] shrink-0 flex-col gap-3 overflow-hidden rounded-2xl border bg-card p-4 xl:w-[32rem]"
 			aria-label="Agen"
 		>
 			<div class="flex items-center justify-between">

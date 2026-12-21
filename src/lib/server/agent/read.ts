@@ -20,7 +20,7 @@ export async function chatState(db: Database, userId: string, requestedThreadId?
 					WHERE m.thread_id = t.id AND m.role = 'user'
 					ORDER BY m.created_at LIMIT 1
 				)) AS title, t.created_at
-				FROM agent_threads t WHERE t.user_id = ${userId}::uuid
+				FROM agent_threads t WHERE t.user_id = ${userId}::uuid AND t.hidden_at IS NULL
 				ORDER BY t.created_at DESC LIMIT ${threadListSize}`
 		)
 	).rows.map((row) => ({

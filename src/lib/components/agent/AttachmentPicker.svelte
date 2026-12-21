@@ -96,9 +96,9 @@
 			<Button
 				{...props}
 				type="button"
-				variant="outline"
+				variant="ghost"
 				size="icon"
-				class="size-12 shrink-0 rounded-xl"
+				class="size-10 shrink-0 rounded-full"
 				aria-label="Tambah lampiran"
 				{disabled}
 			>

@@ -6,7 +6,8 @@
 	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 	import History from '@lucide/svelte/icons/history';
 	import SquarePen from '@lucide/svelte/icons/square-pen';
-	import Send from '@lucide/svelte/icons/send';
+	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import AttachmentPicker from './AttachmentPicker.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { actorLabels, formatDateTime, statusLabels } from '#lib/format.js';
@@ -38,6 +39,8 @@
 
 	let fresh = $state(false);
 	let listOpen = $state(false);
+	let confirmOpen = $state(false);
+	let hiding = $state(false);
 	const runActive = $derived(data.run?.status === 'antre' || data.run?.status === 'berjalan');
 	const blocked = $derived(data.agentPaused || data.circuitSeconds > 0);
 
@@ -159,6 +162,29 @@
 		}
 	}
 
+	async function hide(all: boolean) {
+		hiding = true;
+		formError = null;
+		const body = new FormData();
+		if (!all && data.threadId) body.set('threadId', data.threadId);
+		try {
+			const result = await postAction(`${resolve('/(app)/agen')}?/hide`, body);
+			if (result.type === 'success') {
+				confirmOpen = false;
+				listOpen = false;
+				fresh = false;
+				onSelectThread?.(null);
+			} else if (result.type === 'failure')
+				formError = (result.data?.message as string | undefined) ?? 'Riwayat gagal dihapus.';
+			else formError = 'Riwayat gagal dihapus.';
+			await refresh();
+		} catch {
+			formError = 'Riwayat gagal dihapus. Periksa koneksi lalu coba lagi.';
+		} finally {
+			hiding = false;
+		}
+	}
+
 	function sendOnEnter(event: KeyboardEvent) {
 		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
 		event.preventDefault();
@@ -199,6 +225,75 @@
 			Batas pemakaian layanan AI sedang penuh. Stok, PO, Persetujuan, dan Audit tetap berfungsi.
 			Coba lagi sekitar {data.circuitSeconds} detik lagi.
 		</p>
+	{/if}
+
+	<div class="flex shrink-0 items-center justify-end gap-1">
+		<Button
+			type="button"
+			variant="ghost"
+			size="icon"
+			class="size-9 rounded-full"
+			aria-expanded={listOpen}
+			disabled={data.threads.length === 0}
+			onclick={() => (listOpen = !listOpen)}
+		>
+			<History class="size-4" />
+			<span class="sr-only">Riwayat percakapan</span>
+		</Button>
+		<Button
+			type="button"
+			variant="ghost"
+			size="icon"
+			class="size-9 rounded-full"
+			disabled={sending || runActive || fresh || timeline.length === 0}
+			onclick={() => (fresh = true)}
+		>
+			<SquarePen class="size-4" />
+			<span class="sr-only">Percakapan baru</span>
+		</Button>
+		<Button
+			type="button"
+			variant="ghost"
+			size="icon"
+			class="size-9 rounded-full"
+			aria-expanded={confirmOpen}
+			disabled={data.threads.length === 0 || runActive}
+			onclick={() => (confirmOpen = !confirmOpen)}
+		>
+			<Trash2 class="size-4" />
+			<span class="sr-only">Hapus riwayat</span>
+		</Button>
+	</div>
+
+	{#if confirmOpen}
+		<div
+			class="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border bg-card p-3 text-sm"
+			role="alertdialog"
+			aria-label="Hapus riwayat chat"
+		>
+			<span class="mr-auto">Hapus riwayat chat?</span>
+			<Button
+				type="button"
+				variant="outline"
+				size="sm"
+				disabled={hiding || !data.threadId || fresh}
+				onclick={() => hide(false)}
+			>
+				Percakapan ini
+			</Button>
+			<Button
+				type="button"
+				variant="destructive"
+				size="sm"
+				disabled={hiding}
+				onclick={() => hide(true)}
+			>
+				Semua
+			</Button>
+			<Button type="button" variant="ghost" size="sm" onclick={() => (confirmOpen = false)}>
+				Batal
+			</Button>
+		</div>
 	{/if}
 
 	<section
@@ -347,7 +442,10 @@
 		</ul>
 	{/if}
 
-	<form onsubmit={send} class="flex flex-wrap items-end gap-2">
+	<form
+		onsubmit={send}
+		class="flex shrink-0 flex-wrap items-end gap-1 rounded-3xl border bg-background p-2 focus-within:ring-2 focus-within:ring-ring"
+	>
 		<AttachmentPicker
 			bind:this={picker}
 			bind:files
@@ -357,42 +455,25 @@
 				formError = message;
 			}}
 		/>
-		<Button
-			type="button"
-			variant="outline"
-			size="icon"
-			class="size-12 shrink-0"
-			aria-expanded={listOpen}
-			disabled={data.threads.length === 0}
-			onclick={() => (listOpen = !listOpen)}
-		>
-			<History class="size-4" />
-			<span class="sr-only">Riwayat percakapan</span>
-		</Button>
-		<Button
-			type="button"
-			variant="outline"
-			size="icon"
-			class="size-12 shrink-0"
-			disabled={sending || runActive || fresh || timeline.length === 0}
-			onclick={() => (fresh = true)}
-		>
-			<SquarePen class="size-4" />
-			<span class="sr-only">Percakapan baru</span>
-		</Button>
 		<label class="sr-only" for="prompt">Pesan untuk agen</label>
 		<textarea
 			id="prompt"
 			bind:value={draft}
 			onkeydown={sendOnEnter}
 			onpaste={pasteFiles}
-			rows="2"
+			rows="1"
 			maxlength="2000"
 			required
-			class="min-h-12 flex-1 resize-none rounded-xl border bg-background px-4 py-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+			class="field-sizing-content max-h-48 min-h-10 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-sm focus-visible:outline-none"
 		></textarea>
-		<Button type="submit" size="lg" disabled={sending || runActive || blocked}>
-			<Send class="size-4" /> Kirim
+		<Button
+			type="submit"
+			size="icon"
+			class="size-10 shrink-0 rounded-full"
+			disabled={sending || runActive || blocked || !draft.trim()}
+		>
+			<ArrowUp class="size-5" />
+			<span class="sr-only">Kirim</span>
 		</Button>
 	</form>
 </div>

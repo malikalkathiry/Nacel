@@ -1,4 +1,5 @@
 import { fail } from '@sveltejs/kit';
+import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { attachFiles, validateAttachments } from '#lib/server/agent/attachments.js';
 import { enqueueRun, type EnqueueRefusal } from '#lib/server/agent/enqueue.js';
@@ -73,5 +74,23 @@ export const actions: Actions = {
 		});
 		if (!result.ok) return fail(409, { message: refusalMessages[result.reason] });
 		return { queued: true };
+	},
+	hide: async ({ request, locals }) => {
+		const form = await request.formData();
+		const parsed = z
+			.object({ threadId: z.uuid().optional() })
+			.safeParse({ threadId: form.get('threadId') || undefined });
+		if (!parsed.success) return fail(400, { message: 'Percakapan tidak valid.' });
+		const session = locals.session!;
+		try {
+			await locals.withWorkspace((db) =>
+				db.execute(
+					sql`SELECT hide_agent_threads(${session.userId}::uuid, ${parsed.data.threadId ?? null}::uuid)`
+				)
+			);
+		} catch {
+			return fail(409, { message: 'Riwayat tidak bisa dihapus saat agen masih bekerja.' });
+		}
+		return { hidden: true };
 	}
 };

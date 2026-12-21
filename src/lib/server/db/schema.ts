@@ -421,6 +421,7 @@ export const agentThreads = pgTable(
 		workspaceId: uuid('workspace_id').notNull(),
 		userId: uuid('user_id').notNull(),
 		title: text('title'),
+		hiddenAt: timestamp('hidden_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]

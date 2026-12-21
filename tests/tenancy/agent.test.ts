@@ -105,6 +105,30 @@ describe('antrean dan kuota', () => {
 		expect((await t.events(first.runId)).map((e) => e.type)).toEqual(['status']);
 	});
 
+	it('menyembunyikan riwayat milik sendiri, ditolak saat agen aktif, tenant lain tidak terpengaruh', async () => {
+		const a = await tenant('hide-a');
+		const b = await tenant('hide-b');
+		const first = await a.start();
+		const other = await b.enqueueOk('Halo B');
+		const hide = (t: typeof a, threadId: string | null) =>
+			t.run(async (db) => {
+				const result = await db.execute<{ n: number }>(
+					sql`SELECT hide_agent_threads(${t.userId}::uuid, ${threadId}::uuid) AS n`
+				);
+				return result.rows[0].n;
+			});
+		await expect(hide(a, first.threadId)).rejects.toThrow();
+		await a.finish(first.runId);
+		expect(await hide(a, first.threadId)).toBe(1);
+		expect(await hide(a, null)).toBe(0);
+		const visible = (t: typeof a) =>
+			t.run((db) =>
+				db.execute<{ id: string }>(sql`SELECT id FROM agent_threads WHERE hidden_at IS NULL`)
+			);
+		expect((await visible(a)).rows).toHaveLength(0);
+		expect((await visible(b)).rows.map((row) => row.id)).toEqual([other.threadId]);
+	});
+
 	it('menolak pesan kosong, terlalu panjang, dan percakapan milik orang lain', async () => {
 		const t = await tenant('prompt');
 		const other = await tenant('prompt-lain');

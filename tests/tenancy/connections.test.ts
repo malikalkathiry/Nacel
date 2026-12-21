@@ -441,7 +441,7 @@ describe('koneksi dan detak jantung worker', () => {
 			expect(beforeDropResult.posts).toEqual([]);
 			expect(beforeDropResult.posters).toEqual([]);
 
-			const secondPhase = await applyMigrations(seqMigrator);
+			const secondPhase = await applyMigrations(seqMigrator, { to: '0042' });
 			expect(secondPhase).toEqual(['0042_drop_mcp_connectors.sql']);
 
 			const mcpAfterDrop = await seqMigrator.query<{ table_name: string | null }>(
