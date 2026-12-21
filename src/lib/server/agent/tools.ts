@@ -194,6 +194,69 @@ const schemas = {
 export type ToolName = keyof typeof schemas;
 export const toolNames = Object.keys(schemas) as ToolName[];
 
+const toolDescriptions: Record<ToolName, string> = {
+	get_agent_context: 'Ambil ringkasan jumlah produk, kontak, dan usulan menunggu.',
+	list_products: 'Cari dan daftar produk aktif di katalog workspace.',
+	get_stock: 'Ambil stok terkini suatu produk berdasarkan ID.',
+	list_suppliers: 'Cari dan daftar pemasok aktif.',
+	list_purchase_orders: 'Daftar pesanan pembelian terbaru.',
+	list_posters: 'Daftar desain poster Studio terbaru.',
+	list_contacts: 'Cari dan daftar kontak CRM.',
+	get_contact: 'Ambil detail satu kontak berdasarkan ID.',
+	list_leads: 'Cari dan daftar prospek CRM.',
+	get_lead: 'Ambil detail satu prospek berdasarkan ID.',
+	list_deals: 'Daftar transaksi prospek CRM menurut tahap.',
+	get_deal: 'Ambil detail satu transaksi CRM berdasarkan ID.',
+	list_staff: 'Cari dan daftar anggota staf aktif.',
+	list_shift_types: 'Daftar jenis shift kerja.',
+	list_shifts: 'Daftar jadwal shift kerja dalam satu bulan.',
+	list_sales_orders: 'Daftar pesanan penjualan menurut kanal atau status.',
+	get_sales_order: 'Ambil detail pesanan penjualan beserta item.',
+	list_sales_imports: 'Daftar riwayat batch impor penjualan.',
+	list_contact_identities: 'Daftar tautan identitas kanal penjualan ke kontak.',
+	list_cash_accounts: 'Daftar rekening kas dan bank workspace.',
+	list_cash_transactions: 'Daftar transaksi buku kas menurut rekening atau status.',
+	list_cash_categories: 'Daftar kategori pemasukan dan pengeluaran kas.',
+	list_cash_reconciliations: 'Daftar riwayat rekonsiliasi saldo kas.',
+	list_connections: 'Ringkasan status konektor bank, IMAP, medsos, dan token MCP.',
+	list_social_channels: 'Daftar kanal media sosial yang terdaftar.',
+	list_social_posts: 'Daftar posting atau jadwal konten media sosial.',
+	get_social_post: 'Ambil detail satu posting media sosial.',
+	studio_get_design: 'Ambil scene dan metadata lengkap desain poster Studio.',
+	studio_list_assets: 'Daftar font, palet, bentuk, batas kanvas, dan unggahan Studio.',
+	studio_create_design: 'Ajukan pembuatan desain poster Studio baru lewat gerbang.',
+	studio_apply_ops: 'Ajukan perubahan layer atau properti desain Studio lewat gerbang.',
+	studio_render: 'Ajukan render PNG resmi desain Studio.',
+	studio_delete_design: 'Ajukan penghapusan desain poster Studio lewat gerbang R2.',
+	submit_proposal: 'Ajukan usulan mutasi data lewat gerbang persetujuan R1 atau R2.'
+};
+
+export type ToolDefinition = {
+	name: ToolName;
+	description: string;
+	inputSchema: Record<string, unknown>;
+};
+
+const cachedToolDefinitions = new Map<ToolName, ToolDefinition>();
+
+export function getToolDefinition(name: ToolName): ToolDefinition {
+	const cached = cachedToolDefinitions.get(name);
+	if (cached) return cached;
+	const raw = z.toJSONSchema(schemas[name], {
+		io: 'input',
+		unrepresentable: 'any'
+	}) as Record<string, unknown>;
+	const inputSchema = { ...raw };
+	delete inputSchema.$schema;
+	const def: ToolDefinition = {
+		name,
+		description: toolDescriptions[name],
+		inputSchema
+	};
+	cachedToolDefinitions.set(name, def);
+	return def;
+}
+
 const mutationToolSet = new Set<ToolName>([
 	'studio_create_design',
 	'studio_apply_ops',

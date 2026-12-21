@@ -120,12 +120,31 @@ describe('konektor MCP webapp (token scoped, RLS, gerbang R2)', () => {
 			id: 1,
 			method: 'tools/list'
 		});
-		const readToolNames = (listTools.body.result as { tools: Array<{ name: string }> }).tools.map(
-			(t) => t.name
-		);
+		const readTools = (
+			listTools.body.result as {
+				tools: Array<{
+					name: string;
+					description?: string;
+					inputSchema?: {
+						type?: string;
+						properties?: Record<string, unknown>;
+						required?: string[];
+					};
+				}>;
+			}
+		).tools;
+		const readToolNames = readTools.map((t) => t.name);
 		expect(readToolNames).toContain('list_products');
 		expect(readToolNames).not.toContain('submit_proposal');
 		expect(readToolNames).not.toContain('studio_delete_design');
+		for (const tool of readTools) {
+			expect(typeof tool.description).toBe('string');
+			expect((tool.description ?? '').length).toBeGreaterThan(5);
+			expect(tool.inputSchema?.type).toBe('object');
+			expect(tool.inputSchema?.properties).toBeTypeOf('object');
+		}
+		const getStockSchema = readTools.find((t) => t.name === 'get_stock')?.inputSchema;
+		expect(getStockSchema?.required).toContain('productId');
 
 		const callRead = await handleMcpRpcRequest(database.app, authRead!, {
 			jsonrpc: '2.0',
@@ -151,6 +170,33 @@ describe('konektor MCP webapp (token scoped, RLS, gerbang R2)', () => {
 
 		const authPropose = await authenticateMcpBearer(database.app, `Bearer ${proposeToken}`);
 		expect(authPropose?.scope).toBe('propose');
+
+		const listProposeTools = await handleMcpRpcRequest(database.app, authPropose!, {
+			jsonrpc: '2.0',
+			id: 31,
+			method: 'tools/list'
+		});
+		const proposeTools = (
+			listProposeTools.body.result as {
+				tools: Array<{
+					name: string;
+					inputSchema?: {
+						type?: string;
+						properties?: Record<string, unknown>;
+						required?: string[];
+					};
+				}>;
+			}
+		).tools;
+		expect(proposeTools.length).toBeGreaterThan(readTools.length);
+		for (const tool of proposeTools) {
+			expect(tool.inputSchema?.type).toBe('object');
+			expect(tool.inputSchema?.properties).toBeTypeOf('object');
+		}
+		const studioApplySchema = proposeTools.find((t) => t.name === 'studio_apply_ops')?.inputSchema;
+		expect(studioApplySchema?.required).toEqual(
+			expect.arrayContaining(['posterId', 'expectedVersion', 'ops'])
+		);
 
 		const propCall = await handleMcpRpcRequest(database.app, authPropose!, {
 			jsonrpc: '2.0',

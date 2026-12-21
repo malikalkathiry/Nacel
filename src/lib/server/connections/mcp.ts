@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { withWorkspace } from '../db/context.js';
 import {
+	getToolDefinition,
 	isToolName,
 	mcpReadOnlyToolNames,
 	runTool,
@@ -122,7 +123,7 @@ export async function handleMcpRpcRequest(
 				jsonrpc: '2.0',
 				id,
 				result: {
-					tools: allowedMcpTools(auth.scope).map((name) => ({ name }))
+					tools: allowedMcpTools(auth.scope).map((name) => getToolDefinition(name))
 				}
 			}
 		};
