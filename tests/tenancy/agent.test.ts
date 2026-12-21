@@ -1,6 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { cancelWorkspaceRuns, enqueueRun } from '../../src/lib/server/agent/enqueue.ts';
+import { maxToolStepsPerRun } from '../../src/lib/server/agent/limits.ts';
 import {
 	hashRunToken,
 	newRunToken,
@@ -542,12 +543,12 @@ describe('Tool API', () => {
 		const t = await tenant('langkah');
 		const { token } = await t.start();
 		const results = await Promise.all(
-			Array.from({ length: 16 }, () => t.tool(token, 'get_agent_context'))
+			Array.from({ length: maxToolStepsPerRun + 4 }, () => t.tool(token, 'get_agent_context'))
 		);
-		expect(results.filter((r) => r.status === 200)).toHaveLength(10);
-		expect(results.filter((r) => r.status === 429)).toHaveLength(6);
+		expect(results.filter((r) => r.status === 200)).toHaveLength(maxToolStepsPerRun);
+		expect(results.filter((r) => r.status === 429)).toHaveLength(4);
 		const [row] = await t.run((db) => db.select().from(agentRuns));
-		expect(row.toolCallsCount).toBe(10);
+		expect(row.toolCallsCount).toBe(maxToolStepsPerRun);
 	});
 
 	it('jeda agen mencabut token dan menghentikan run yang berjalan', async () => {
