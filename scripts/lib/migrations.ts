@@ -24,7 +24,10 @@ export async function bootstrapRoles(admin: pg.ClientBase, passwords: RolePasswo
 	}
 }
 
-export async function applyMigrations(migrator: pg.ClientBase) {
+export async function applyMigrations(migrator: pg.ClientBase, options: { to?: string } = {}) {
+	if (options.to !== undefined && !/^\d{4}$/.test(options.to)) {
+		throw new Error('Batas migrasi harus berupa 4 digit angka');
+	}
 	await migrator.query(
 		'CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())'
 	);
@@ -34,7 +37,12 @@ export async function applyMigrations(migrator: pg.ClientBase) {
 		)
 	);
 	const pending = (await readdir(migrationsDir))
-		.filter((file) => file.endsWith('.sql') && file !== rolesFile && !applied.has(file))
+		.filter((file) => {
+			if (!file.endsWith('.sql') || file === rolesFile || applied.has(file)) return false;
+			if (!options.to) return true;
+			const prefix = /^(\d{4})_/.exec(file)?.[1];
+			return prefix !== undefined && prefix <= options.to;
+		})
 		.sort();
 	for (const file of pending) {
 		await migrator.query('BEGIN');

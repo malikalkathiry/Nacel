@@ -36,6 +36,8 @@ Di env Hermes (kontainer `hermes`, bukan repositori) isi `NACEL_WEB_URL` (URL pu
 
 Web: `npx vercel deploy --prod`. Worker: `./scripts/deploy-box.sh` (tambahkan `--migrate` bila ada migrasi baru untuk Neon produksi).
 
+Untuk deploy dua tahap (migrasi aditif sebelum drop): jalankan `node scripts/migrate.ts up --to 0041`, deploy web, lalu jalankan `node scripts/migrate.ts up`.
+
 ## Aturan kunci
 
 `SECRETS_KEY` identik di web dan worker, hanya ada di variabel lingkungan, dan dicadangkan di password manager. Kehilangan kunci membuat kredensial tersimpan tidak bisa dibuka. Rotasi: naikkan `SECRETS_KEY_VERSION` dan isi `SECRETS_PREVIOUS_KEYS` dengan `1:<kunci lama>`.

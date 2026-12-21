@@ -1,11 +1,13 @@
+import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
+import { applyMigrations } from '../../scripts/lib/migrations.ts';
 import { createHermesClient } from '../../worker/hermes.ts';
 import { startWorker } from '../../worker/index.ts';
 import { classifyWorkerHeartbeat } from '../../src/lib/connections/connectors.ts';
@@ -398,22 +400,14 @@ describe('koneksi dan detak jantung worker', () => {
 			await seqAdmin.query(await readFile(join(migrationsDir, '0000_roles.sql'), 'utf8'));
 
 			await seqMigrator.connect();
-			await seqMigrator.query(
-				'CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())'
-			);
-			const files = (await readdir(migrationsDir))
-				.filter((file) => file.endsWith('.sql') && file !== '0000_roles.sql')
-				.sort();
-			const upTo0041 = files.filter((file) => file <= '0041_social_channel_monitoring.sql');
-			expect(upTo0041).toContain('0041_social_channel_monitoring.sql');
-			expect(upTo0041).not.toContain('0042_drop_mcp_connectors.sql');
+			const firstPhase = await applyMigrations(seqMigrator, { to: '0041' });
+			expect(firstPhase).toContain('0041_social_channel_monitoring.sql');
+			expect(firstPhase).not.toContain('0042_drop_mcp_connectors.sql');
 
-			for (const file of upTo0041) {
-				await seqMigrator.query('BEGIN');
-				await seqMigrator.query(await readFile(join(migrationsDir, file), 'utf8'));
-				await seqMigrator.query('INSERT INTO schema_migrations (name) VALUES ($1)', [file]);
-				await seqMigrator.query('COMMIT');
-			}
+			const pendingCheck = await seqMigrator.query<{ name: string }>(
+				`SELECT name FROM schema_migrations WHERE name = '0042_drop_mcp_connectors.sql'`
+			);
+			expect(pendingCheck.rows).toHaveLength(0);
 
 			const mcpBeforeDrop = await seqMigrator.query<{ table_name: string | null }>(
 				`SELECT to_regclass('public.workspace_mcp_tokens')::text AS table_name`
@@ -447,14 +441,8 @@ describe('koneksi dan detak jantung worker', () => {
 			expect(beforeDropResult.posts).toEqual([]);
 			expect(beforeDropResult.posters).toEqual([]);
 
-			await seqMigrator.query('BEGIN');
-			await seqMigrator.query(
-				await readFile(join(migrationsDir, '0042_drop_mcp_connectors.sql'), 'utf8')
-			);
-			await seqMigrator.query('INSERT INTO schema_migrations (name) VALUES ($1)', [
-				'0042_drop_mcp_connectors.sql'
-			]);
-			await seqMigrator.query('COMMIT');
+			const secondPhase = await applyMigrations(seqMigrator);
+			expect(secondPhase).toEqual(['0042_drop_mcp_connectors.sql']);
 
 			const mcpAfterDrop = await seqMigrator.query<{ table_name: string | null }>(
 				`SELECT to_regclass('public.workspace_mcp_tokens')::text AS table_name`
@@ -471,6 +459,22 @@ describe('koneksi dan detak jantung worker', () => {
 			await seqMigrator.end().catch(() => {});
 			await seqAdmin.end().catch(() => {});
 			await database.admin.query(`DROP DATABASE IF EXISTS ${seqDb} WITH (FORCE)`).catch(() => {});
+		}
+	});
+
+	it('menolak nilai --to yang tidak valid pada scripts/migrate.ts dengan kode keluar non-nol dan pesan pemakaian', () => {
+		for (const badArgs of [
+			['up', '--to', 'abc'],
+			['up', '--to', '41'],
+			['up', '--to', ''],
+			['up', '--to']
+		]) {
+			const result = spawnSync('node', ['scripts/migrate.ts', ...badArgs], {
+				cwd: process.cwd(),
+				encoding: 'utf8'
+			});
+			expect(result.status).not.toBe(0);
+			expect(result.stderr).toContain('Pemakaian: node scripts/migrate.ts roles|up [--to NNNN]');
 		}
 	});
 });
