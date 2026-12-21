@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import type Konva from 'konva';
@@ -21,6 +21,7 @@
 	import {
 		clipRoundedRect,
 		computeImageBox,
+		computeShapeLabel,
 		computeShapeSpec,
 		computeTextConfig
 	} from '#lib/studio/konva-scene.js';
@@ -31,25 +32,44 @@
 		selectedId = null,
 		editable = true,
 		zoom = 0.45,
+		autoEditId = null,
 		onSelect,
 		onUpdateLayer,
+		onLiveText,
+		onFinishText,
+		onCancelInlineText,
+		onAutoEditConsumed,
 		onReadyExport
 	}: {
 		scene: StudioScene;
 		selectedId?: string | null;
 		editable?: boolean;
 		zoom?: number;
+		autoEditId?: string | null;
 		onSelect?: (id: string | null) => void;
 		onUpdateLayer?: (id: string, patch: Partial<StudioLayer>) => void;
+		onLiveText?: (id: string, field: 'text' | 'label', value: string) => void;
+		onFinishText?: (id: string, field: 'text' | 'label') => void;
+		onCancelInlineText?: (id: string, field: 'text' | 'label', originalValue: string) => void;
+		onAutoEditConsumed?: () => void;
 		onReadyExport?: (exporter: (() => string | null) | null) => void;
 	} = $props();
 
 	let mounted = $state(false);
+	let editingId = $state<string | null>(null);
+	let editingField = $state<'text' | 'label'>('text');
+	let editingDraft = $state('');
+	let editingInitial = '';
+	let overlayRef = $state<HTMLTextAreaElement>();
 	let designLayerRef = $state<{ node: Konva.Layer }>();
 	let transformerRef = $state<{ node: Konva.Transformer }>();
 	let componentRefs = $state<Record<string, { node: Konva.Node } | undefined>>({});
 	const loadedImages = new SvelteMap<string, HTMLImageElement>();
 	const pendingImages = new SvelteSet<string>();
+
+	const editingLayer = $derived(
+		editingId ? (scene.layers.find((entry) => entry.id === editingId) ?? null) : null
+	);
 
 	function clamp(value: number, min: number, max: number) {
 		return Math.min(max, Math.max(min, value));
@@ -80,7 +100,7 @@
 	$effect(() => {
 		const tr = transformerRef?.node;
 		if (!tr) return;
-		if (!editable || !selectedId) {
+		if (!editable || !selectedId || editingId === selectedId) {
 			tr.nodes([]);
 			tr.getLayer()?.batchDraw();
 			return;
@@ -93,6 +113,71 @@
 			tr.nodes([target]);
 		}
 		tr.getLayer()?.batchDraw();
+	});
+
+	async function startInlineEdit(layer: StudioLayer, selectAll = false) {
+		if (!editable || layer.locked) return;
+		if (layer.type !== 'text' && layer.type !== 'shape') return;
+		onSelect?.(layer.id);
+		editingId = layer.id;
+		editingField = layer.type === 'text' ? 'text' : 'label';
+		editingInitial = layer.type === 'text' ? layer.text : (layer.label ?? '');
+		editingDraft = editingInitial;
+		await tick();
+		if (overlayRef) {
+			overlayRef.focus();
+			if (selectAll) {
+				overlayRef.select();
+			} else {
+				const end = overlayRef.value.length;
+				overlayRef.setSelectionRange(end, end);
+			}
+		}
+	}
+
+	function commitInlineEdit() {
+		if (!editingId) return;
+		const id = editingId;
+		const field = editingField;
+		editingId = null;
+		onFinishText?.(id, field);
+	}
+
+	function cancelInlineEdit() {
+		if (!editingId) return;
+		const id = editingId;
+		const field = editingField;
+		const orig = editingInitial;
+		editingId = null;
+		onCancelInlineText?.(id, field, orig);
+	}
+
+	function handleOverlayInput(e: Event) {
+		if (!editingId) return;
+		editingDraft = (e.currentTarget as HTMLTextAreaElement).value;
+		onLiveText?.(editingId, editingField, editingDraft);
+	}
+
+	function handleOverlayKeydown(e: KeyboardEvent) {
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			e.stopPropagation();
+			cancelInlineEdit();
+			return;
+		}
+		if (e.key === 'Enter' && !e.shiftKey) {
+			e.preventDefault();
+			commitInlineEdit();
+		}
+	}
+
+	$effect(() => {
+		if (!autoEditId || !mounted || !editable) return;
+		const target = scene.layers.find((entry) => entry.id === autoEditId);
+		if (target) {
+			onAutoEditConsumed?.();
+			void startInlineEdit(target, true);
+		}
 	});
 
 	$effect(() => {
@@ -154,7 +239,7 @@
 
 {#if mounted}
 	<div
-		class="inline-block overflow-hidden rounded-lg border bg-background shadow-sm"
+		class="relative inline-block overflow-hidden rounded-lg border bg-background shadow-sm"
 		style:width={`${Math.round(scene.width * zoom)}px`}
 		style:height={`${Math.round(scene.height * zoom)}px`}
 	>
@@ -179,6 +264,7 @@
 					{#if layer.visible}
 						{#if layer.type === 'shape'}
 							{@const spec = computeShapeSpec(layer)}
+							{@const labelSpec = computeShapeLabel(layer)}
 							<Group
 								bind:this={componentRefs[layer.id]}
 								x={layer.x}
@@ -190,6 +276,8 @@
 								draggable={editable && !layer.locked}
 								onclick={() => editable && onSelect?.(layer.id)}
 								ontap={() => editable && onSelect?.(layer.id)}
+								ondblclick={() => void startInlineEdit(layer)}
+								ondbltap={() => void startInlineEdit(layer)}
 								ondragend={(e) => handleDragEnd(layer, e.target)}
 								ontransformend={(e) => handleTransformEnd(layer, e.target)}
 							>
@@ -204,20 +292,6 @@
 										strokeWidth={spec.strokeWidth}
 										cornerRadius={spec.cornerRadius}
 									/>
-									{#if spec.badge}
-										<KonvaText
-											x={0}
-											y={spec.badge.y}
-											width={spec.width}
-											height={spec.height}
-											text={spec.badge.text}
-											fontFamily="Plus Jakarta Sans"
-											fontSize={spec.badge.fontSize}
-											fontStyle="bold"
-											fill={spec.badge.fill}
-											align="center"
-										/>
-									{/if}
 								{:else if spec.kind === 'ellipse'}
 									<Ellipse
 										x={spec.x}
@@ -267,6 +341,9 @@
 										stroke={spec.stroke}
 										strokeWidth={spec.strokeWidth}
 									/>
+								{/if}
+								{#if labelSpec && editingId !== layer.id}
+									<KonvaText {...labelSpec} listening={false} />
 								{/if}
 							</Group>
 						{:else if layer.type === 'image'}
@@ -320,9 +397,12 @@
 							<KonvaText
 								bind:this={componentRefs[layer.id]}
 								{...cfg}
+								visible={layer.visible && editingId !== layer.id}
 								draggable={editable && !layer.locked}
 								onclick={() => editable && onSelect?.(layer.id)}
 								ontap={() => editable && onSelect?.(layer.id)}
+								ondblclick={() => void startInlineEdit(layer)}
+								ondbltap={() => void startInlineEdit(layer)}
 								ondragend={(e) => handleDragEnd(layer, e.target)}
 								ontransformend={(e) => handleTransformEnd(layer, e.target)}
 							/>
@@ -337,5 +417,51 @@
 				</Layer>
 			{/if}
 		</Stage>
+
+		{#if editingLayer && (editingLayer.type === 'text' || editingLayer.type === 'shape')}
+			{@const isText = editingLayer.type === 'text'}
+			{@const shapeLabel = !isText ? computeShapeLabel(editingLayer) : null}
+			{@const rawFontSize = isText
+				? editingLayer.fontSize
+				: (shapeLabel?.fontSize ??
+					editingLayer.labelFontSize ??
+					Math.max(
+						12,
+						Math.min(
+							72,
+							Math.round(Math.min(editingLayer.width * 0.22, editingLayer.height * 0.36))
+						)
+					))}
+			{@const fontFamily = isText
+				? editingLayer.fontFamily
+				: (shapeLabel?.fontFamily ?? editingLayer.labelFontFamily ?? 'Plus Jakarta Sans')}
+			{@const color = isText
+				? editingLayer.fill
+				: (shapeLabel?.fill ?? editingLayer.labelColor ?? '#FFFFFF')}
+			{@const fontWeight = isText ? editingLayer.fontWeight : 700}
+			{@const textAlign = isText ? editingLayer.align : 'center'}
+			{@const lineHeight = isText ? editingLayer.lineHeight : 1.2}
+			<textarea
+				bind:this={overlayRef}
+				aria-label={isText ? 'Edit teks langsung di kanvas' : 'Edit label bentuk di kanvas'}
+				maxlength={STUDIO_LIMITS.maxTextLength}
+				value={editingDraft}
+				oninput={handleOverlayInput}
+				onkeydown={handleOverlayKeydown}
+				onblur={commitInlineEdit}
+				class="absolute z-20 m-0 resize-none overflow-hidden rounded border border-dashed border-primary bg-transparent p-0 outline-none"
+				style:left={`${editingLayer.x * zoom}px`}
+				style:top={`${editingLayer.y * zoom}px`}
+				style:width={`${Math.max(40, editingLayer.width * zoom)}px`}
+				style:height={`${Math.max(28, editingLayer.height * zoom)}px`}
+				style:transform={editingLayer.rotation ? `rotate(${editingLayer.rotation}deg)` : undefined}
+				style:transform-origin="top left"
+				style:font-family={`"${fontFamily}", sans-serif`}
+				style:font-size={`${Math.max(8, rawFontSize * zoom)}px`}
+				style:font-weight={String(fontWeight)}
+				style:color
+				style:text-align={textAlign}
+				style:line-height={String(lineHeight)}></textarea>
+		{/if}
 	</div>
 {/if}

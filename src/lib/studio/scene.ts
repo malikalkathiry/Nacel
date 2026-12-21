@@ -143,7 +143,11 @@ export const shapeLayerSchema = z
 		stroke: hexColorSchema.nullable().default(null),
 		strokeWidth: finiteRange(0, 100).default(0),
 		cornerRadius: finiteRange(0, 500).default(0),
-		sides: z.number().int().min(3).max(12).optional()
+		sides: z.number().int().min(3).max(12).optional(),
+		label: safePlainText.optional(),
+		labelFontFamily: z.enum(STUDIO_FONT_NAMES).optional(),
+		labelFontSize: finiteRange(8, 400).optional(),
+		labelColor: hexColorSchema.optional()
 	})
 	.strict();
 
@@ -231,7 +235,11 @@ const layerPatchSchema = z
 		shape: z.enum(STUDIO_SHAPE_TYPES).optional(),
 		stroke: hexColorSchema.nullable().optional(),
 		strokeWidth: finiteRange(0, 100).optional(),
-		sides: z.number().int().min(3).max(12).nullable().optional()
+		sides: z.number().int().min(3).max(12).nullable().optional(),
+		label: safePlainText.nullable().optional(),
+		labelFontFamily: z.enum(STUDIO_FONT_NAMES).nullable().optional(),
+		labelFontSize: finiteRange(8, 400).nullable().optional(),
+		labelColor: hexColorSchema.nullable().optional()
 	})
 	.strict()
 	.refine((patch) => Object.keys(patch).length > 0, {
@@ -461,7 +469,15 @@ export function applyStudioOps(
 				}
 				const nextCandidate: Record<string, unknown> = { ...draft.layers[idx] };
 				for (const [key, value] of Object.entries(op.patch)) {
-					if (value === null && (key === 'productId' || key === 'sides')) {
+					if (
+						value === null &&
+						(key === 'productId' ||
+							key === 'sides' ||
+							key === 'label' ||
+							key === 'labelFontFamily' ||
+							key === 'labelFontSize' ||
+							key === 'labelColor')
+					) {
 						delete nextCandidate[key];
 					} else {
 						nextCandidate[key] = value;

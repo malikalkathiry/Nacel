@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { getPoster, readPosterFile } from '../../src/lib/server/catalog/read.ts';
@@ -741,5 +742,86 @@ if (!fsBlocked || hasLeak) {
 			else process.env.SECRETS_KEY = prevSecrets;
 			await rm(tmpDir, { recursive: true, force: true });
 		}
+	});
+
+	it('merender label teks di dalam bentuk rect dan ellipse di worker Konva Node', async () => {
+		const sceneWithLabels: StudioScene = {
+			schemaVersion: 1,
+			width: 512,
+			height: 512,
+			background: { color: '#FFFFFF' },
+			layers: [
+				{
+					id: crypto.randomUUID(),
+					type: 'shape',
+					shape: 'rect',
+					x: 40,
+					y: 40,
+					width: 432,
+					height: 180,
+					rotation: 0,
+					opacity: 1,
+					locked: false,
+					visible: true,
+					fill: '#1D4ED8',
+					stroke: null,
+					strokeWidth: 0,
+					cornerRadius: 16,
+					label: 'PROMO SPESIAL',
+					labelFontFamily: 'Plus Jakarta Sans',
+					labelFontSize: 42,
+					labelColor: '#FFFFFF'
+				},
+				{
+					id: crypto.randomUUID(),
+					type: 'shape',
+					shape: 'ellipse',
+					x: 40,
+					y: 260,
+					width: 432,
+					height: 180,
+					rotation: 0,
+					opacity: 1,
+					locked: false,
+					visible: true,
+					fill: '#FACC15',
+					stroke: null,
+					strokeWidth: 0,
+					cornerRadius: 0,
+					label: 'BARU HARI INI',
+					labelFontFamily: 'Montserrat',
+					labelFontSize: 38,
+					labelColor: '#111827'
+				}
+			]
+		};
+		const png = await renderSceneToPng(sceneWithLabels);
+		const img = await loadImage(png);
+		const canvas = createCanvas(img.width, img.height);
+		const ctx = canvas.getContext('2d');
+		ctx.drawImage(img, 0, 0);
+		const data = ctx.getImageData(0, 0, img.width, img.height).data;
+
+		let whiteLabelPixels = 0;
+		for (let y = 70; y < 190; y += 1) {
+			for (let x = 70; x < 440; x += 1) {
+				const off = (y * img.width + x) * 4;
+				if (data[off] > 230 && data[off + 1] > 230 && data[off + 2] > 230) {
+					whiteLabelPixels += 1;
+				}
+			}
+		}
+		expect(whiteLabelPixels).toBeGreaterThan(80);
+
+		let darkLabelPixels = 0;
+		for (let y = 290; y < 410; y += 1) {
+			for (let x = 70; x < 440; x += 1) {
+				const off = (y * img.width + x) * 4;
+				if (data[off] < 60 && data[off + 1] < 60 && data[off + 2] < 60) {
+					darkLabelPixels += 1;
+				}
+			}
+		}
+		expect(darkLabelPixels).toBeGreaterThan(80);
 	});
 });

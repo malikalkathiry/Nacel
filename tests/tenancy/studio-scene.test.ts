@@ -439,4 +439,53 @@ describe('migrasi 0033 posters.scene RLS, CHECK, dan perlindungan upload', () =>
 		);
 		expect(deletePosterErr).toBe('42501');
 	});
+
+	it('mendukung label opsional pada bentuk (add_layer, update_layer set dan hapus null) serta kompatibel dengan scene lama', () => {
+		const scene0 = createDefaultScene();
+		const shapeId = crypto.randomUUID();
+		const added = applyStudioOps(scene0, [
+			{
+				op: 'add_layer',
+				layer: {
+					id: shapeId,
+					type: 'shape',
+					shape: 'rect',
+					x: 100,
+					y: 100,
+					width: 300,
+					height: 120,
+					fill: '#B3261E',
+					label: 'DISKON 30%',
+					labelFontFamily: 'Montserrat',
+					labelFontSize: 32,
+					labelColor: '#FFFFFF'
+				}
+			}
+		]);
+		expect(added.ok).toBe(true);
+		if (!added.ok) return;
+		const shapeLayer = added.scene.layers[0];
+		expect(shapeLayer.type === 'shape' ? shapeLayer.label : undefined).toBe('DISKON 30%');
+
+		const cleared = applyStudioOps(added.scene, [
+			{
+				op: 'update_layer',
+				layerId: shapeId,
+				patch: { label: null, labelFontSize: null, labelColor: null }
+			}
+		]);
+		expect(cleared.ok).toBe(true);
+		if (!cleared.ok) return;
+		const clearedLayer = cleared.scene.layers[0];
+		expect(clearedLayer.type === 'shape' ? clearedLayer.label : 'unexpected').toBeUndefined();
+
+		const badLabel = applyStudioOps(added.scene, [
+			{
+				op: 'update_layer',
+				layerId: shapeId,
+				patch: { label: 'X'.repeat(STUDIO_LIMITS.maxTextLength + 1) }
+			}
+		]);
+		expect(badLabel.ok).toBe(false);
+	});
 });

@@ -30,6 +30,18 @@
 		type StudioShapeType
 	} from '#lib/studio/scene.js';
 	import { STUDIO_FONT_CATEGORIES } from '#lib/studio/agent-prompt.js';
+	import {
+		createHistoryState,
+		markOwnSave,
+		markOwnVersionBump,
+		markTitleDirty,
+		pushHistoryScene,
+		replaceTopHistoryScene,
+		stepRedo,
+		stepUndo,
+		syncServerPoster,
+		type StudioHistoryState
+	} from '#lib/studio/history.js';
 	import StudioAgentCommand from './StudioAgentCommand.svelte';
 	import StudioCanvas from './StudioCanvas.svelte';
 	import StudioInspector from './StudioInspector.svelte';
@@ -78,39 +90,46 @@
 	];
 
 	let leftTab = $state<'elemen' | 'template' | 'foto'>('elemen');
-	let scene = $state<StudioScene>(untrack(() => structuredClone(poster.scene)));
+	let scene = $state<StudioScene>(untrack(() => $state.snapshot(poster.scene)));
 	let title = $state(untrack(() => poster.title));
-	let history = $state<StudioScene[]>(untrack(() => [structuredClone(poster.scene)]));
-	let historyIdx = $state(0);
+	let histState = $state.raw<StudioHistoryState>(
+		untrack(() => createHistoryState(poster.id, poster.version, $state.snapshot(poster.scene)))
+	);
 	let selectedId = $state<string | null>(untrack(() => poster.scene.layers.at(-1)?.id ?? null));
-	let dirty = $state(false);
 	let saving = $state(false);
 	let rendering = $state(false);
 	let uploading = $state(false);
 	let feedback = $state('');
 	let errorMsg = $state('');
 	let zoom = $state(0.45);
-	let syncedPosterId = $state(untrack(() => poster.id));
-	let syncedVersion = $state(untrack(() => poster.version));
+	let autoEditId = $state<string | null>(null);
+	let typingKey: string | null = null;
+	let typingFallback = '';
 	let canvasBox = $state<HTMLDivElement>();
 	let exportCanvasPng: (() => string | null) | null = null;
 
+	const dirty = $derived(histState.dirty);
 	const selectedLayer = $derived(scene.layers.find((l) => l.id === selectedId) ?? null);
 	const isBusyRender = $derived(poster.status === 'antre' || poster.status === 'merender');
-	const canUndo = $derived(historyIdx > 0);
-	const canRedo = $derived(historyIdx < history.length - 1);
+	const canUndo = $derived(histState.index > 0);
+	const canRedo = $derived(histState.index < histState.entries.length - 1);
 
 	$effect(() => {
-		if (poster.id !== syncedPosterId || (!dirty && poster.version !== syncedVersion)) {
-			const snap = structuredClone(poster.scene);
-			scene = snap;
-			title = poster.title;
-			history = [structuredClone(snap)];
-			historyIdx = 0;
-			selectedId = snap.layers.at(-1)?.id ?? null;
-			dirty = false;
-			syncedPosterId = poster.id;
-			syncedVersion = poster.version;
+		const snapScene = $state.snapshot(poster.scene);
+		const posterId = poster.id;
+		const posterVersion = poster.version;
+		const posterTitle = poster.title;
+		const outcome = untrack(() => syncServerPoster(histState, posterId, posterVersion, snapScene));
+		if (outcome.kind === 'unchanged') return;
+		histState = outcome.state;
+		if (outcome.scene) {
+			scene = outcome.scene;
+			title = posterTitle;
+			selectedId = outcome.scene.layers.at(-1)?.id ?? null;
+			if (outcome.kind === 'external_change') {
+				feedback = 'Desain diubah di tempat lain.';
+				errorMsg = '';
+			}
 		}
 	});
 
@@ -134,12 +153,94 @@
 	});
 
 	function commitScene(next: StudioScene) {
-		const cloned = $state.snapshot(next);
-		scene = cloned;
-		history = [...history.slice(0, historyIdx + 1), structuredClone(cloned)].slice(-40);
-		historyIdx = history.length - 1;
-		dirty = true;
+		typingKey = null;
+		const res = pushHistoryScene($state.snapshot(histState), $state.snapshot(next));
+		histState = res.state;
+		scene = res.scene;
 		errorMsg = '';
+	}
+
+	function commitLiveText(id: string, field: 'text' | 'label', value: string) {
+		const snapScene = $state.snapshot(scene);
+		const idx = snapScene.layers.findIndex((entry) => entry.id === id);
+		if (idx === -1) return;
+		const target = snapScene.layers[idx];
+		const key = `${id}:${field}`;
+		const nextLayers = [...snapScene.layers];
+		if (field === 'text' && target.type === 'text') {
+			if (typingKey !== key) typingFallback = target.text;
+			nextLayers[idx] = { ...target, text: value };
+		} else if (field === 'label' && target.type === 'shape') {
+			if (typingKey !== key) typingFallback = target.label ?? '';
+			nextLayers[idx] = { ...target, label: value };
+		} else {
+			return;
+		}
+		const nextScene: StudioScene = { ...snapScene, layers: nextLayers };
+		const currentHist = $state.snapshot(histState);
+		const res =
+			typingKey === key
+				? replaceTopHistoryScene(currentHist, nextScene)
+				: pushHistoryScene(currentHist, nextScene);
+		typingKey = key;
+		histState = res.state;
+		scene = res.scene;
+		errorMsg = '';
+	}
+
+	function finishLiveText(id: string, field: 'text' | 'label') {
+		const key = `${id}:${field}`;
+		const fallback = typingFallback;
+		if (typingKey === key) typingKey = null;
+		const snapScene = $state.snapshot(scene);
+		const idx = snapScene.layers.findIndex((entry) => entry.id === id);
+		if (idx === -1) return;
+		const target = snapScene.layers[idx];
+		const nextLayers = [...snapScene.layers];
+		if (field === 'text' && target.type === 'text') {
+			if (target.text.trim()) return;
+			const restored = fallback.trim() ? fallback : 'Teks baru';
+			nextLayers[idx] = { ...target, text: restored };
+			feedback = 'Teks kosong dikembalikan ke isi sebelumnya.';
+		} else if (field === 'label' && target.type === 'shape') {
+			const clean = (target.label ?? '').trim();
+			if (clean === (target.label ?? '') && (clean.length > 0 || target.label === undefined)) {
+				return;
+			}
+			const updated = { ...target };
+			if (clean) updated.label = clean;
+			else delete updated.label;
+			nextLayers[idx] = updated;
+		} else {
+			return;
+		}
+		const nextScene: StudioScene = { ...snapScene, layers: nextLayers };
+		const res = replaceTopHistoryScene($state.snapshot(histState), nextScene);
+		histState = res.state;
+		scene = res.scene;
+	}
+
+	function cancelLiveText(id: string, field: 'text' | 'label', originalValue: string) {
+		const key = `${id}:${field}`;
+		if (typingKey === key) {
+			typingKey = null;
+			undo();
+			return;
+		}
+		const snapScene = $state.snapshot(scene);
+		const idx = snapScene.layers.findIndex((entry) => entry.id === id);
+		if (idx === -1) return;
+		const target = snapScene.layers[idx];
+		const nextLayers = [...snapScene.layers];
+		if (field === 'text' && target.type === 'text') {
+			nextLayers[idx] = { ...target, text: originalValue };
+		} else if (field === 'label' && target.type === 'shape') {
+			const updated = { ...target };
+			if (originalValue) updated.label = originalValue;
+			else delete updated.label;
+			nextLayers[idx] = updated;
+		}
+		scene = { ...snapScene, layers: nextLayers };
 	}
 
 	async function persistScene(targetScene: StudioScene) {
@@ -147,11 +248,13 @@
 		errorMsg = '';
 		feedback = '';
 		try {
+			const sentVersion = poster.version;
+			const sentEditSeq = $state.snapshot(histState).editSeq;
 			const fd = new FormData();
 			fd.set('idempotencyKey', crypto.randomUUID());
-			fd.set('expectedVersion', String(poster.version));
+			fd.set('expectedVersion', String(sentVersion));
 			fd.set('title', title.trim() || poster.title);
-			fd.set('scene', JSON.stringify(targetScene));
+			fd.set('scene', JSON.stringify($state.snapshot(targetScene)));
 			const res = await fetch('?/simpanScene', { method: 'POST', body: fd });
 			const result = deserialize(await res.text());
 			if (result.type === 'failure') {
@@ -164,12 +267,22 @@
 				return false;
 			}
 			if (result.type === 'success') {
-				const data = result.data as { done?: string; revisionId?: string | null } | undefined;
-				dirty = false;
+				const data = result.data as
+					{ done?: string; revisionId?: string | null; version?: number } | undefined;
 				if (data?.revisionId) {
+					histState = markOwnSave(
+						$state.snapshot(histState),
+						data.version ?? sentVersion + 1,
+						sentEditSeq
+					);
 					await goto(resolve('/(app)/studio/[id]', { id: data.revisionId }));
 					return true;
 				}
+				histState = markOwnSave(
+					$state.snapshot(histState),
+					data?.version ?? sentVersion + 1,
+					sentEditSeq
+				);
 				feedback = data?.done ?? 'Draf tersimpan.';
 				await invalidate('studio:detail');
 				return true;
@@ -180,36 +293,43 @@
 		}
 	}
 
-	async function undo() {
-		if (!canUndo) return;
-		historyIdx -= 1;
-		const snap = $state.snapshot(history[historyIdx]);
-		scene = snap;
-		dirty = true;
-		await persistScene(snap);
+	function undo() {
+		typingKey = null;
+		const res = stepUndo($state.snapshot(histState));
+		if (!res) return;
+		histState = res.state;
+		scene = res.scene;
+		if (selectedId && !res.scene.layers.some((l) => l.id === selectedId)) {
+			selectedId = res.scene.layers.at(-1)?.id ?? null;
+		}
+		errorMsg = '';
 	}
 
-	async function redo() {
-		if (!canRedo) return;
-		historyIdx += 1;
-		const snap = $state.snapshot(history[historyIdx]);
-		scene = snap;
-		dirty = true;
-		await persistScene(snap);
+	function redo() {
+		typingKey = null;
+		const res = stepRedo($state.snapshot(histState));
+		if (!res) return;
+		histState = res.state;
+		scene = res.scene;
+		if (selectedId && !res.scene.layers.some((l) => l.id === selectedId)) {
+			selectedId = res.scene.layers.at(-1)?.id ?? null;
+		}
+		errorMsg = '';
 	}
 
 	async function triggerRender() {
 		if (dirty) {
 			const ok = await persistScene(scene);
-			if (!ok) return;
+			if (!ok || dirty) return;
 		}
 		rendering = true;
 		errorMsg = '';
 		feedback = '';
 		try {
+			const sentVersion = poster.version;
 			const fd = new FormData();
 			fd.set('idempotencyKey', crypto.randomUUID());
-			fd.set('expectedVersion', String(poster.version));
+			fd.set('expectedVersion', String(sentVersion));
 			const res = await fetch('?/renderScene', { method: 'POST', body: fd });
 			const result = deserialize(await res.text());
 			if (result.type === 'failure') {
@@ -218,6 +338,7 @@
 				return;
 			}
 			if (result.type === 'success') {
+				histState = markOwnVersionBump($state.snapshot(histState), sentVersion + 1);
 				feedback = 'Render PNG dimasukkan ke antrean worker.';
 				await invalidate('studio:detail');
 			}
@@ -279,6 +400,7 @@
 			letterSpacing: 0
 		};
 		selectedId = layer.id;
+		autoEditId = layer.id;
 		commitScene({ ...scene, layers: [...scene.layers, layer] });
 	}
 
@@ -434,8 +556,8 @@
 		}
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
 			e.preventDefault();
-			if (e.shiftKey) void redo();
-			else void undo();
+			if (e.shiftKey) redo();
+			else undo();
 			return;
 		}
 		if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
@@ -462,7 +584,7 @@
 				maxlength={120}
 				bind:value={title}
 				oninput={() => {
-					dirty = true;
+					histState = markTitleDirty($state.snapshot(histState));
 				}}
 			/>
 			<span
@@ -492,7 +614,7 @@
 					size="icon"
 					class="size-10"
 					disabled={!canUndo || saving}
-					onclick={() => void undo()}
+					onclick={undo}
 					title="Urungkan (Ctrl+Z)"
 				>
 					<Undo2 class="size-4" />
@@ -503,7 +625,7 @@
 					size="icon"
 					class="size-10"
 					disabled={!canRedo || saving}
-					onclick={() => void redo()}
+					onclick={redo}
 					title="Ulangi (Ctrl+Shift+Z)"
 				>
 					<Redo2 class="size-4" />
@@ -876,10 +998,17 @@
 						{selectedId}
 						editable={true}
 						{zoom}
+						{autoEditId}
 						onSelect={(id: string | null) => {
 							selectedId = id;
 						}}
 						onUpdateLayer={updateLayer}
+						onLiveText={commitLiveText}
+						onFinishText={finishLiveText}
+						onCancelInlineText={cancelLiveText}
+						onAutoEditConsumed={() => {
+							autoEditId = null;
+						}}
 						onReadyExport={(fn: (() => string | null) | null) => {
 							exportCanvasPng = fn;
 						}}
@@ -907,6 +1036,8 @@
 				selectedId = id;
 			}}
 			onUpdateLayer={updateLayer}
+			onLiveText={commitLiveText}
+			onFinishText={finishLiveText}
 			onSetBackground={(color: string) => commitScene({ ...scene, background: { color } })}
 			onMoveLayer={moveLayer}
 			onDuplicateLayer={duplicateLayer}
