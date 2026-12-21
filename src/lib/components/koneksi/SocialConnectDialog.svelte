@@ -125,12 +125,6 @@
 							>
 								Perlu sambung ulang
 							</span>
-						{:else if activeProvider.sandbox}
-							<span
-								class="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
-							>
-								Sandbox
-							</span>
 						{:else}
 							<span
 								class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground"
@@ -154,8 +148,7 @@
 
 					{#if !activeProvider.configured}
 						<p class="text-xs text-muted-foreground">
-							Mode Sandbox aktif: kredensial aplikasi OAuth server untuk {activeProvider.label} belum
-							diisi di lingkungan deploy.
+							Belum bisa disambungkan: aplikasi OAuth {activeProvider.label} belum disiapkan di server.
 						</p>
 						<Button type="button" variant="outline" class="h-11 w-full" disabled>
 							Sambungkan {activeProvider.label}
