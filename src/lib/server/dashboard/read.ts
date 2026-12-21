@@ -1,6 +1,18 @@
-import { and, count, gte, inArray, ne, sql, sum } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, isNull, notInArray, ne, sql, sum } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
-import { salesOrders, socialPosts } from '../db/schema.js';
+import {
+	contacts,
+	deals,
+	leads,
+	products,
+	purchaseOrders,
+	salesOrders,
+	shiftAssignments,
+	socialChannels,
+	socialPosts,
+	staffMembers,
+	stockLevels
+} from '../db/schema.js';
 import { listCashAccounts } from '../cash/read.js';
 import { pendingApprovalCount } from '../gateway/read.js';
 import type { DashboardPeriod } from '../../dashboard.js';
@@ -18,6 +30,16 @@ export type DashboardSummary = {
 	pendingApprovals: number;
 	scheduledPostCount: number;
 	draftPostCount: number;
+	activeSocialChannels: number;
+	productCount: number;
+	lowStockCount: number;
+	openPoCount: number;
+	staffCount: number;
+	todayShiftCount: number;
+	draftShiftCount: number;
+	contactCount: number;
+	openLeadCount: number;
+	openDealCount: number;
 };
 
 export async function dashboardSummary(
@@ -26,7 +48,23 @@ export async function dashboardSummary(
 	days: DashboardPeriod
 ): Promise<DashboardSummary> {
 	const since = sql`(${today}::date - ${days - 1}::int)`;
-	const [sales, daily, open, accounts, pendingApprovals, posts] = await Promise.all([
+	const [
+		sales,
+		daily,
+		open,
+		accounts,
+		pendingApprovals,
+		posts,
+		activeChannels,
+		productStock,
+		openPos,
+		staffRows,
+		todayShifts,
+		draftShifts,
+		contactRows,
+		openLeads,
+		openDeals
+	] = await Promise.all([
 		db
 			.select({ orders: count(), total: sum(salesOrders.totalIdr) })
 			.from(salesOrders)
@@ -49,7 +87,50 @@ export async function dashboardSummary(
 			.select({ status: socialPosts.status, posts: count() })
 			.from(socialPosts)
 			.where(inArray(socialPosts.status, ['draf', 'terjadwal']))
-			.groupBy(socialPosts.status)
+			.groupBy(socialPosts.status),
+		db
+			.select({ channels: count() })
+			.from(socialChannels)
+			.where(eq(socialChannels.status, 'aktif')),
+		db
+			.select({
+				minStock: products.minStock,
+				quantityOnHand: stockLevels.quantityOnHand
+			})
+			.from(products)
+			.leftJoin(
+				stockLevels,
+				and(eq(stockLevels.workspaceId, products.workspaceId), eq(stockLevels.productId, products.id))
+			)
+			.where(isNull(products.archivedAt)),
+		db
+			.select({ pos: count() })
+			.from(purchaseOrders)
+			.where(inArray(purchaseOrders.status, ['draf', 'dipesan', 'sebagian_diterima'])),
+		db
+			.select({ staff: count() })
+			.from(staffMembers)
+			.where(isNull(staffMembers.archivedAt)),
+		db
+			.select({ shifts: count() })
+			.from(shiftAssignments)
+			.where(sql`${shiftAssignments.workDate} = ${today}::date`),
+		db
+			.select({ shifts: count() })
+			.from(shiftAssignments)
+			.where(eq(shiftAssignments.status, 'draf')),
+		db
+			.select({ contacts: count() })
+			.from(contacts)
+			.where(isNull(contacts.archivedAt)),
+		db
+			.select({ leads: count() })
+			.from(leads)
+			.where(inArray(leads.status, ['baru', 'dihubungi', 'tertarik'])),
+		db
+			.select({ deals: count() })
+			.from(deals)
+			.where(notInArray(deals.stage, ['menang', 'kalah']))
 	]);
 
 	const postsOf = (status: string) => posts.find((row) => row.status === status)?.posts ?? 0;
@@ -58,6 +139,12 @@ export async function dashboardSummary(
 		const date = shiftIsoDate(today, index - (days - 1));
 		return { date, totalIdr: totals.get(date) ?? 0 };
 	});
+	const lowStockCount = productStock.filter((row) => {
+		const min = Number(row.minStock ?? 0);
+		const onHand = Number(row.quantityOnHand ?? 0);
+		return min > 0 && onHand <= min;
+	}).length;
+
 	return {
 		salesByDay,
 		salesOrderCount: sales[0]?.orders ?? 0,
@@ -71,7 +158,17 @@ export async function dashboardSummary(
 		),
 		pendingApprovals,
 		scheduledPostCount: postsOf('terjadwal'),
-		draftPostCount: postsOf('draf')
+		draftPostCount: postsOf('draf'),
+		activeSocialChannels: activeChannels[0]?.channels ?? 0,
+		productCount: productStock.length,
+		lowStockCount,
+		openPoCount: openPos[0]?.pos ?? 0,
+		staffCount: staffRows[0]?.staff ?? 0,
+		todayShiftCount: todayShifts[0]?.shifts ?? 0,
+		draftShiftCount: draftShifts[0]?.shifts ?? 0,
+		contactCount: contactRows[0]?.contacts ?? 0,
+		openLeadCount: openLeads[0]?.leads ?? 0,
+		openDealCount: openDeals[0]?.deals ?? 0
 	};
 }
 

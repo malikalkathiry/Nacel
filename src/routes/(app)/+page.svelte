@@ -12,28 +12,64 @@
 
 	const cards = $derived([
 		{
-			label: `Penjualan ${data.days} hari terakhir`,
+			title: 'Penjualan & pesanan',
 			value: formatRupiah(summary.salesTotalIdr),
-			note: `${summary.salesOrderCount} pesanan, ${summary.salesOpenCount} belum selesai`,
+			unit: `${data.days} hari terakhir`,
+			rows: [
+				{ label: 'Total pesanan', value: `${summary.salesOrderCount} pesanan` },
+				{ label: 'Belum selesai', value: `${summary.salesOpenCount} pesanan` }
+			],
 			href: resolve('/(app)/penjualan')
 		},
 		{
-			label: 'Saldo kas dan bank',
+			title: 'Stok & pembelian',
+			value: String(summary.productCount),
+			unit: 'produk aktif',
+			rows: [
+				{ label: 'SKU menipis', value: `${summary.lowStockCount} SKU` },
+				{ label: 'PO berjalan', value: `${summary.openPoCount} PO` }
+			],
+			href: resolve('/(app)/stok')
+		},
+		{
+			title: 'Medsos & engagement',
+			value: String(summary.scheduledPostCount),
+			unit: 'posting terjadwal',
+			rows: [
+				{ label: 'Kanal aktif', value: `${summary.activeSocialChannels} kanal` },
+				{ label: 'Draf posting', value: `${summary.draftPostCount} draf` }
+			],
+			href: resolve('/(app)/medsos')
+		},
+		{
+			title: 'Kas & pembukuan',
 			value: formatRupiah(summary.cashBalanceIdr),
-			note: `${summary.cashAccountCount} rekening, ${summary.cashUncategorizedCount} transaksi belum dikategorikan`,
+			unit: 'saldo kas & bank',
+			rows: [
+				{ label: 'Rekening aktif', value: `${summary.cashAccountCount} rekening` },
+				{ label: 'Belum dikategorikan', value: `${summary.cashUncategorizedCount} transaksi` }
+			],
 			href: resolve('/(app)/kas')
 		},
 		{
-			label: 'Menunggu persetujuan',
-			value: String(summary.pendingApprovals),
-			note: 'Usulan agen dan perubahan berdampak',
-			href: resolve('/(app)/persetujuan')
+			title: 'Staf & shift',
+			value: `${summary.todayShiftCount}/${summary.staffCount}`,
+			unit: 'staf terjadwal hari ini',
+			rows: [
+				{ label: 'Staf aktif', value: `${summary.staffCount} orang` },
+				{ label: 'Shift draf', value: `${summary.draftShiftCount} shift` }
+			],
+			href: resolve('/(app)/shift')
 		},
 		{
-			label: 'Posting terjadwal',
-			value: String(summary.scheduledPostCount),
-			note: `${summary.draftPostCount} draf belum dijadwalkan`,
-			href: resolve('/(app)/medsos')
+			title: 'Pelanggan (CRM)',
+			value: String(summary.contactCount),
+			unit: 'kontak terdaftar',
+			rows: [
+				{ label: 'Lead aktif', value: `${summary.openLeadCount} lead` },
+				{ label: 'Deal berjalan', value: `${summary.openDealCount} deal` }
+			],
+			href: resolve('/(app)/crm')
 		}
 	]);
 
@@ -49,7 +85,10 @@
 			summary.cashAccountCount +
 			summary.pendingApprovals +
 			summary.scheduledPostCount +
-			summary.draftPostCount >
+			summary.draftPostCount +
+			summary.productCount +
+			summary.staffCount +
+			summary.contactCount >
 			0
 	);
 </script>
@@ -68,29 +107,55 @@
 			Atur rekening &amp; kanal di Koneksi
 		</Button>
 	{/snippet}
-	<nav class="flex flex-wrap items-center gap-2" aria-label="Periode ringkasan">
-		<span class="text-sm text-muted-foreground">Periode</span>
-		{#each dashboardPeriods as period (period)}
-			<a
-				href="{resolve('/(app)')}?hari={period}"
-				aria-current={period === data.days ? 'true' : undefined}
-				class="inline-flex h-11 min-w-16 items-center justify-center rounded-lg border px-4 text-sm font-medium aria-[current=true]:bg-primary aria-[current=true]:text-primary-foreground"
+	<div class="flex flex-wrap items-center justify-between gap-3">
+		<nav class="flex flex-wrap items-center gap-2" aria-label="Periode ringkasan">
+			<span class="text-sm text-muted-foreground">Periode</span>
+			{#each dashboardPeriods as period (period)}
+				<a
+					href="{resolve('/(app)')}?hari={period}"
+					aria-current={period === data.days ? 'true' : undefined}
+					class="inline-flex h-11 min-w-16 items-center justify-center rounded-lg border px-4 text-sm font-medium aria-[current=true]:bg-primary aria-[current=true]:text-primary-foreground"
+				>
+					{period} hari
+				</a>
+			{/each}
+		</nav>
+		<a
+			href={resolve('/(app)/persetujuan')}
+			class="inline-flex h-11 items-center gap-2 rounded-lg border bg-card px-4 text-sm font-medium hover:bg-muted/60"
+		>
+			<span>Menunggu persetujuan</span>
+			<span
+				class="inline-flex min-w-6 items-center justify-center rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground tabular-nums"
 			>
-				{period} hari
-			</a>
-		{/each}
-	</nav>
+				{summary.pendingApprovals}
+			</span>
+		</a>
+	</div>
 
-	<ul class="grid gap-4 sm:grid-cols-2">
-		{#each cards as card (card.label)}
+	<ul class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+		{#each cards as card (card.title)}
 			<li>
 				<a
 					href={card.href}
-					class="flex min-h-11 flex-col gap-1 rounded-xl border bg-card p-5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					class="flex h-full min-h-11 flex-col justify-between gap-3 rounded-xl border bg-card p-5 transition-colors hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 				>
-					<span class="text-sm text-muted-foreground">{card.label}</span>
-					<span class="text-2xl font-semibold tracking-tight tabular-nums">{card.value}</span>
-					<span class="text-xs text-muted-foreground">{card.note}</span>
+					<div class="flex items-center justify-between gap-2">
+						<span class="text-sm font-medium text-foreground">{card.title}</span>
+						<span class="text-xs text-muted-foreground">Buka &rsaquo;</span>
+					</div>
+					<div class="flex items-baseline gap-2">
+						<span class="text-2xl font-semibold tracking-tight tabular-nums">{card.value}</span>
+						<span class="text-xs text-muted-foreground">{card.unit}</span>
+					</div>
+					<div class="flex flex-col gap-1 border-t pt-2.5 text-xs">
+						{#each card.rows as row (row.label)}
+							<div class="flex items-center justify-between gap-2">
+								<span class="text-muted-foreground">{row.label}</span>
+								<span class="font-medium text-foreground tabular-nums">{row.value}</span>
+							</div>
+						{/each}
+					</div>
 				</a>
 			</li>
 		{/each}
