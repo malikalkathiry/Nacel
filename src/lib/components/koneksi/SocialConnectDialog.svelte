@@ -1,7 +1,13 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { socialPlatformLabels, socialPlatforms, type SocialPlatform } from '#lib/medsos/posts.js';
+	import {
+		socialOAuthPlatforms,
+		socialPlatformLabels,
+		type SocialChannelStatus,
+		type SocialOAuthPlatform,
+		type SocialPlatform
+	} from '#lib/medsos/posts.js';
 
 	type OAuthProvider = {
 		platform: SocialPlatform;
@@ -11,26 +17,54 @@
 		sandbox: boolean;
 	};
 
+	type ChannelStatusSummary = {
+		platform: SocialPlatform;
+		status: SocialChannelStatus;
+	};
+
 	let {
 		open = $bindable(false),
 		selectedPlatform = $bindable<SocialPlatform>('instagram'),
 		providers,
+		channels = [],
 		errorMessage = null
 	}: {
 		open?: boolean;
 		selectedPlatform?: SocialPlatform;
 		providers: OAuthProvider[];
+		channels?: ChannelStatusSummary[];
 		errorMessage?: string | null;
 	} = $props();
 
+	const dialogPlatforms: SocialOAuthPlatform[] = ['instagram', 'facebook', 'tiktok'];
+
+	const platformRequirements: Record<SocialOAuthPlatform, string> = {
+		instagram:
+			'Akun Instagram harus bertipe Business atau Creator dan sudah terhubung ke Facebook Page yang Anda kelola.',
+		facebook: 'Masuk memakai akun Facebook yang menjadi pengelola (admin) Facebook Page toko Anda.',
+		tiktok: 'Masuk memakai akun TikTok bisnis atau kreator yang ingin Anda pantau atau jadwalkan.'
+	};
+
+	const activePlatform = $derived<SocialOAuthPlatform>(
+		(socialOAuthPlatforms as readonly string[]).includes(selectedPlatform)
+			? (selectedPlatform as SocialOAuthPlatform)
+			: 'instagram'
+	);
+
 	const activeProvider = $derived(
-		providers.find((p) => p.platform === selectedPlatform) ?? {
-			platform: selectedPlatform,
-			label: socialPlatformLabels[selectedPlatform],
-			oauthSupported: false,
+		providers.find((p) => p.platform === activePlatform) ?? {
+			platform: activePlatform,
+			label: socialPlatformLabels[activePlatform],
+			oauthSupported: true,
 			configured: false,
 			sandbox: true
 		}
+	);
+
+	const platformChannels = $derived(channels.filter((c) => c.platform === activePlatform));
+	const activeCount = $derived(platformChannels.filter((c) => c.status === 'aktif').length);
+	const reconnectCount = $derived(
+		platformChannels.filter((c) => c.status === 'perlu_sambung_ulang').length
 	);
 </script>
 
@@ -39,7 +73,7 @@
 		<Dialog.Header class="px-5 pt-5 pr-14">
 			<Dialog.Title>Sambungkan media sosial</Dialog.Title>
 			<Dialog.Description>
-				Otorisasi langsung lewat halaman resmi Meta atau TikTok (OAuth 2.0 + PKCE). Kata sandi tidak
+				Login dilakukan langsung di halaman resmi Meta atau TikTok (OAuth resmi). Kata sandi tidak
 				pernah disimpan di Nacel.
 			</Dialog.Description>
 		</Dialog.Header>
@@ -55,13 +89,13 @@
 			{/if}
 
 			<div class="flex flex-col gap-3">
-				<div class="flex flex-wrap gap-1.5" role="group" aria-label="Pilih platform">
-					{#each socialPlatforms as p (p)}
+				<div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Pilih platform">
+					{#each dialogPlatforms as p (p)}
 						<Button
 							type="button"
 							size="sm"
-							variant={selectedPlatform === p ? 'default' : 'outline'}
-							class="h-9"
+							variant={activePlatform === p ? 'default' : 'outline'}
+							class="h-11"
 							onclick={() => {
 								selectedPlatform = p;
 							}}
@@ -74,54 +108,65 @@
 				<div class="flex flex-col gap-3 rounded-xl border bg-card p-4">
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<div class="flex flex-col">
-							<span class="font-medium">{activeProvider.label} · OAuth 2.0 + PKCE</span>
+							<span class="font-medium">{activeProvider.label}</span>
 							<span class="text-xs text-muted-foreground">
-								Tanpa input nama atau token manual. Token disimpan terenkripsi di brankas.
+								Otorisasi resmi OAuth 2.0 + PKCE · token tersimpan terenkripsi di brankas
 							</span>
 						</div>
-						{#if !activeProvider.oauthSupported}
+						{#if activeCount > 0}
 							<span
-								class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground"
+								class="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
 							>
-								Belum tersedia
+								Aktif ({activeCount})
+							</span>
+						{:else if reconnectCount > 0}
+							<span
+								class="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+							>
+								Perlu sambung ulang
 							</span>
 						{:else if activeProvider.sandbox}
 							<span
 								class="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
 							>
-								Sandbox · Draf-saja
+								Sandbox
 							</span>
 						{:else}
 							<span
-								class="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
+								class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground"
 							>
-								Siap · Hanya draf
+								Siap disambungkan
 							</span>
 						{/if}
 					</div>
 
-					<div class="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
-						Hanya membaca profil atau daftar Page dan mengaktifkan kanal untuk jadwal internal.
-						Tidak menerbitkan posting keluar otomatis tanpa persetujuan R2.
+					<div
+						class="rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground"
+					>
+						<p class="font-medium text-foreground">Syarat akun {activeProvider.label}:</p>
+						<p class="mt-1">{platformRequirements[activePlatform]}</p>
+						<p class="mt-2">
+							Kata sandi media sosial tidak disimpan di Nacel. Izin yang diberikan hanya dipakai
+							untuk memantau kanal dan menyiapkan jadwal posting (penjadwalan selalu menunggu
+							persetujuan R2).
+						</p>
 					</div>
 
-					{#if !activeProvider.oauthSupported}
+					{#if !activeProvider.configured}
 						<p class="text-xs text-muted-foreground">
-							Integrasi OAuth {activeProvider.label} belum dibuka. Gunakan Facebook, Instagram, atau TikTok.
-						</p>
-					{:else if !activeProvider.configured}
-						<p class="text-xs text-muted-foreground">
-							Mode Sandbox aktif: kredensial OAuth server untuk {activeProvider.label} belum diisi di
-							lingkungan deploy.
+							Mode Sandbox aktif: kredensial aplikasi OAuth server untuk {activeProvider.label} belum
+							diisi di lingkungan deploy.
 						</p>
 						<Button type="button" variant="outline" class="h-11 w-full" disabled>
-							Sambungkan {activeProvider.label} via OAuth
+							Sambungkan {activeProvider.label}
 						</Button>
 					{:else}
 						<form method="POST" action="?/startOAuth">
 							<input type="hidden" name="platform" value={activeProvider.platform} />
 							<Button type="submit" class="h-11 w-full">
-								Lanjutkan otorisasi {activeProvider.label}
+								{reconnectCount > 0 && activeCount === 0
+									? `Sambung ulang ${activeProvider.label}`
+									: `Sambungkan ${activeProvider.label}`}
 							</Button>
 						</form>
 					{/if}

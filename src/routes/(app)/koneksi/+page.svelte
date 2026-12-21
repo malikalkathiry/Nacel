@@ -53,6 +53,27 @@
 	let connectOpen = $state(false);
 	let connectPlatform = $state<SocialPlatform>('instagram');
 
+	const activeProviderOrder: SocialPlatform[] = ['instagram', 'facebook', 'tiktok'];
+	const oauthCards = $derived(
+		activeProviderOrder
+			.map((platform) => data.oauthProviders.find((p) => p.platform === platform))
+			.filter((p): p is NonNullable<typeof p> => Boolean(p))
+	);
+	const channelCountsByPlatform = $derived(
+		Object.fromEntries(
+			activeProviderOrder.map((platform) => {
+				const list = data.channels.filter((c) => c.platform === platform);
+				return [
+					platform,
+					{
+						active: list.filter((c) => c.status === 'aktif').length,
+						reconnect: list.filter((c) => c.status === 'perlu_sambung_ulang').length
+					}
+				];
+			})
+		) as Record<SocialPlatform, { active: number; reconnect: number }>
+	);
+
 	const doneMessage = $derived(form && 'done' in form ? form.done : (data.oauthDone ?? undefined));
 	const errorMessage = $derived(
 		form && 'message' in form ? form.message : (data.oauthError ?? undefined)
@@ -695,30 +716,29 @@
 				</div>
 				<Separator />
 
-				<div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-					{#each data.oauthProviders as provider (provider.platform)}
+				<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+					{#each oauthCards as provider (provider.platform)}
 						{@const Icon = platformIcons[provider.platform]}
-						{@const connectedCount = data.channels.filter(
-							(c) => c.platform === provider.platform && c.status === 'aktif'
-						).length}
-						<button
-							type="button"
-							class="flex min-h-20 flex-col items-start justify-between gap-2 rounded-xl border bg-muted/30 p-3 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-							onclick={() => openConnectDialog(provider.platform)}
-						>
-							<div class="flex w-full items-center justify-between">
-								<span class="flex size-8 items-center justify-center rounded-lg border bg-card">
-									<Icon class="size-4" />
-								</span>
-								{#if connectedCount > 0}
+						{@const counts = channelCountsByPlatform[provider.platform]}
+						<div class="flex flex-col justify-between gap-3 rounded-xl border bg-muted/30 p-3">
+							<div class="flex items-start justify-between gap-2">
+								<div class="flex items-center gap-2">
+									<span class="flex size-8 items-center justify-center rounded-lg border bg-card">
+										<Icon class="size-4" />
+									</span>
+									<span class="text-sm font-medium">{provider.label}</span>
+								</div>
+								{#if counts.active > 0}
 									<span
 										class="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
 									>
-										{connectedCount} aktif
+										Aktif ({counts.active})
 									</span>
-								{:else if !provider.oauthSupported}
-									<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-										Segera
+								{:else if counts.reconnect > 0}
+									<span
+										class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+									>
+										Perlu sambung ulang
 									</span>
 								{:else if provider.sandbox}
 									<span
@@ -728,12 +748,20 @@
 									</span>
 								{:else}
 									<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-										Siap OAuth
+										Belum tersambung
 									</span>
 								{/if}
 							</div>
-							<span class="text-sm font-medium">{provider.label}</span>
-						</button>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-11 w-full"
+								onclick={() => openConnectDialog(provider.platform)}
+							>
+								{counts.reconnect > 0 && counts.active === 0 ? 'Sambung ulang' : 'Sambungkan'}
+							</Button>
+						</div>
 					{/each}
 				</div>
 
@@ -863,5 +891,6 @@
 	bind:open={connectOpen}
 	bind:selectedPlatform={connectPlatform}
 	providers={data.oauthProviders}
+	channels={data.channels}
 	errorMessage={errorMessage ?? null}
 />
