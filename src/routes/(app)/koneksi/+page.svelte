@@ -57,6 +57,9 @@
 			.map((platform) => data.oauthProviders.find((p) => p.platform === platform))
 			.filter((p): p is NonNullable<typeof p> => Boolean(p))
 	);
+	const visibleChannels = $derived(
+		data.channels.filter((c) => c.connectionMode !== 'browser_eksperimen')
+	);
 	const channelCountsByPlatform = $derived(
 		Object.fromEntries(
 			activeProviderOrder.map((platform) => {
@@ -626,10 +629,10 @@
 					{/each}
 				</div>
 
-				{#if data.channels.length > 0}
+				{#if visibleChannels.length > 0}
 					<Separator />
 					<ul class="flex flex-col gap-2">
-						{#each data.channels as ch (ch.id)}
+						{#each visibleChannels as ch (ch.id)}
 							<li class="flex flex-col gap-2 rounded-lg border p-3 text-sm">
 								<div class="flex flex-wrap items-start justify-between gap-2">
 									<div class="min-w-0">
