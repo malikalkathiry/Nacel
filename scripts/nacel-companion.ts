@@ -1,6 +1,7 @@
+import { lstatSync, realpathSync } from 'node:fs';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -11,9 +12,9 @@ import {
 } from '../src/lib/medsos/browser.ts';
 import { extractBrowserPageObservation } from '../src/lib/medsos/browser-dom.ts';
 import {
-	assertIsolatedCompanionProfileDir,
 	type CompanionResultPayload,
-	companionTokenPattern
+	companionTokenPattern,
+	validateIsolatedCompanionProfilePath
 } from '../src/lib/medsos/companion.ts';
 import type { SocialPlatform } from '../src/lib/medsos/posts.ts';
 import { resolveBrowserExecutable } from './connect-social.ts';
@@ -36,6 +37,67 @@ export function defaultCompanionConfigPath(): string {
 
 export function defaultCompanionProfileDir(channelId: string): string {
 	return join(homedir(), '.local', 'share', 'nacel-companion', 'profiles', channelId);
+}
+
+function resolveCanonicalProfileTarget(resolvedPath: string): string {
+	const missingSuffix: string[] = [];
+	let cursor = resolvedPath;
+	for (;;) {
+		try {
+			const canonicalBase = realpathSync(cursor);
+			return missingSuffix.length > 0 ? join(canonicalBase, ...missingSuffix) : canonicalBase;
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException)?.code;
+			if (code !== 'ENOENT') throw error;
+			const parent = dirname(cursor);
+			if (parent === cursor) {
+				return resolvedPath;
+			}
+			missingSuffix.unshift(basename(cursor));
+			cursor = parent;
+		}
+	}
+}
+
+export function assertIsolatedCompanionProfileDir(profileDir: string): string {
+	const trimmed = profileDir.trim();
+	if (!trimmed) {
+		throw new Error('Direktori profil pendamping tidak boleh kosong.');
+	}
+	const resolved = resolve(trimmed);
+	validateIsolatedCompanionProfilePath(resolved);
+
+	const segments: string[] = [];
+	let walk = resolved;
+	for (;;) {
+		segments.unshift(walk);
+		const parent = dirname(walk);
+		if (parent === walk) break;
+		walk = parent;
+	}
+	const companionRootIndex = segments.findIndex(
+		(seg) => basename(seg).toLowerCase() === 'nacel-companion'
+	);
+	if (companionRootIndex < 0) {
+		throw new Error('Direktori profil pendamping wajib berada di dalam folder nacel-companion.');
+	}
+	for (let i = companionRootIndex; i < segments.length; i += 1) {
+		try {
+			if (lstatSync(segments[i]).isSymbolicLink()) {
+				throw new Error(
+					'Direktori profil pendamping tidak boleh memakai symlink agar tidak mengarah ke profil browser harian.'
+				);
+			}
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+				throw error;
+			}
+		}
+	}
+
+	const canonical = resolveCanonicalProfileTarget(resolved);
+	validateIsolatedCompanionProfilePath(canonical);
+	return resolved;
 }
 
 export function buildCompanionBrowserLaunchArgs(): string[] {

@@ -1,14 +1,11 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { createServer as createHttpServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import {
-	assertIsolatedCompanionProfileDir,
-	COMPANION_EXPERIMENT_WARNING
-} from '../../src/lib/medsos/companion.ts';
+import { COMPANION_EXPERIMENT_WARNING } from '../../src/lib/medsos/companion.ts';
 import { handle as hooksHandle } from '../../src/hooks.server.ts';
 import { hashToken } from '../../src/lib/server/auth/tokens.ts';
 import { config } from '../../src/lib/server/config.ts';
@@ -36,6 +33,7 @@ import {
 	load as koneksiLoad
 } from '../../src/routes/(app)/koneksi/+page.server.ts';
 import {
+	assertIsolatedCompanionProfileDir,
 	buildCompanionBrowserLaunchArgs,
 	openCompanionLoginBrowser,
 	readCompanionChannelWithBrowser,
@@ -246,9 +244,59 @@ describe('medsos pendamping lokal eksperimen', () => {
 		expect(() => assertIsolatedCompanionProfileDir('/home/user/.config/chromium/Default')).toThrow(
 			/profil browser khusus Nacel/
 		);
+		expect(() => assertIsolatedCompanionProfileDir('/tmp/outside-random-dir')).toThrow(
+			/nacel-companion/
+		);
 		expect(
 			assertIsolatedCompanionProfileDir('/home/user/.local/share/nacel-companion/profiles/ch-1')
 		).toContain('nacel-companion');
+
+		const symlinkRoot = makeTempDir('nacel-symlink-test-');
+		const fakeDailyChrome = join(symlinkRoot, 'google-chrome', 'Default');
+		const outsideTarget = join(symlinkRoot, 'outside-dir');
+		const companionProfilesDir = join(symlinkRoot, 'nacel-companion', 'profiles');
+		mkdirSync(fakeDailyChrome, { recursive: true });
+		mkdirSync(outsideTarget, { recursive: true });
+		mkdirSync(companionProfilesDir, { recursive: true });
+
+		const leafSymlinkChrome = join(companionProfilesDir, 'ch-chrome-link');
+		symlinkSync(fakeDailyChrome, leafSymlinkChrome, 'dir');
+		expect(() => assertIsolatedCompanionProfileDir(leafSymlinkChrome)).toThrow(/symlink/);
+
+		const leafSymlinkOutside = join(companionProfilesDir, 'ch-outside-link');
+		symlinkSync(outsideTarget, leafSymlinkOutside, 'dir');
+		expect(() => assertIsolatedCompanionProfileDir(leafSymlinkOutside)).toThrow(/symlink/);
+
+		const sneakyAncestor = join(symlinkRoot, 'sneaky-link');
+		symlinkSync(join(symlinkRoot, 'google-chrome'), sneakyAncestor, 'dir');
+		expect(() =>
+			assertIsolatedCompanionProfileDir(join(sneakyAncestor, 'nacel-companion', 'profiles', 'ch-1'))
+		).toThrow(/profil browser khusus Nacel/);
+
+		await expect(
+			openCompanionLoginBrowser({
+				url: 'https://nacel.example',
+				token: 'nmcp_validtokenvalidtokenvalidto12',
+				channelId: 'ch-chrome-link',
+				platform: 'instagram',
+				handle: '@toko.symlink',
+				profileDir: leafSymlinkChrome
+			})
+		).rejects.toThrow(/symlink/);
+
+		await expect(
+			readCompanionChannelWithBrowser(
+				{
+					url: 'https://nacel.example',
+					token: 'nmcp_validtokenvalidtokenvalidto12',
+					channelId: 'ch-outside-link',
+					platform: 'instagram',
+					handle: '@toko.symlink',
+					profileDir: leafSymlinkOutside
+				},
+				'https://www.instagram.com/toko.symlink/'
+			)
+		).rejects.toThrow(/symlink/);
 
 		const a = await setupTenant('pendamping-a');
 		const b = await setupTenant('pendamping-b');

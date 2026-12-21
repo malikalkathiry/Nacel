@@ -53,29 +53,38 @@ export const companionResultBodySchema = z
 
 export type CompanionResultPayload = z.infer<typeof companionResultBodySchema>;
 
-export const forbiddenDailyBrowserPathSegments = [
+export const forbiddenDailyBrowserPathSegments = new Set([
 	'google-chrome',
-	'google/chrome',
+	'google',
+	'chrome',
 	'chromium',
 	'brave-browser',
 	'bravesoftware',
 	'microsoft edge',
 	'microsoft-edge',
-	'mozilla/firefox',
+	'mozilla',
+	'firefox',
 	'user data'
-] as const;
+]);
 
-export function assertIsolatedCompanionProfileDir(profileDir: string): string {
-	const normalized = profileDir.replace(/\\/g, '/').toLowerCase().trim();
+export function validateIsolatedCompanionProfilePath(profilePath: string): string {
+	const normalized = profilePath.replace(/\\/g, '/').trim();
 	if (!normalized) {
 		throw new Error('Direktori profil pendamping tidak boleh kosong.');
 	}
-	for (const forbidden of forbiddenDailyBrowserPathSegments) {
-		if (normalized.includes(forbidden) && !normalized.includes('nacel-companion')) {
+	const segments = normalized
+		.split('/')
+		.map((part) => part.trim().toLowerCase())
+		.filter((part) => part.length > 0);
+	for (const seg of segments) {
+		if (forbiddenDailyBrowserPathSegments.has(seg)) {
 			throw new Error(
 				'Pendamping wajib memakai profil browser khusus Nacel, bukan profil browser harian Anda.'
 			);
 		}
 	}
-	return profileDir;
+	if (!segments.includes('nacel-companion')) {
+		throw new Error('Direktori profil pendamping wajib berada di dalam folder nacel-companion.');
+	}
+	return profilePath;
 }
