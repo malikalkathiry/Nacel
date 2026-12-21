@@ -1214,59 +1214,6 @@ const socialChannelCompleteBrowserConnect = define({
 	}
 });
 
-const socialChannelSubmitBrowserVerification = define({
-	type: 'social_channel.submit_browser_verification',
-	risk: 'R1',
-	userOnly: true,
-	schema: z
-		.object({
-			channelId: z.uuid()
-		})
-		.strict(),
-	baseTargets: (params) => [{ table: 'social_channels', id: params.channelId }],
-	describe: () => ({
-		summary: 'Kirim kode verifikasi sesi browser eksperimen',
-		impacts: ['Menyimpan kode verifikasi terenkripsi di brankas untuk pemeriksaan berikutnya.']
-	}),
-	execute: async (db, params, context) => {
-		const [existing] = await db
-			.select()
-			.from(socialChannels)
-			.where(
-				and(
-					eq(socialChannels.workspaceId, context.workspaceId),
-					eq(socialChannels.id, params.channelId)
-				)
-			)
-			.for('update');
-		if (!existing) throw new ActionError('Kanal tidak ditemukan');
-		if (existing.connectionMode !== 'browser_eksperimen') {
-			throw new ActionError('Kanal bukan mode eksperimen browser');
-		}
-		if (existing.status !== 'perlu_verifikasi') {
-			throw new ActionError('Kanal tidak sedang menunggu kode verifikasi');
-		}
-
-		await db
-			.update(socialChannels)
-			.set({
-				note: 'Kode verifikasi tersimpan di brankas menunggu pemeriksaan.',
-				version: sql`${socialChannels.version} + 1`,
-				updatedAt: sql`now()`
-			})
-			.where(
-				and(eq(socialChannels.workspaceId, context.workspaceId), eq(socialChannels.id, existing.id))
-			);
-
-		return {
-			entityType: 'social_channel',
-			entityId: existing.id,
-			before: { status: existing.status, version: existing.version },
-			after: { status: 'perlu_verifikasi', otpSubmitted: true, version: existing.version + 1 }
-		};
-	}
-});
-
 const socialChannelDisconnectBrowser = define({
 	type: 'social_channel.disconnect_browser',
 	risk: 'R1',
@@ -1302,10 +1249,6 @@ const socialChannelDisconnectBrowser = define({
 		await deleteSecret(db, {
 			workspaceId: context.workspaceId,
 			kind: medsosBrowserSecretKind(existing.id)
-		});
-		await deleteSecret(db, {
-			workspaceId: context.workspaceId,
-			kind: `medsos_browser_otp:${existing.id}`
 		});
 		await db
 			.delete(socialBrowserConnectCodes)
@@ -1419,7 +1362,6 @@ export const medsosActions: ActionDefinition[] = [
 	socialChannelConnectOAuth,
 	socialChannelStartBrowser,
 	socialChannelCompleteBrowserConnect,
-	socialChannelSubmitBrowserVerification,
 	socialChannelDisconnectBrowser,
 	socialChannelRecordBrowserSync,
 	socialChannelSelectPage,

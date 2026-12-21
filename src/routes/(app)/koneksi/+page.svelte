@@ -801,7 +801,7 @@
 									<span
 										class="rounded-full bg-destructive/15 px-2 py-0.5 text-[11px] font-medium text-destructive"
 									>
-										Dimatikan global
+										Nonaktif bawaan (MEDSOS_BROWSER_ENABLED=true untuk menyalakan)
 									</span>
 								{/if}
 							</div>
@@ -871,9 +871,10 @@
 													? 'Sesi cookie terenkripsi tersimpan di brankas · belum terbukti terhadap Instagram sungguhan'
 													: 'Belum ada sesi browser tersimpan'}
 											</p>
-											{#if ch.status === 'perlu_verifikasi' && ch.browserCheckpointReason}
+											{#if ch.status === 'perlu_verifikasi'}
 												<p class="text-xs text-orange-700 dark:text-orange-300">
-													Verifikasi dibutuhkan: {ch.browserCheckpointReason}
+													Verifikasi dibutuhkan: {ch.browserCheckpointReason ??
+														'Selesaikan checkpoint di browser komputer Anda lalu sambung ulang.'}
 												</p>
 											{/if}
 										{:else if ch.hasOAuthToken}
@@ -897,36 +898,10 @@
 
 								<div class="flex flex-wrap gap-2">
 									{#if ch.connectionMode === 'browser_eksperimen'}
-										{#if ch.status === 'perlu_verifikasi'}
-											<ActionSheet
-												label="Masukkan kode verifikasi"
-												size="sm"
-												variant="default"
-												title={`Verifikasi ${ch.displayName}`}
-												description="Masukkan kode 2FA atau verifikasi checkpoint dari platform. Kode disimpan terenkripsi di brankas."
-												action="?/submitBrowserVerification"
-												submitLabel="Simpan kode verifikasi"
-											>
-												{#snippet fields()}
-													<input type="hidden" name="channelId" value={ch.id} />
-													<Field label="Kode verifikasi" id={`browser-otp-${ch.id}`}>
-														<Input
-															id={`browser-otp-${ch.id}`}
-															name="verificationCode"
-															autocomplete="one-time-code"
-															required
-															minlength={4}
-															maxlength={32}
-															placeholder="Contoh: 123456"
-														/>
-													</Field>
-												{/snippet}
-											</ActionSheet>
-										{/if}
 										<Button
 											type="button"
 											size="sm"
-											variant="outline"
+											variant={ch.status === 'perlu_verifikasi' ? 'default' : 'outline'}
 											class="h-9"
 											disabled={!data.medsosBrowserEnabled}
 											onclick={() =>
@@ -936,7 +911,10 @@
 													displayName: ch.displayName
 												})}
 										>
-											<RefreshCw class="size-3.5" /> Sambung ulang komputer
+											<RefreshCw class="size-3.5" />
+											{ch.status === 'perlu_verifikasi'
+												? 'Verifikasi di komputer saya'
+												: 'Sambung ulang komputer'}
 										</Button>
 										{#if ch.hasBrowserSession}
 											<ActionSheet

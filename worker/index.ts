@@ -174,7 +174,7 @@ export async function startWorker(options: WorkerOptions) {
 
 	const dispatchSocialBrowser = async () => {
 		const isBrowserEnabled =
-			options.medsosBrowserEnabled ?? (() => process.env.MEDSOS_BROWSER_ENABLED !== 'false');
+			options.medsosBrowserEnabled ?? (() => process.env.MEDSOS_BROWSER_ENABLED === 'true');
 		if (!isBrowserEnabled()) return;
 		const minInterval = options.socialBrowserMinIntervalSeconds ?? 45;
 		const due = await pool.query<{ id: string }>(
@@ -250,7 +250,7 @@ if (import.meta.main) {
 		}),
 		figcraftBin: process.env.FIGCRAFT_BIN,
 		enabled: () => process.env.AGENT_GLOBAL_ENABLED !== 'false',
-		medsosBrowserEnabled: () => process.env.MEDSOS_BROWSER_ENABLED !== 'false'
+		medsosBrowserEnabled: () => process.env.MEDSOS_BROWSER_ENABLED === 'true'
 	});
 	const shutdown = () => void worker.stop().then(() => process.exit(0));
 	process.on('SIGINT', shutdown);

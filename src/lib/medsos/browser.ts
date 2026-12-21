@@ -22,10 +22,6 @@ export function medsosBrowserSecretKind(channelId: string) {
 	return `medsos_browser:${channelId}`;
 }
 
-export function medsosBrowserOtpSecretKind(channelId: string) {
-	return `medsos_browser_otp:${channelId}`;
-}
-
 export const browserAllowedDomains: Record<SocialPlatform, readonly string[]> = {
 	instagram: ['instagram.com'],
 	facebook: ['facebook.com'],

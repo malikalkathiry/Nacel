@@ -25,18 +25,18 @@ Node 24 atau lebih baru dan npm. Tes dan pengembangan lokal memakai Postgres 16 
 
 Salin `.env.example` menjadi `.env.local`. Jangan memasukkan rahasia ke repositori.
 
-| Variabel                                      | Dipakai oleh | Fungsi                                                  |
-| --------------------------------------------- | ------------ | ------------------------------------------------------- |
-| `DATABASE_URL`                                | web          | koneksi Postgres, peran `nacel_app`                     |
-| `RATE_LIMIT_PEPPER`                           | web          | rahasia acak untuk hash IP pada pembatas laju           |
-| `DEMO_LOGIN_ENABLED`                          | web          | `true` membuka masuk lewat tautan demo                  |
-| `AGENT_GLOBAL_ENABLED`                        | web, worker  | `true` menyalakan agen                                  |
-| `MEDSOS_BROWSER_ENABLED`                      | web, worker  | `false` mematikan mode eksperimen browser secara global |
-| `AGENT_TOOL_KEY`                              | web          | sama dengan `NACEL_TOOL_KEY` di Hermes                  |
-| `SECRETS_KEY`, `SECRETS_KEY_VERSION`          | web, worker  | kunci brankas (`openssl rand -base64 32`) dan versinya  |
-| `WORKER_DATABASE_URL`                         | worker       | koneksi Postgres, peran `nacel_worker`                  |
-| `HERMES_API_URL`, `HERMES_API_KEY`            | worker       | alamat dan kunci API Hermes                             |
-| `ADMIN_DATABASE_URL`, `MIGRATOR_DATABASE_URL` | migrasi      | pembuatan peran dan penerapan migrasi                   |
+| Variabel                                      | Dipakai oleh | Fungsi                                                          |
+| --------------------------------------------- | ------------ | --------------------------------------------------------------- |
+| `DATABASE_URL`                                | web          | koneksi Postgres, peran `nacel_app`                             |
+| `RATE_LIMIT_PEPPER`                           | web          | rahasia acak untuk hash IP pada pembatas laju                   |
+| `DEMO_LOGIN_ENABLED`                          | web          | `true` membuka masuk lewat tautan demo                          |
+| `AGENT_GLOBAL_ENABLED`                        | web, worker  | `true` menyalakan agen                                          |
+| `MEDSOS_BROWSER_ENABLED`                      | web, worker  | `true` menyalakan mode eksperimen browser (bawaan mati/`false`) |
+| `AGENT_TOOL_KEY`                              | web          | sama dengan `NACEL_TOOL_KEY` di Hermes                          |
+| `SECRETS_KEY`, `SECRETS_KEY_VERSION`          | web, worker  | kunci brankas (`openssl rand -base64 32`) dan versinya          |
+| `WORKER_DATABASE_URL`                         | worker       | koneksi Postgres, peran `nacel_worker`                          |
+| `HERMES_API_URL`, `HERMES_API_KEY`            | worker       | alamat dan kunci API Hermes                                     |
+| `ADMIN_DATABASE_URL`, `MIGRATOR_DATABASE_URL` | migrasi      | pembuatan peran dan penerapan migrasi                           |
 
 ## Memulai
 
@@ -91,7 +91,7 @@ Di `/koneksi`, kartu **Eksperimen browser (tanpa API resmi)** terpisah dari kart
 
 - **Status jujur:** belum terbukti terhadap Instagram sungguhan; saat uji spike dari IP datacenter `box-2432c9`, `https://www.instagram.com/accounts/login/` langsung mengembalikan `HTTP/2 429`. Seluruh alur yang teruji saat ini memakai situs tiruan lokal. Otomasi browser berisiko membuat platform membatasi atau memblokir akun.
 - **Alur Opsi A:** operator menekan _Sambungkan lewat komputer saya_ untuk membuat kode sekali pakai (`nmbc_...`, TTL 10 menit, hanya hash disimpan), lalu menjalankan `node scripts/connect-social.ts --url <alamat> --platform <instagram|facebook|tiktok> --code <kode>` di komputer sendiri. Skrip memakai `playwright-core` (Apache-2.0) + Chromium/Chrome lokal, menyaring cookie hanya untuk domain platform (`<= 16.368` byte, tanpa menyimpan cookie di disk), lalu mengunggahnya via `POST /api/koneksi/browser/upload` (token-only tanpa Cookie/Origin, berbatas laju IP/kode).
-- **Brankas & isolasi worker:** sesi cookie dan kode verifikasi 2FA dienkripsi AES-256-GCM di `workspace_secrets` dan hanya didekripsi di dalam proses anak terisolasi `worker/social-browser-child.ts` (variabel lingkungan minimal tanpa `DATABASE_URL`/`SECRETS_KEY`, Node `--permission` + `--allow-child-process`, batas RSS `512` MB, timeout `SIGKILL` `30` detik). Kemampuan awal hanya baca (komentar, mention, metrik profil), berbatas 1 sesi serentak, jeda acak `45–75` detik, dan maksimal `6` bacaan per kanal per hari; setiap respons `HTTP 429` atau checkpoint mengubah status ke `Perlu verifikasi`. Posting tetap selalu lewat persetujuan `R2`, tersedia tombol _Putuskan sesi_, dan saklar mati global `MEDSOS_BROWSER_ENABLED=false`.
+- **Brankas & isolasi worker:** cookie sesi dienkripsi AES-256-GCM di `workspace_secrets` (`SECRETS_KEY`). Worker induk membaca `ciphertext`/`nonce`/`key_version` beserta satu kunci versi terkait, lalu mengirimkannya melalui pipa `stdin` (bukan `argv`, `process.env`, log, maupun pesan IPC `process.send`) ke proses anak `worker/social-browser-child.ts` yang mendekripsi cookie di memori proses anak (`env` minimal tanpa `DATABASE_URL` maupun `SECRETS_KEY`). Proses anak berjalan dalam process group (`PGID`) terpisah dengan Node `--permission`, pemantauan RSS agregat grup proses (`Node + Chromium`, batas `512` MB), dan timeout `SIGKILL` ke seluruh grup proses (`30` detik). Batasan: Playwright memerlukan `--allow-child-process` untuk meluncurkan Chromium sehingga isolasi syscall penuh bergantung pada batas container/OS host (alternatif lebih sempit untuk tahap lanjut: sidecar browser terpisah tanpa akses kunci agar anak terhubung via CDP tanpa `--allow-child-process`). Kemampuan awal hanya baca (komentar, mention, metrik profil), berbatas 1 sesi serentak, jeda acak `45–75` detik, dan maksimal `6` bacaan per kanal per hari; setiap respons `HTTP 429` atau checkpoint mengubah status ke `Perlu verifikasi` agar operator menyelesaikan verifikasi langsung di komputernya. Posting tetap selalu lewat persetujuan `R2`, tersedia tombol _Putuskan sesi_, dan saklar global `MEDSOS_BROWSER_ENABLED` **mati secara bawaan** (`false`) sampai operator menyalakannya (`true`).
 - **Prasyarat host worker & operator:** perlu biner Chromium/Chrome lokal (`/usr/bin/chromium` sudah terpasang di `box-2432c9`), karena `npm install --ignore-scripts` memasang `playwright-core` tanpa mengunduh browser tambahan.
 
 ## Lisensi dan penghargaan

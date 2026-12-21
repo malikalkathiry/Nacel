@@ -29,7 +29,9 @@ export const config = {
 	},
 	demoLoginEnabled: DEMO_LOGIN_ENABLED,
 	agentEnabled: AGENT_GLOBAL_ENABLED,
-	medsosBrowserEnabled: MEDSOS_BROWSER_ENABLED,
+	get medsosBrowserEnabled() {
+		return MEDSOS_BROWSER_ENABLED;
+	},
 	agentDailyLimitWorkspace: AGENT_DAILY_LIMIT_WORKSPACE,
 	agentDailyLimitGlobal: AGENT_DAILY_LIMIT_GLOBAL,
 	get agentToolKey() {

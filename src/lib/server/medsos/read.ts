@@ -8,7 +8,6 @@ import {
 	workspaceSecrets
 } from '../db/schema.js';
 import {
-	medsosBrowserOtpSecretKind,
 	medsosBrowserSecretKind,
 	type BrowserObservationSnapshot,
 	type SocialConnectionMode
@@ -42,7 +41,6 @@ export type SocialChannelSummary = {
 	hasOAuthToken: boolean;
 	connectionMode: SocialConnectionMode;
 	hasBrowserSession: boolean;
-	hasBrowserOtp: boolean;
 	browserCheckpointReason: string | null;
 	browserLastSyncAt: Date | null;
 	browserDailyCount: number;
@@ -127,8 +125,7 @@ export async function listSocialChannels(
 			.where(
 				or(
 					like(workspaceSecrets.kind, 'medsos_oauth:%'),
-					like(workspaceSecrets.kind, 'medsos_browser:%'),
-					like(workspaceSecrets.kind, 'medsos_browser_otp:%')
+					like(workspaceSecrets.kind, 'medsos_browser:%')
 				)
 			)
 	]);
@@ -143,7 +140,6 @@ export async function listSocialChannels(
 		availablePages: Array.isArray(row.availablePages) ? row.availablePages : [],
 		hasOAuthToken: storedKinds.has(medsosOAuthSecretKind(row.id)),
 		hasBrowserSession: storedKinds.has(medsosBrowserSecretKind(row.id)),
-		hasBrowserOtp: storedKinds.has(medsosBrowserOtpSecretKind(row.id)),
 		browserSnapshot: (row.browserSnapshot as BrowserObservationSnapshot | null) ?? null
 	}));
 }

@@ -8,11 +8,7 @@ import { listConnectionsOverview } from '#lib/server/connections/read.js';
 import { workspaceConnectors } from '#lib/server/db/schema.js';
 import { formParams, handleUserForm, parseRupiah } from '#lib/server/gateway/form.js';
 import { submitProposal } from '#lib/server/gateway/service.js';
-import {
-	BrowserConnectError,
-	issueBrowserConnectCode,
-	submitBrowserVerificationCode
-} from '#lib/server/medsos/browser.js';
+import { issueBrowserConnectCode } from '#lib/server/medsos/browser.js';
 import {
 	listOAuthProviderStatuses,
 	OAuthFlowError,
@@ -292,46 +288,6 @@ export const actions: Actions = {
 					expiresAt: issued.expiresAt.toISOString()
 				}
 			};
-		});
-	},
-	submitBrowserVerification: async (event) => {
-		if (!config.medsosBrowserEnabled) {
-			return fail(503, { message: 'Eksperimen browser medsos sedang dinonaktifkan.' });
-		}
-		if (!event.locals.session) {
-			return fail(401, { message: 'Sesi tidak ditemukan.' });
-		}
-		const session = event.locals.session;
-		const data = await event.request.formData();
-		const parsed = z
-			.object({
-				channelId: z.uuid(),
-				verificationCode: z.string().trim().min(4).max(32)
-			})
-			.safeParse({
-				channelId: data.get('channelId'),
-				verificationCode: data.get('verificationCode')
-			});
-		data.delete('verificationCode');
-		if (!parsed.success) {
-			return fail(400, { message: 'Kode verifikasi harus 4–32 karakter.' });
-		}
-		return event.locals.withWorkspace(async (db) => {
-			try {
-				await submitBrowserVerificationCode(db, {
-					workspaceId: session.workspaceId,
-					userId: session.userId,
-					channelId: parsed.data.channelId,
-					verificationCode: parsed.data.verificationCode,
-					keyRing: config.secretsKeyRing
-				});
-				return { done: 'Kode verifikasi tersimpan terenkripsi di brankas.' };
-			} catch (error) {
-				if (error instanceof BrowserConnectError) {
-					return fail(error.status, { message: error.message });
-				}
-				return fail(422, { message: 'Gagal menyimpan kode verifikasi.' });
-			}
 		});
 	},
 	disconnectBrowser: (event) =>

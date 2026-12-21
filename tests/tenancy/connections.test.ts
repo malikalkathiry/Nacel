@@ -426,8 +426,7 @@ describe('koneksi dan detak jantung worker', () => {
 			const thirdPhase = await applyMigrations(seqMigrator);
 			expect(thirdPhase).toEqual([
 				'0043_medsos_browser_experiment.sql',
-				'0044_medsos_browser_worker.sql',
-				'0045_medsos_browser_code_fn.sql'
+				'0044_medsos_browser_worker.sql'
 			]);
 
 			const userRes = await seqAdmin.query<{ id: string }>(

@@ -4,17 +4,21 @@ import type pg from 'pg';
 import {
 	browserConnectCodePattern,
 	MEDSOS_BROWSER_LIMITS,
-	medsosBrowserOtpSecretKind,
 	medsosBrowserSecretKind,
 	validateBrowserSessionPayload
 } from '../../medsos/browser.js';
 import type { SocialOAuthPlatform } from '../../medsos/posts.js';
+import { isJsonRequest } from '../auth/request.js';
+import { checkRateLimit } from '../auth/service.js';
+import { hashToken, hashWithPepper } from '../auth/tokens.js';
 import { getPool } from '../db/index.js';
 import { withWorkspace, type Database } from '../db/context.js';
 import { socialBrowserConnectCodes, socialChannels } from '../db/schema.js';
 import { submitProposal } from '../gateway/service.js';
 import type { SecretsKeyRing } from '../vault/crypto.js';
-import { deleteSecret, putSecret } from '../vault/index.js';
+import { putSecret } from '../vault/index.js';
+
+const maxUploadEnvelopeBytes = 32_768;
 
 export class BrowserConnectError extends Error {
 	readonly code: string;
@@ -174,11 +178,6 @@ export async function completeBrowserSessionUpload(
 				input.keyRing
 			);
 
-			await deleteSecret(db, {
-				workspaceId: consumed.workspace_id,
-				kind: medsosBrowserOtpSecretKind(consumed.channel_id)
-			});
-
 			const outcome = await submitProposal(
 				db,
 				{
@@ -209,62 +208,6 @@ export async function completeBrowserSessionUpload(
 	};
 }
 
-export async function submitBrowserVerificationCode(
-	db: Database,
-	input: {
-		workspaceId: string;
-		userId: string;
-		channelId: string;
-		verificationCode: string;
-		keyRing: SecretsKeyRing;
-	}
-) {
-	const trimmed = input.verificationCode.trim();
-	if (!/^[A-Za-z0-9-]{4,32}$/.test(trimmed)) {
-		throw new BrowserConnectError(
-			'kode_verifikasi_tidak_valid',
-			'Kode verifikasi harus 4–32 karakter.',
-			400
-		);
-	}
-
-	await putSecret(
-		db,
-		{
-			workspaceId: input.workspaceId,
-			kind: medsosBrowserOtpSecretKind(input.channelId),
-			label: 'Kode verifikasi browser',
-			plaintext: trimmed
-		},
-		input.keyRing
-	);
-
-	const outcome = await submitProposal(
-		db,
-		{ workspaceId: input.workspaceId, actor: { type: 'user', id: input.userId } },
-		{
-			actionType: 'social_channel.submit_browser_verification',
-			params: { channelId: input.channelId },
-			idempotencyKey: randomUUID(),
-			mode: 'direct'
-		}
-	);
-
-	if (outcome.kind !== 'executed') {
-		await deleteSecret(db, {
-			workspaceId: input.workspaceId,
-			kind: medsosBrowserOtpSecretKind(input.channelId)
-		});
-		throw new BrowserConnectError(
-			'gagal_verifikasi',
-			outcome.kind === 'rejected' ? outcome.message : 'Gagal menyimpan kode verifikasi.',
-			409
-		);
-	}
-
-	return outcome;
-}
-
 export async function completeBrowserSessionUploadFromServer(input: {
 	code: string;
 	rawState: unknown;
@@ -272,4 +215,128 @@ export async function completeBrowserSessionUploadFromServer(input: {
 	allowLocalhostForTest?: boolean;
 }) {
 	return completeBrowserSessionUpload(getPool(), input);
+}
+
+async function readBoundedText(
+	request: Request,
+	maxBytes: number
+): Promise<{ ok: true; text: string } | { ok: false }> {
+	if (!request.body) return { ok: true, text: '' };
+	const reader = request.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let totalBytes = 0;
+	try {
+		for (;;) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			if (!value) continue;
+			totalBytes += value.byteLength;
+			if (totalBytes > maxBytes) {
+				await reader.cancel().catch(() => undefined);
+				return { ok: false };
+			}
+			chunks.push(value);
+		}
+		return { ok: true, text: Buffer.concat(chunks, totalBytes).toString('utf8') };
+	} finally {
+		reader.releaseLock();
+	}
+}
+
+export async function handleBrowserSessionUploadRequest(input: {
+	pool?: pg.Pool;
+	request: Request;
+	clientIp: string;
+	enabled: boolean;
+	rateLimitPepper: string;
+	keyRing: SecretsKeyRing;
+	allowLocalhostForTest?: boolean;
+}): Promise<{ status: number; body: Record<string, unknown>; headers?: Record<string, string> }> {
+	if (!input.enabled) {
+		return {
+			status: 503,
+			body: { ok: false, error: 'Eksperimen browser medsos sedang dinonaktifkan oleh server.' }
+		};
+	}
+
+	const pool = input.pool ?? getPool();
+	const bearer = input.request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1] ?? null;
+	const ipLimit = await checkRateLimit(pool, {
+		scope: 'medsos-browser-upload-ip',
+		keyHash: hashWithPepper(input.clientIp, input.rateLimitPepper),
+		limit: MEDSOS_BROWSER_LIMITS.uploadRateLimitPerIpPerMinute,
+		windowSeconds: 60
+	});
+	if (!ipLimit.allowed) {
+		return {
+			status: 429,
+			body: { ok: false, error: 'Terlalu banyak percobaan unggah sesi.' },
+			headers: { 'Retry-After': String(ipLimit.retryAfter) }
+		};
+	}
+
+	if (!bearer || !browserConnectCodePattern.test(bearer)) {
+		return { status: 401, body: { ok: false, error: 'Kode sambung sekali pakai tidak valid.' } };
+	}
+
+	const codeLimit = await checkRateLimit(pool, {
+		scope: 'medsos-browser-upload-code',
+		keyHash: hashToken(bearer),
+		limit: MEDSOS_BROWSER_LIMITS.uploadRateLimitPerCodePerMinute,
+		windowSeconds: 60
+	});
+	if (!codeLimit.allowed) {
+		return {
+			status: 429,
+			body: { ok: false, error: 'Terlalu banyak percobaan untuk kode ini.' },
+			headers: { 'Retry-After': String(codeLimit.retryAfter) }
+		};
+	}
+
+	if (!isJsonRequest(input.request)) {
+		return {
+			status: 415,
+			body: { ok: false, error: 'Permintaan harus memakai Content-Type application/json.' }
+		};
+	}
+
+	const contentLength = Number(input.request.headers.get('content-length') ?? '0');
+	if (contentLength > maxUploadEnvelopeBytes) {
+		return { status: 413, body: { ok: false, error: 'Payload sesi melebihi batas ukuran.' } };
+	}
+
+	const bounded = await readBoundedText(input.request, maxUploadEnvelopeBytes);
+	if (!bounded.ok) {
+		return { status: 413, body: { ok: false, error: 'Payload sesi melebihi batas ukuran.' } };
+	}
+
+	let parsedBody: unknown;
+	try {
+		parsedBody = JSON.parse(bounded.text);
+	} catch {
+		return { status: 400, body: { ok: false, error: 'JSON payload sesi tidak valid.' } };
+	}
+
+	const rawState =
+		typeof parsedBody === 'object' &&
+		parsedBody !== null &&
+		!Array.isArray(parsedBody) &&
+		'storageState' in parsedBody
+			? parsedBody.storageState
+			: parsedBody;
+
+	try {
+		const saved = await completeBrowserSessionUpload(pool, {
+			code: bearer,
+			rawState,
+			keyRing: input.keyRing,
+			allowLocalhostForTest: input.allowLocalhostForTest
+		});
+		return { status: 200, body: { ok: true, ...saved } };
+	} catch (error) {
+		if (error instanceof BrowserConnectError) {
+			return { status: error.status, body: { ok: false, error: error.message } };
+		}
+		return { status: 500, body: { ok: false, error: 'Gagal menyimpan sesi browser eksperimen.' } };
+	}
 }

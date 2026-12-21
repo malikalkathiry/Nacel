@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { isIPv4, isIPv6 } from 'node:net';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -118,13 +118,45 @@ export function sanitizeBrowserSyncError(error: unknown): string {
 	return 'Pembacaan browser eksperimen gagal.';
 }
 
-async function readProcessRssBytes(pid: number): Promise<number | null> {
+export async function readProcessGroupRssBytes(pgid: number): Promise<number | null> {
 	try {
-		const statm = await readFile(`/proc/${pid}/statm`, 'utf8');
-		const pages = Number(statm.trim().split(/\s+/)[1]);
-		return Number.isFinite(pages) && pages > 0 ? pages * 4096 : null;
+		const entries = await readdir('/proc');
+		let totalPages = 0;
+		let found = false;
+		for (const name of entries) {
+			if (!/^\d+$/.test(name)) continue;
+			try {
+				const stat = await readFile(`/proc/${name}/stat`, 'utf8');
+				const closeParen = stat.lastIndexOf(')');
+				if (closeParen < 0) continue;
+				const fieldsAfterComm = stat.slice(closeParen + 2).split(' ');
+				if (Number(fieldsAfterComm[2]) !== pgid) continue;
+				const statm = await readFile(`/proc/${name}/statm`, 'utf8');
+				const rssPages = Number(statm.trim().split(/\s+/)[1]);
+				if (Number.isFinite(rssPages) && rssPages > 0) {
+					totalPages += rssPages;
+					found = true;
+				}
+			} catch {
+				continue;
+			}
+		}
+		return found ? totalPages * 4096 : null;
 	} catch {
 		return null;
+	}
+}
+
+export function killProcessGroup(pid: number | undefined): void {
+	if (!pid) return;
+	try {
+		process.kill(-pid, 'SIGKILL');
+	} catch {
+		try {
+			process.kill(pid, 'SIGKILL');
+		} catch {
+			return;
+		}
 	}
 }
 
@@ -191,6 +223,7 @@ export async function runIsolatedBrowserRead(
 
 	return await new Promise<BrowserChildSuccess>((resolveResult, rejectResult) => {
 		const child = spawn(process.execPath, childArgs, {
+			detached: true,
 			stdio: ['pipe', 'ignore', 'pipe', 'ipc'],
 			env: buildIsolatedBrowserChildEnv(maxRssMb)
 		});
@@ -200,15 +233,13 @@ export async function runIsolatedBrowserRead(
 		const cleanup = () => {
 			clearTimeout(timeoutTimer);
 			clearInterval(rssInterval);
+			killProcessGroup(child.pid);
 		};
 
 		const fail = (err: BrowserWorkerError) => {
 			if (settled) return;
 			settled = true;
 			cleanup();
-			if (child.exitCode === null && !child.killed) {
-				child.kill('SIGKILL');
-			}
 			rejectResult(err);
 		};
 
@@ -218,12 +249,12 @@ export async function runIsolatedBrowserRead(
 
 		const rssInterval = setInterval(() => {
 			if (!child.pid || settled) return;
-			void readProcessRssBytes(child.pid).then((rss) => {
+			void readProcessGroupRssBytes(child.pid).then((rss) => {
 				if (rss !== null && rss > maxRssBytes) {
 					fail(
 						new BrowserWorkerError(
 							'browser_memori',
-							`Memori proses anak browser (${Math.round(rss / 1048576)} MB) melebihi batas ${maxRssMb} MB`
+							`Memori grup proses browser (${Math.round(rss / 1048576)} MB) melebihi batas ${maxRssMb} MB`
 						)
 					);
 				}
@@ -339,7 +370,7 @@ export async function syncExperimentalBrowserChannel(
 	channelId: string,
 	options: SyncBrowserChannelOptions = {}
 ): Promise<SyncBrowserChannelResult> {
-	const isEnabled = options.enabled ?? (() => process.env.MEDSOS_BROWSER_ENABLED !== 'false');
+	const isEnabled = options.enabled ?? (() => process.env.MEDSOS_BROWSER_ENABLED === 'true');
 	if (!isEnabled()) {
 		return { ok: false, skipped: 'disabled_global' };
 	}

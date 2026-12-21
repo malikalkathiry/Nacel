@@ -65,6 +65,10 @@ CREATE POLICY gate_only ON social_browser_connect_codes
 GRANT SELECT, INSERT, UPDATE (consumed_at), DELETE ON social_browser_connect_codes TO nacel_app;
 GRANT SELECT, UPDATE ON social_browser_connect_codes TO nacel_gate;
 
+CREATE POLICY gate_read ON social_channels
+  FOR SELECT USING (current_user = 'nacel_gate');
+GRANT SELECT ON social_channels TO nacel_gate;
+
 CREATE FUNCTION consume_social_browser_connect_code(p_code_hash text)
 RETURNS TABLE (
   code_id uuid,
@@ -103,8 +107,7 @@ BEGIN
   FROM social_channels ch
   WHERE ch.workspace_id = v_code.workspace_id
     AND ch.id = v_code.channel_id
-    AND ch.connection_mode = 'browser_eksperimen'
-  FOR UPDATE;
+    AND ch.connection_mode = 'browser_eksperimen';
   IF NOT FOUND THEN
     RETURN;
   END IF;

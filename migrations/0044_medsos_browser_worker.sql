@@ -1,7 +1,3 @@
-CREATE POLICY gate_read ON social_channels
-  FOR SELECT USING (current_user = 'nacel_gate');
-GRANT SELECT ON social_channels TO nacel_gate;
-
 CREATE FUNCTION list_due_social_browser_channels(
   p_limit integer,
   p_min_interval_seconds integer DEFAULT 45

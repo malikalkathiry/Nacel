@@ -624,7 +624,6 @@ describe('paritas registri aksi', () => {
 			'social_channel.connect_oauth',
 			'social_channel.start_browser',
 			'social_channel.complete_browser_connect',
-			'social_channel.submit_browser_verification',
 			'social_channel.disconnect_browser',
 			'social_channel.record_browser_sync',
 			'social_channel.select_page',
