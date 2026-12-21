@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import PanelRightClose from '@lucide/svelte/icons/panel-right-close';
@@ -13,6 +14,44 @@
 	let content = $state<HTMLElement | null>(null);
 	let threadId = $state<string | null>(null);
 	const desktop = new MediaQuery('min-width: 768px');
+
+	const widthKey = 'nacel:agent-width';
+	const minWidth = 320;
+	const defaultWidth = 448;
+	const maxWidth = () => Math.max(minWidth, Math.floor(window.innerWidth * 0.6));
+	const clampWidth = (value: number) => Math.min(Math.max(value, minWidth), maxWidth());
+	let width = $state(defaultWidth);
+	let resizing = $state(false);
+
+	onMount(() => {
+		const saved = Number(localStorage.getItem(widthKey));
+		if (Number.isFinite(saved) && saved > 0) width = clampWidth(saved);
+	});
+
+	function startResize(event: PointerEvent) {
+		event.preventDefault();
+		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+		resizing = true;
+	}
+
+	function moveResize(event: PointerEvent) {
+		if (!resizing) return;
+		const right = (event.currentTarget as HTMLElement).parentElement!.getBoundingClientRect().right;
+		width = clampWidth(right - event.clientX);
+	}
+
+	function endResize() {
+		if (!resizing) return;
+		resizing = false;
+		localStorage.setItem(widthKey, String(width));
+	}
+
+	function resizeWithKeys(event: KeyboardEvent) {
+		if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+		event.preventDefault();
+		width = clampWidth(width + (event.key === 'ArrowLeft' ? 24 : -24));
+		localStorage.setItem(widthKey, String(width));
+	}
 
 	async function refresh() {
 		try {
@@ -63,9 +102,27 @@
 {#if desktop.current}
 	{#if open}
 		<aside
-			class="flex min-h-0 w-[28rem] shrink-0 flex-col gap-3 overflow-hidden rounded-2xl border bg-card p-4 xl:w-[32rem]"
+			class="relative flex min-h-0 shrink-0 flex-col gap-3 overflow-hidden rounded-2xl border bg-card p-4"
+			style:width="{width}px"
 			aria-label="Agen"
 		>
+			<div
+				role="slider"
+				aria-orientation="vertical"
+				aria-label="Ubah lebar panel agen"
+				aria-valuemin={minWidth}
+				aria-valuemax={maxWidth()}
+				aria-valuenow={width}
+				tabindex="0"
+				class="absolute inset-y-0 left-0 z-10 w-2 cursor-col-resize touch-none transition-colors hover:bg-primary/30 focus-visible:bg-primary/40 focus-visible:outline-none {resizing
+					? 'bg-primary/40'
+					: ''}"
+				onpointerdown={startResize}
+				onpointermove={moveResize}
+				onpointerup={endResize}
+				onpointercancel={endResize}
+				onkeydown={resizeWithKeys}
+			></div>
 			<div class="flex items-center justify-between">
 				<h2 class="text-sm font-semibold">Agen</h2>
 				<button
