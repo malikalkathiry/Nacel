@@ -1,6 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { cancelWorkspaceRuns, enqueueRun } from '../../src/lib/server/agent/enqueue.ts';
+import { maxToolStepsPerRun } from '../../src/lib/server/agent/limits.ts';
 import {
 	hashRunToken,
 	newRunToken,
@@ -353,10 +354,9 @@ describe('Tool API', () => {
 		const withWorkspaceParam = await t.tool(token, 'list_products', {
 			workspaceId: crypto.randomUUID()
 		});
-		expect(withWorkspaceParam.body).toMatchObject({
-			ok: false,
-			error: 'Parameter tool tidak valid.'
-		});
+		expect(withWorkspaceParam.body).toMatchObject({ ok: false });
+		expect((withWorkspaceParam.body as { error: string }).error).toContain('unrecognized_keys');
+		expect((withWorkspaceParam.body as { error: string }).error).toContain('workspaceId');
 		for (const name of [
 			'create_product',
 			'delete_contact',
@@ -437,10 +437,14 @@ describe('Tool API', () => {
 		]);
 		const got = await a.tool(token, 'get_deal', { dealId: dealA.id });
 		expect(got.body).toMatchObject({ ok: true, data: { lostReason: 'Harga terlalu tinggi' } });
-		expect((await a.tool(token, 'list_deals', { stage: 'ngarang' })).body).toMatchObject({
-			ok: false,
-			error: 'Parameter tool tidak valid.'
-		});
+		const badStage = (await a.tool(token, 'list_deals', { stage: 'ngarang' })).body as {
+			ok: boolean;
+			error: string;
+		};
+		expect(badStage.ok).toBe(false);
+		expect(badStage.error).toContain('stage');
+		expect(badStage.error).toContain('kualifikasi');
+		expect(badStage.error).not.toContain('ngarang');
 	});
 
 	it('alat baca staf dan shift terisolasi per workspace, menyaring, dan menolak bulan tidak valid', async () => {
@@ -491,7 +495,7 @@ describe('Tool API', () => {
 		const memberA = await seed(a, 'Malam A', 'Rina');
 		await seed(b, 'Malam Rahasia B', 'Staf Rahasia B');
 		const { token } = await a.start();
-		type Body = { ok: boolean; data: unknown };
+		type Body = { ok: boolean; data: unknown; error?: string };
 		const data = async (name: string, body?: unknown) =>
 			(await a.tool(token, name, body)).body as Body;
 
@@ -522,10 +526,10 @@ describe('Tool API', () => {
 			expect(
 				JSON.stringify(await data(name, name === 'list_shifts' ? { month: '2026-12' } : {}))
 			).not.toContain('Rahasia B');
-		expect(await data('list_shifts', { month: '2026-13' })).toMatchObject({
-			ok: false,
-			error: 'Parameter tool tidak valid.'
-		});
+		const badMonth = await data('list_shifts', { month: '2026-13' });
+		expect(badMonth).toMatchObject({ ok: false });
+		expect(badMonth.error).toContain('month');
+		expect(badMonth.error).not.toContain('2026-13');
 		expect(await data('list_shifts', {})).toMatchObject({ ok: false });
 	});
 
@@ -542,12 +546,12 @@ describe('Tool API', () => {
 		const t = await tenant('langkah');
 		const { token } = await t.start();
 		const results = await Promise.all(
-			Array.from({ length: 16 }, () => t.tool(token, 'get_agent_context'))
+			Array.from({ length: maxToolStepsPerRun + 4 }, () => t.tool(token, 'get_agent_context'))
 		);
-		expect(results.filter((r) => r.status === 200)).toHaveLength(10);
-		expect(results.filter((r) => r.status === 429)).toHaveLength(6);
+		expect(results.filter((r) => r.status === 200)).toHaveLength(maxToolStepsPerRun);
+		expect(results.filter((r) => r.status === 429)).toHaveLength(4);
 		const [row] = await t.run((db) => db.select().from(agentRuns));
-		expect(row.toolCallsCount).toBe(10);
+		expect(row.toolCallsCount).toBe(maxToolStepsPerRun);
 	});
 
 	it('jeda agen mencabut token dan menghentikan run yang berjalan', async () => {

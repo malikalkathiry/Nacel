@@ -7,3 +7,4 @@ bun.lockb
 
 # Miscellaneous
 /static/
+/hermes/plugins/nacel-tools/studio_ops_schema.json

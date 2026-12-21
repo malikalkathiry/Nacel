@@ -21,6 +21,7 @@ import { socialChannelStatuses, socialPlatforms, socialPostStatuses } from '../.
 import { maskTail } from '../../sales/censor.js';
 import { salesChannels, salesOrderStatuses } from '../../sales/orders.js';
 import { clock, monthPattern } from '../../shift/times.js';
+import { sanitizePromptLabel } from '../../studio/agent-prompt.js';
 import {
 	hexColorSchema,
 	STUDIO_FONT_NAMES,
@@ -816,6 +817,83 @@ async function submit(
 	} as const;
 }
 
+const MAX_TOOL_VALIDATION_ISSUES = 5;
+const MAX_TOOL_ISSUE_CHARS = 140;
+const MAX_TOOL_ERROR_CHARS = 580;
+
+function clipToolErrorPart(value: string, maxChars = MAX_TOOL_ISSUE_CHARS): string {
+	return value.length > maxChars ? `${value.slice(0, maxChars - 1)}…` : value;
+}
+
+function collectUnionOptions(issue: z.core.$ZodIssue): string[] {
+	if ('options' in issue && Array.isArray(issue.options)) {
+		return issue.options.map((opt) => sanitizePromptLabel(String(opt), 32)).filter(Boolean);
+	}
+	if ('errors' in issue && Array.isArray(issue.errors)) {
+		const out: string[] = [];
+		for (const branch of issue.errors) {
+			if (!Array.isArray(branch)) continue;
+			for (const sub of branch) {
+				if (sub.path.length === 0 && sub.code === 'invalid_value' && 'values' in sub) {
+					for (const v of sub.values) {
+						out.push(sanitizePromptLabel(String(v), 32));
+					}
+				}
+			}
+		}
+		return out.filter(Boolean);
+	}
+	return [];
+}
+
+function formatToolIssue(issue: z.core.$ZodIssue): string {
+	const pathText =
+		issue.path.length > 0
+			? issue.path.map((seg) => sanitizePromptLabel(String(seg), 40) || '_').join('.')
+			: 'input';
+
+	if (issue.code === 'unrecognized_keys' && 'keys' in issue && Array.isArray(issue.keys)) {
+		const keys = issue.keys
+			.slice(0, 5)
+			.map((key) => sanitizePromptLabel(String(key), 40))
+			.filter(Boolean);
+		return clipToolErrorPart(
+			`${pathText} [unrecognized_keys]: kunci tidak dikenal (${keys.join(', ')})`
+		);
+	}
+
+	if (issue.code === 'invalid_union') {
+		const options = [...new Set(collectUnionOptions(issue))].slice(0, 12);
+		const detail =
+			options.length > 0 ? `opsi valid: ${options.join(', ')}` : 'struktur tidak sesuai opsi';
+		return clipToolErrorPart(`${pathText} [invalid_union]: ${detail}`);
+	}
+
+	if (issue.code === 'invalid_value' && 'values' in issue && Array.isArray(issue.values)) {
+		const values = issue.values
+			.slice(0, 12)
+			.map((v) => sanitizePromptLabel(String(v), 32))
+			.filter(Boolean);
+		return clipToolErrorPart(`${pathText} [invalid_value]: opsi valid: ${values.join(', ')}`);
+	}
+
+	if (issue.code === 'invalid_type' && 'expected' in issue) {
+		return clipToolErrorPart(
+			`${pathText} [invalid_type]: diharapkan ${sanitizePromptLabel(String(issue.expected), 32)}`
+		);
+	}
+
+	return clipToolErrorPart(
+		`${pathText} [${issue.code}]: ${sanitizePromptLabel(issue.message, 80)}`
+	);
+}
+
+function formatToolValidationError(error: z.ZodError): string {
+	const parts = error.issues.slice(0, MAX_TOOL_VALIDATION_ISSUES).map(formatToolIssue);
+	const full = `Parameter tool tidak valid: ${parts.join('; ')}`;
+	return full.length > MAX_TOOL_ERROR_CHARS ? `${full.slice(0, MAX_TOOL_ERROR_CHARS - 1)}…` : full;
+}
+
 export async function runTool(
 	db: Database,
 	context: ToolContext,
@@ -823,7 +901,7 @@ export async function runTool(
 	rawInput: unknown
 ): Promise<ToolOutput> {
 	const parsed = schemas[tool].safeParse(rawInput ?? {});
-	if (!parsed.success) return { ok: false, error: 'Parameter tool tidak valid.' };
+	if (!parsed.success) return { ok: false, error: formatToolValidationError(parsed.error) };
 	const input = parsed.data as never;
 	switch (tool) {
 		case 'get_agent_context':
