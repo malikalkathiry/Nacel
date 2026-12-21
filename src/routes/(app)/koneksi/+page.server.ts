@@ -213,7 +213,7 @@ export const actions: Actions = {
 			return fail(500, { message: 'Gagal memulai otorisasi OAuth.' });
 		}
 
-		redirect(303, authUrl);
+		return { authUrl };
 	},
 	selectPage: (event) => handleUserForm(event, 'social_channel.select_page'),
 	setChannelStatus: (event) =>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import {
@@ -168,7 +169,19 @@
 							Sambungkan {activeProvider.label}
 						</Button>
 					{:else}
-						<form method="POST" action="?/startOAuth">
+						<form
+							method="POST"
+							action="?/startOAuth"
+							use:enhance={() => {
+								return async ({ result, update }) => {
+									if (result.type === 'success' && typeof result.data?.authUrl === 'string') {
+										window.location.assign(result.data.authUrl);
+										return;
+									}
+									await update();
+								};
+							}}
+						>
 							<input type="hidden" name="platform" value={activeProvider.platform} />
 							<Button type="submit" class="h-11 w-full">
 								{reconnectCount > 0 && activeCount === 0
