@@ -208,6 +208,7 @@ _TOOLS = [
      "shift.remove {shiftId, version} (hanya shift draf); "
      "roster.release {month (YYYY-MM), shiftIds: [semua id shift draf bulan itu dari list_shifts status draf]} (draf menjadi dirilis; tidak mengirim jadwal ke staf); "
      "product.create {name, sku?, unit?, minStock?, reorderQty?, sellPriceIdr? (angka rupiah)}; "
+     "catalog.import_products {duplicateMode: skip|update, rows: [{rowNo (mulai 1), sku?, name, unit?, sellPriceIdr? (angka rupiah), initialStock? (angka desimal string), minStock? (string), reorderQty? (string), locationName?, batch?, expiresOn? (YYYY-MM-DD)}]} (pakai ini untuk impor CSV/banyak produk + stok awal dalam satu batch, jangan panggil product.create satu per satu); "
      "product.set_price {productId, sellPriceIdr (angka rupiah)}; "
      "poster.create_draft {title, templateKey: promo-feed|promo-story, slotValues: {judul (teks), subjudul? (teks), harga: {productId}, foto?: {fileId} (hanya foto yang dilampirkan operator), warnaLatar? (#RRGGBB), warnaAksen? (#RRGGBB)}} (harga poster selalu dari harga jual produk, produk harus punya harga jual); "
      "poster.update_slots {posterId, version, title, templateKey, slotValues (lengkap, seperti poster.create_draft)}; "

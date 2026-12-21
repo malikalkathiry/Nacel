@@ -68,6 +68,7 @@ class NacelToolsTest(unittest.TestCase):
         self.assertNotIn("sales_import.create", submit_desc)
         self.assertIn("connector.configure_bank_email", submit_desc)
         self.assertIn("connector.set_status", submit_desc)
+        self.assertIn("catalog.import_products", submit_desc)
         self.assertIn("social_post.schedule", submit_desc)
         self.assertIn("social_post.cancel", submit_desc)
         for name, (toolset, schema, _) in self.ctx.tools.items():
