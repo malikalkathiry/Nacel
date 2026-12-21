@@ -9,7 +9,6 @@
 	import List from '@lucide/svelte/icons/list';
 	import Megaphone from '@lucide/svelte/icons/megaphone';
 	import Plus from '@lucide/svelte/icons/plus';
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Search from '@lucide/svelte/icons/search';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
@@ -22,17 +21,13 @@
 	import { formatDateTime, posterStatusLabels } from '#lib/format.js';
 	import {
 		formatShortDate,
-		requiresPageSelection,
-		socialChannelSettableStatuses,
 		socialChannelStatusClasses,
 		socialChannelStatusLabels,
 		socialPlatformLabels,
-		socialPlatforms,
 		socialPostStatusClasses,
 		socialPostStatusLabels,
 		socialPostStatuses,
-		toJakartaDateKey,
-		type SocialPlatform
+		toJakartaDateKey
 	} from '#lib/medsos/posts.js';
 	import type { PageProps } from './$types';
 
@@ -41,7 +36,6 @@
 	let search = $state('');
 	let channelFilter = $state('');
 	let statusFilter = $state('semua');
-	let newPlatform = $state<SocialPlatform>('instagram');
 
 	$effect(() => {
 		search = data.query;
@@ -103,20 +97,28 @@
 	title="Medsos & engagement"
 	description="Jadwal posting dan kanal media sosial (simulasi jadwal internal; tanpa posting keluar)."
 	emptyTitle="Belum ada kanal medsos"
-	emptyDescription="Tambahkan kanal Facebook, Instagram, Threads, atau TikTok untuk mulai menyusun draf dan jadwal posting."
+	emptyDescription="Sambungkan kanal media sosial lewat menu Koneksi untuk mulai menyusun draf dan jadwal posting."
 	icon={Megaphone}
 	hasData={data.channels.length > 0 || hasActiveFilters}
 >
 	{#snippet actions()}
 		<div class="flex flex-wrap gap-2">
-			{@render addChannelSheet()}
+			<Button
+				variant={data.channels.length > 0 ? 'outline' : 'default'}
+				href={`${resolve('/(app)/koneksi')}#media-sosial`}
+				class="h-11"
+			>
+				Atur kanal di Koneksi
+			</Button>
 			{#if data.channels.length > 0}
 				{@render addPostSheet()}
 			{/if}
 		</div>
 	{/snippet}
 	{#snippet emptyAction()}
-		{@render addChannelSheet()}
+		<Button href={`${resolve('/(app)/koneksi')}#media-sosial`} class="h-11">
+			Atur kanal di Koneksi
+		</Button>
 	{/snippet}
 
 	<SavedNotice done={form?.done} />
@@ -134,11 +136,16 @@
 			</div>
 			<div class="flex flex-wrap gap-2">
 				{#each attentionChannels as ch (ch.id)}
-					{#if ch.status === 'pilih_halaman'}
-						{@render selectPageSheet(ch, 'default')}
-					{:else}
-						{@render reconnectChannelSheet(ch)}
-					{/if}
+					<Button
+						href={`${resolve('/(app)/koneksi')}#media-sosial`}
+						variant={ch.status === 'pilih_halaman' ? 'default' : 'outline'}
+						size="sm"
+						class="h-9"
+					>
+						{ch.status === 'pilih_halaman'
+							? `Pilih Page (${ch.displayName})`
+							: `Sambung ulang (${ch.displayName})`}
+					</Button>
 				{/each}
 			</div>
 		</div>
@@ -171,11 +178,14 @@
 							>
 								{socialChannelStatusLabels[ch.status]}
 							</span>
-							{#if ch.status === 'pilih_halaman'}
-								{@render selectPageSheet(ch, 'outline')}
-							{:else}
-								{@render channelStatusSheet(ch)}
-							{/if}
+							<Button
+								href={`${resolve('/(app)/koneksi')}#media-sosial`}
+								variant="outline"
+								size="sm"
+								class="h-9"
+							>
+								{ch.status === 'pilih_halaman' ? 'Pilih Page di Koneksi' : 'Atur di Koneksi'}
+							</Button>
 						</div>
 					</div>
 				{/each}
@@ -203,11 +213,14 @@
 							</span>
 						</div>
 						<div class="flex flex-wrap gap-2">
-							{#if ch.status === 'pilih_halaman'}
-								{@render selectPageSheet(ch, 'outline')}
-							{:else}
-								{@render channelStatusSheet(ch)}
-							{/if}
+							<Button
+								href={`${resolve('/(app)/koneksi')}#media-sosial`}
+								variant="outline"
+								size="sm"
+								class="h-9"
+							>
+								{ch.status === 'pilih_halaman' ? 'Pilih Page di Koneksi' : 'Atur di Koneksi'}
+							</Button>
 						</div>
 					</li>
 				{/each}
@@ -529,130 +542,6 @@
 		</div>
 	</div>
 </ModulePage>
-
-{#snippet addChannelSheet()}
-	<ActionSheet
-		label="Tambah kanal"
-		icon={Plus}
-		variant="outline"
-		title="Tambah kanal medsos"
-		description="Daftarkan metadata kanal untuk jadwal internal. Tanpa login OAuth atau token di MVP."
-		action="?/createChannel"
-		submitLabel="Simpan kanal"
-	>
-		{#snippet fields()}
-			<Field label="Platform" id="ch-platform">
-				<Select id="ch-platform" name="platform" bind:value={newPlatform} required>
-					{#each socialPlatforms as p (p)}
-						<option value={p}>{socialPlatformLabels[p]}</option>
-					{/each}
-				</Select>
-			</Field>
-			<Field label="Nama tampilan" id="ch-display">
-				<Input
-					id="ch-display"
-					name="displayName"
-					required
-					maxlength={80}
-					placeholder="Toko Batik Utama"
-				/>
-			</Field>
-			<Field label="Handle atau username" id="ch-handle">
-				<Input id="ch-handle" name="handle" required maxlength={120} placeholder="@tokobatik" />
-			</Field>
-			{#if requiresPageSelection(newPlatform)}
-				<Field
-					label="Nama Page (opsional)"
-					id="ch-page"
-					hint="Kosongkan untuk menandai kanal sebagai Pilih Page dan memilihnya di langkah berikutnya."
-				>
-					<Input id="ch-page" name="pageName" maxlength={120} placeholder="Toko Batik Official" />
-				</Field>
-			{/if}
-			<Field label="Catatan (opsional)" id="ch-note">
-				<Input id="ch-note" name="note" maxlength={300} placeholder="Jam aktif 19.00 WIB" />
-			</Field>
-		{/snippet}
-	</ActionSheet>
-{/snippet}
-
-{#snippet selectPageSheet(
-	ch: PageProps['data']['channels'][number],
-	variant: 'default' | 'outline'
-)}
-	<ActionSheet
-		label={variant === 'default' ? `Pilih Page (${ch.displayName})` : 'Pilih Page'}
-		{variant}
-		size="sm"
-		title={`Pilih Page untuk ${ch.displayName}`}
-		description="Langkah kedua aktivasi kanal Facebook atau Instagram."
-		action="?/selectPage"
-		submitLabel="Simpan Page"
-	>
-		{#snippet fields()}
-			<input type="hidden" name="channelId" value={ch.id} />
-			<Field label="Nama Page bisnis" id={`page-${ch.id}`}>
-				<Input
-					id={`page-${ch.id}`}
-					name="pageName"
-					required
-					maxlength={120}
-					placeholder="Toko Batik Page"
-				/>
-			</Field>
-		{/snippet}
-	</ActionSheet>
-{/snippet}
-
-{#snippet reconnectChannelSheet(ch: PageProps['data']['channels'][number])}
-	<ActionSheet
-		label={`Sambung ulang (${ch.displayName})`}
-		icon={RefreshCw}
-		variant="outline"
-		size="sm"
-		title={`Sambung ulang ${ch.displayName}`}
-		description="Tandai kanal kembali Aktif untuk jadwal posting internal."
-		action="?/setChannelStatus"
-		submitLabel="Aktifkan kembali"
-	>
-		{#snippet fields()}
-			<input type="hidden" name="channelId" value={ch.id} />
-			<input type="hidden" name="status" value="aktif" />
-			<p class="text-sm text-muted-foreground">
-				Di MVP status ini menandai kanal siap dipakai dalam simulasi jadwal internal tanpa OAuth
-				nyata.
-			</p>
-		{/snippet}
-	</ActionSheet>
-{/snippet}
-
-{#snippet channelStatusSheet(ch: PageProps['data']['channels'][number])}
-	<ActionSheet
-		label="Ubah status"
-		variant="ghost"
-		size="sm"
-		title={`Status ${ch.displayName}`}
-		description="Ubah status ketersediaan kanal untuk penjadwalan internal."
-		action="?/setChannelStatus"
-		submitLabel="Simpan status"
-	>
-		{#snippet fields()}
-			<input type="hidden" name="channelId" value={ch.id} />
-			<Field label="Status kanal" id={`st-${ch.id}`}>
-				<Select id={`st-${ch.id}`} name="status" value={ch.status} required>
-					{#each socialChannelSettableStatuses as st (st)}
-						<option value={st}>
-							{socialChannelStatusLabels[st]}
-						</option>
-					{/each}
-				</Select>
-			</Field>
-			<Field label="Catatan status (opsional)" id={`note-${ch.id}`}>
-				<Input id={`note-${ch.id}`} name="note" value={ch.note ?? ''} maxlength={300} />
-			</Field>
-		{/snippet}
-	</ActionSheet>
-{/snippet}
 
 {#snippet addPostSheet()}
 	<ActionSheet

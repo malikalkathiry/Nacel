@@ -10,5 +10,11 @@ export const variables = defineEnvVars({
 	AGENT_DAILY_LIMIT_GLOBAL: { schema: (value) => Number(value) || 300 },
 	SECRETS_KEY: { schema: (value) => value },
 	SECRETS_KEY_VERSION: { schema: (value) => value },
-	SECRETS_PREVIOUS_KEYS: { schema: (value) => value }
+	SECRETS_PREVIOUS_KEYS: { schema: (value) => value },
+	META_CLIENT_ID: { schema: (value) => value },
+	META_CLIENT_SECRET: { schema: (value) => value },
+	META_OAUTH_BASE_URL: { schema: (value) => value },
+	TIKTOK_CLIENT_ID: { schema: (value) => value },
+	TIKTOK_CLIENT_SECRET: { schema: (value) => value },
+	TIKTOK_OAUTH_BASE_URL: { schema: (value) => value }
 });

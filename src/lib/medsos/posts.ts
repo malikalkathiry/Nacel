@@ -14,6 +14,34 @@ export function requiresPageSelection(platform: SocialPlatform) {
 	return platform === 'facebook' || platform === 'instagram';
 }
 
+export const socialOAuthPlatforms = ['facebook', 'instagram', 'tiktok'] as const;
+export type SocialOAuthPlatform = (typeof socialOAuthPlatforms)[number];
+
+export type SocialOAuthPage = {
+	id: string;
+	name: string;
+	username?: string | null;
+};
+
+export function medsosOAuthSecretKind(channelId: string) {
+	return `medsos_oauth:${channelId}`;
+}
+
+export const oauthDoneMessages: Record<string, string> = {
+	tersambung: 'Kanal media sosial berhasil disambungkan lewat OAuth.',
+	pilih_halaman: 'Otorisasi OAuth berhasil. Pilih Page bisnis pada langkah berikutnya.'
+};
+
+export const oauthErrorMessages: Record<string, string> = {
+	dibatalkan: 'Otorisasi OAuth dibatalkan oleh pengguna.',
+	belum_dikonfigurasi: 'Penyedia OAuth belum dikonfigurasi pada server.',
+	state_tidak_valid: 'Sesi otorisasi OAuth tidak valid, kedaluwarsa, atau sudah dipakai.',
+	kode_ganda: 'Kode otorisasi OAuth sudah pernah digunakan.',
+	gagal_tukar_token: 'Gagal menukar kode otorisasi dengan penyedia OAuth.',
+	tidak_ada_halaman: 'Akun yang disambungkan tidak memiliki Page atau akun bisnis aktif.',
+	gagal_simpan: 'Gagal menyimpan sambungan kanal media sosial.'
+};
+
 export const socialChannelStatuses = [
 	'aktif',
 	'nonaktif',

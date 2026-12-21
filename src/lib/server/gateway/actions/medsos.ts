@@ -4,6 +4,7 @@ import {
 	requiresPageSelection,
 	socialChannelSettableStatuses,
 	socialChannelStatusLabels,
+	socialOAuthPlatforms,
 	socialPlatformLabels,
 	socialPlatforms
 } from '../../../medsos/posts.js';
@@ -147,10 +148,21 @@ const socialChannelSelectPage = define({
 			throw new ActionError('Hanya kanal berstatus Pilih Page yang bisa memilih Page');
 		}
 
+		const matchedPage = Array.isArray(existing.availablePages)
+			? existing.availablePages.find((p) => p.name === params.pageName || p.id === params.pageName)
+			: undefined;
+		const resolvedPageName = matchedPage ? matchedPage.name : params.pageName;
+
 		await db
 			.update(socialChannels)
 			.set({
-				pageName: params.pageName,
+				pageName: resolvedPageName,
+				...(matchedPage
+					? {
+							externalPageId: matchedPage.id,
+							externalAccountId: matchedPage.id
+						}
+					: {}),
 				status: 'aktif',
 				version: sql`${socialChannels.version} + 1`,
 				updatedAt: sql`now()`
@@ -166,7 +178,208 @@ const socialChannelSelectPage = define({
 			entityType: 'social_channel',
 			entityId: existing.id,
 			before: { status: existing.status, pageName: existing.pageName, version: existing.version },
-			after: { status: 'aktif', pageName: params.pageName, version: existing.version + 1 }
+			after: { status: 'aktif', pageName: resolvedPageName, version: existing.version + 1 }
+		};
+	}
+});
+
+const oauthPageSchema = z
+	.object({
+		id: text(128),
+		name: text(120),
+		username: optionalText(120).nullable().optional()
+	})
+	.strict();
+
+const socialChannelConnectOAuth = define({
+	type: 'social_channel.connect_oauth',
+	risk: 'R1',
+	userOnly: true,
+	schema: z
+		.object({
+			platform: z.enum(socialOAuthPlatforms),
+			channelId: z.uuid().optional(),
+			displayName: text(80),
+			handle: text(120),
+			externalAccountId: text(128),
+			availablePages: z.array(oauthPageSchema).max(25).default([]),
+			oauthScopes: optionalText(500),
+			tokenExpiresAt: isoDatetime.optional()
+		})
+		.strict(),
+	resolveBaseTargets: async (params, db) => {
+		if (params.channelId) {
+			return [{ table: 'social_channels', id: params.channelId }];
+		}
+		const [existing] = await db
+			.select({ id: socialChannels.id })
+			.from(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.platform, params.platform),
+					sql`lower(btrim(${socialChannels.handle})) = lower(btrim(${params.handle}))`
+				)
+			);
+		return existing ? [{ table: 'social_channels', id: existing.id }] : [];
+	},
+	describe: (params) => {
+		const platform = socialPlatformLabels[params.platform];
+		const needsPage = requiresPageSelection(params.platform);
+		return {
+			summary: `Sambungkan kanal ${platform} via OAuth: ${params.displayName} (${params.handle})`,
+			impacts: [
+				needsPage
+					? 'Menyimpan metadata kanal dari OAuth dan menunggu pemilihan Page sebelum aktif; tanpa posting keluar.'
+					: 'Mengaktifkan kanal dari OAuth untuk penjadwalan internal; tanpa posting keluar.',
+				'Token akses dan refresh disimpan terenkripsi di brankas terpisah, bukan di payload usulan.'
+			]
+		};
+	},
+	execute: async (db, params, context) => {
+		const needsPage = requiresPageSelection(params.platform);
+		if (needsPage && params.availablePages.length === 0) {
+			throw new ActionError('Akun tidak memiliki Page atau akun bisnis untuk dipilih');
+		}
+
+		const [existing] = params.channelId
+			? await db
+					.select()
+					.from(socialChannels)
+					.where(
+						and(
+							eq(socialChannels.workspaceId, context.workspaceId),
+							eq(socialChannels.id, params.channelId)
+						)
+					)
+					.for('update')
+			: await db
+					.select()
+					.from(socialChannels)
+					.where(
+						and(
+							eq(socialChannels.workspaceId, context.workspaceId),
+							eq(socialChannels.platform, params.platform),
+							sql`lower(btrim(${socialChannels.handle})) = lower(btrim(${params.handle}))`
+						)
+					)
+					.for('update');
+
+		if (params.channelId && !existing) {
+			throw new ActionError('Kanal tidak ditemukan');
+		}
+		if (existing && existing.platform !== params.platform) {
+			throw new ActionError('Platform kanal tidak sesuai dengan penyedia OAuth');
+		}
+
+		const normalizedPages = params.availablePages.map((p) => ({
+			id: p.id,
+			name: p.name,
+			...(p.username ? { username: p.username } : {})
+		}));
+
+		const matchedExistingPage =
+			needsPage && existing?.pageName
+				? normalizedPages.find(
+						(p) =>
+							(existing.externalPageId && p.id === existing.externalPageId) ||
+							p.name === existing.pageName
+					)
+				: undefined;
+
+		const nextPageName = needsPage ? (matchedExistingPage?.name ?? null) : null;
+		const nextPageId = needsPage ? (matchedExistingPage?.id ?? null) : null;
+		const nextStatus = needsPage && !nextPageName ? 'pilih_halaman' : 'aktif';
+		const tokenExpiresAt = params.tokenExpiresAt ? new Date(params.tokenExpiresAt) : null;
+
+		if (existing) {
+			try {
+				await db
+					.update(socialChannels)
+					.set({
+						displayName: params.displayName,
+						handle: params.handle,
+						pageName: nextPageName,
+						status: nextStatus,
+						note: null,
+						externalAccountId: nextPageId ?? params.externalAccountId,
+						externalPageId: nextPageId,
+						availablePages: normalizedPages,
+						tokenExpiresAt,
+						oauthConnectedAt: sql`now()`,
+						oauthScopes: params.oauthScopes ?? null,
+						version: sql`${socialChannels.version} + 1`,
+						updatedAt: sql`now()`
+					})
+					.where(
+						and(
+							eq(socialChannels.workspaceId, context.workspaceId),
+							eq(socialChannels.id, existing.id)
+						)
+					);
+			} catch (error) {
+				const pgCode =
+					(error as { code?: string; cause?: { code?: string } })?.code ??
+					(error as { cause?: { code?: string } })?.cause?.code;
+				if (pgCode === '23505') {
+					throw new ActionError('Handle kanal ini sudah dipakai oleh kanal lain');
+				}
+				throw error;
+			}
+			return {
+				entityType: 'social_channel',
+				entityId: existing.id,
+				before: {
+					status: existing.status,
+					handle: existing.handle,
+					pageName: existing.pageName,
+					version: existing.version
+				},
+				after: {
+					platform: params.platform,
+					displayName: params.displayName,
+					handle: params.handle,
+					pageName: nextPageName,
+					status: nextStatus,
+					version: existing.version + 1
+				}
+			};
+		}
+
+		const inserted = await db
+			.insert(socialChannels)
+			.values({
+				workspaceId: context.workspaceId,
+				platform: params.platform,
+				displayName: params.displayName,
+				handle: params.handle,
+				pageName: nextPageName,
+				status: nextStatus,
+				externalAccountId: params.externalAccountId,
+				externalPageId: nextPageId,
+				availablePages: normalizedPages,
+				tokenExpiresAt,
+				oauthConnectedAt: sql`now()`,
+				oauthScopes: params.oauthScopes ?? null,
+				...provenance(context)
+			})
+			.onConflictDoNothing()
+			.returning({ id: socialChannels.id });
+
+		if (!inserted[0]) {
+			throw new ActionError('Kanal dengan platform dan handle ini sudah terdaftar');
+		}
+
+		return {
+			entityType: 'social_channel',
+			entityId: inserted[0].id,
+			before: null,
+			after: {
+				platform: params.platform,
+				displayName: params.displayName,
+				handle: params.handle,
+				pageName: nextPageName,
+				status: nextStatus
+			}
 		};
 	}
 });
@@ -658,6 +871,7 @@ const socialPostCancel = define({
 
 export const medsosActions: ActionDefinition[] = [
 	socialChannelCreate,
+	socialChannelConnectOAuth,
 	socialChannelSelectPage,
 	socialChannelSetStatus,
 	socialPostCreateDraft,

@@ -86,4 +86,4 @@ Renderer Konva di worker menjalankan proses anak terpisah (`worker/konva-child.t
 
 ## Lisensi dan penghargaan
 
-AGPL-3.0, mengikuti frappe/crm. Pola dan komponen dari proyek terbuka lain (InvenTree, frappe/crm, frappe/hrms, Bigcapital, Postiz, shadcn-svelte, pdfme, Timefold, OR-Tools, MetaMCP, imapflow, mailparser, figcraft) beserta lisensinya dicantumkan di `NOTICE`.
+AGPL-3.0, mengikuti frappe/crm. Pola dan komponen dari proyek terbuka lain (InvenTree, frappe/crm, frappe/hrms, Bigcapital, shadcn-svelte, pdfme, Timefold, OR-Tools, MetaMCP, imapflow, mailparser, figcraft, better-auth, modelcontextprotocol/typescript-sdk) beserta lisensinya dicantumkan di `NOTICE`.

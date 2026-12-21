@@ -2,18 +2,26 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import AtSign from '@lucide/svelte/icons/at-sign';
+	import Camera from '@lucide/svelte/icons/camera';
 	import Landmark from '@lucide/svelte/icons/landmark';
 	import Mail from '@lucide/svelte/icons/mail';
 	import Megaphone from '@lucide/svelte/icons/megaphone';
 	import Plug from '@lucide/svelte/icons/plug';
 	import Plus from '@lucide/svelte/icons/plus';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Server from '@lucide/svelte/icons/server';
+	import Share2 from '@lucide/svelte/icons/share-2';
 	import ShieldAlert from '@lucide/svelte/icons/shield-alert';
 	import Store from '@lucide/svelte/icons/store';
+	import Terminal from '@lucide/svelte/icons/terminal';
+	import Video from '@lucide/svelte/icons/video';
+	import { cashAccountTypeLabels, cashAccountTypes } from '#lib/cash/ledger.js';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
+	import SocialConnectDialog from '#lib/components/koneksi/SocialConnectDialog.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -27,6 +35,14 @@
 		workerStateLabels
 	} from '#lib/connections/connectors.js';
 	import { dateLabel, formatDateTime } from '#lib/format.js';
+	import {
+		socialChannelSettableStatuses,
+		socialChannelStatusClasses,
+		socialChannelStatusLabels,
+		socialOAuthPlatforms,
+		socialPlatformLabels,
+		type SocialPlatform
+	} from '#lib/medsos/posts.js';
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -35,8 +51,29 @@
 	let mailboxHintInput = $state('');
 	let effectiveFromInput = $derived(data.today);
 
-	const doneMessage = $derived(form && 'done' in form ? form.done : undefined);
-	const errorMessage = $derived(form && 'message' in form ? form.message : undefined);
+	let connectOpen = $state(false);
+	let connectPlatform = $state<SocialPlatform>('instagram');
+	let connectMode = $state<'oauth' | 'mcp'>('oauth');
+
+	const doneMessage = $derived(form && 'done' in form ? form.done : (data.oauthDone ?? undefined));
+	const errorMessage = $derived(
+		form && 'message' in form ? form.message : (data.oauthError ?? undefined)
+	);
+	const createdToken = $derived(form && 'createdToken' in form ? form.createdToken : null);
+	const createdTokenLabel = $derived(
+		form && 'createdTokenLabel' in form ? form.createdTokenLabel : null
+	);
+	const createdTokenScope = $derived(
+		form && 'createdTokenScope' in form ? form.createdTokenScope : null
+	);
+	const activeMcpTokens = $derived(data.mcpTokens.filter((t) => !t.revokedAt));
+
+	const platformIcons: Record<SocialPlatform, typeof Camera> = {
+		facebook: Share2,
+		instagram: Camera,
+		threads: AtSign,
+		tiktok: Video
+	};
 
 	const withKey = () => {
 		return ({ formData }: { formData: FormData }) => {
@@ -46,6 +83,16 @@
 			};
 		};
 	};
+
+	function openConnectDialog(platform: SocialPlatform, mode: 'oauth' | 'mcp' = 'oauth') {
+		connectPlatform = platform;
+		connectMode = mode;
+		connectOpen = true;
+	}
+
+	function isOAuthChannel(platform: SocialPlatform) {
+		return (socialOAuthPlatforms as readonly string[]).includes(platform);
+	}
 </script>
 
 {#snippet emailRuleFields(
@@ -57,8 +104,8 @@
 )}
 	{#if data.cashAccounts.length === 0}
 		<p class="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
-			Belum ada rekening aktif. Tambahkan rekening kas atau bank di menu
-			<a href={resolve('/(app)/kas')} class="underline underline-offset-4">Kas</a> terlebih dulu.
+			Belum ada rekening aktif. Gunakan tombol <span class="font-medium">Tambah rekening</span> di bagian
+			Bank &amp; mutasi terlebih dulu.
 		</p>
 	{:else}
 		<Field label="Rekening kas atau bank" id="conn-account">
@@ -161,6 +208,56 @@
 	{/if}
 {/snippet}
 
+{#snippet addAccountButton(variant: 'default' | 'outline' = 'outline')}
+	<ActionSheet
+		label="Tambah rekening"
+		icon={Plus}
+		{variant}
+		title="Tambah rekening"
+		description="Buat rekening kas, bank, atau catatan saldo marketplace."
+		action="?/createAccount"
+		submitLabel="Simpan rekening"
+	>
+		{#snippet fields()}
+			<Field label="Nama rekening" id="acc-name">
+				<Input
+					id="acc-name"
+					name="name"
+					maxlength={80}
+					required
+					class="text-base md:text-sm"
+					placeholder="Mis. BCA Utama atau Kas toko"
+				/>
+			</Field>
+			<Field label="Jenis rekening" id="acc-type">
+				<Select id="acc-type" name="accountType" value="bank" class="text-base md:text-sm" required>
+					{#each cashAccountTypes as kind (kind)}
+						<option value={kind}>{cashAccountTypeLabels[kind]}</option>
+					{/each}
+				</Select>
+			</Field>
+			<Field label="4 digit terakhir rekening (opsional)" id="acc-last4">
+				<Input
+					id="acc-last4"
+					name="accountNumberLast4"
+					maxlength={8}
+					class="text-base md:text-sm"
+					placeholder="1234"
+				/>
+			</Field>
+			<Field label="Saldo awal (Rp)" id="acc-open">
+				<Input
+					id="acc-open"
+					name="openingBalanceIdr"
+					inputmode="numeric"
+					value="0"
+					class="text-base md:text-sm"
+				/>
+			</Field>
+		{/snippet}
+	</ActionSheet>
+{/snippet}
+
 {#snippet configureButton()}
 	<ActionSheet
 		label="Atur email mutasi bank"
@@ -183,14 +280,16 @@
 
 <ModulePage
 	title="Koneksi"
-	description="Sambungkan layanan agen, jalur mutasi kas, marketplace, dan media sosial."
+	description="Satu pintu untuk rekening kas/bank, kanal media sosial OAuth, MCP webapp, dan impor marketplace."
 	emptyTitle="Belum ada koneksi"
 	emptyDescription="Koneksi yang kamu aktifkan akan tampil di sini."
 	icon={Plug}
 	hasData={true}
 >
 	{#snippet actions()}
-		{@render configureButton()}
+		<Button type="button" class="h-11" onclick={() => openConnectDialog('instagram', 'oauth')}>
+			<Plus class="size-4" /> Sambungkan kanal / MCP
+		</Button>
 	{/snippet}
 
 	<div class="flex flex-col gap-4">
@@ -200,8 +299,8 @@
 		>
 			<ShieldAlert class="mt-0.5 size-5 shrink-0 text-foreground" />
 			<p>
-				Rahasia dan kunci API tidak disimpan atau ditampilkan di halaman ini. Isi email dan pesan
-				luar tidak pernah diperlakukan sebagai perintah agen.
+				Rahasia OAuth dan kata sandi IMAP disimpan terenkripsi di brankas server. Isi email dan
+				pesan luar tidak pernah diperlakukan sebagai perintah agen.
 			</p>
 		</div>
 
@@ -278,13 +377,41 @@
 				</div>
 			</section>
 
-			<section class="flex flex-col gap-3 rounded-xl border bg-card p-5">
-				<div class="flex items-center gap-2">
-					<Landmark class="size-5 text-muted-foreground" />
-					<h2 class="text-base font-semibold">Bank &amp; mutasi</h2>
+			<section id="bank-mutasi" class="flex flex-col gap-3 rounded-xl border bg-card p-5">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<div class="flex items-center gap-2">
+						<Landmark class="size-5 text-muted-foreground" />
+						<h2 class="text-base font-semibold">Bank &amp; mutasi</h2>
+					</div>
+					{@render addAccountButton(data.cashAccounts.length === 0 ? 'default' : 'outline')}
 				</div>
 				<Separator />
 				<div class="flex flex-col gap-3 text-sm">
+					{#if data.cashAccounts.length === 0}
+						<p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+							Belum ada rekening kas atau bank. Tambahkan rekening langsung di sini sebelum mengatur
+							mutasi email atau mencatat transaksi Kas.
+						</p>
+					{:else}
+						<div class="flex flex-wrap items-center justify-between gap-2">
+							<span class="text-xs font-medium text-muted-foreground">
+								{data.cashAccounts.length} rekening aktif
+							</span>
+							<a href={resolve('/(app)/kas')} class="text-xs underline underline-offset-4">
+								Lihat saldo &amp; transaksi di Kas
+							</a>
+						</div>
+						<ul class="flex flex-wrap gap-1.5">
+							{#each data.cashAccounts as acc (acc.id)}
+								<li class="rounded-lg border bg-muted/40 px-2.5 py-1 text-xs">
+									{acc.name}{acc.accountNumberLast4 ? ` · ${acc.accountNumberLast4}` : ''}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+
+					<Separator />
+
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<div class="flex flex-col gap-0.5">
 							<div class="flex items-center gap-2">
@@ -313,9 +440,14 @@
 					<Separator />
 
 					<div class="flex flex-col gap-2">
-						<div class="flex items-center gap-2">
-							<Mail class="size-4 text-muted-foreground" />
-							<span class="font-medium">Email notifikasi bank (hanya baca)</span>
+						<div class="flex flex-wrap items-center justify-between gap-2">
+							<div class="flex items-center gap-2">
+								<Mail class="size-4 text-muted-foreground" />
+								<span class="font-medium">Email notifikasi bank (hanya baca)</span>
+							</div>
+							{#if data.connectors.length > 0}
+								{@render configureButton()}
+							{/if}
 						</div>
 
 						{#if data.connectors.length === 0}
@@ -333,48 +465,47 @@
 										<div class="flex flex-wrap items-start justify-between gap-2">
 											<div class="flex flex-col gap-0.5">
 												<span class="font-medium">
-													{connector.accountName}{connector.accountNumberLast4
-														? ` · ${connector.accountNumberLast4}`
-														: ''}
+													{connector.accountName}
+													{connector.accountNumberLast4 ? ` · ${connector.accountNumberLast4}` : ''}
 												</span>
 												<span class="text-xs text-muted-foreground">
 													Pengirim: {connector.senderFilter}
 													{connector.mailboxHint ? ` · ${connector.mailboxHint}` : ''}
 												</span>
-												<span class="text-xs text-muted-foreground">
-													Mulai {dateLabel(connector.effectiveFrom)}
-												</span>
 												{#if connector.imapEmail}
 													<span class="text-xs text-muted-foreground">
-														Mailbox: {connector.imapEmail} ·
-														{connector.hasMailboxPassword
-															? 'App password tersimpan di brankas'
-															: 'App password belum disimpan'}
+														Mailbox: {connector.imapEmail} ({connector.imapHost}:{connector.imapPort})
+														· {connector.hasMailboxPassword
+															? 'App password tersimpan'
+															: 'Tanpa sandi'}
+													</span>
+												{:else}
+													<span class="text-xs text-muted-foreground">
+														Mailbox IMAP belum dihubungkan
 													</span>
 												{/if}
-												{#if connector.lastSyncedAt}
-													<span class="text-xs text-muted-foreground">
-														Sinkron {formatDateTime(connector.lastSyncedAt)} ·
-														{connector.lastImportedCount} cocok, {connector.lastSkippedCount} dilewati
-													</span>
+												<span class="text-xs text-muted-foreground">
+													Mulai {dateLabel(connector.effectiveFrom)}
+													{connector.lastSyncedAt
+														? ` · Terakhir sinkron ${formatDateTime(connector.lastSyncedAt)}`
+														: ''}
+													{connector.lastImportedCount > 0 || connector.lastSkippedCount > 0
+														? ` · ${connector.lastImportedCount} impor, ${connector.lastSkippedCount} dilewati`
+														: ''}
+												</span>
+												{#if connector.lastErrorReason}
+													<span class="text-xs text-destructive">{connector.lastErrorReason}</span>
 												{/if}
 											</div>
 											<span
-												class="rounded-full px-2.5 py-1 text-xs font-medium {connectorStatusClasses[
+												class="rounded-full px-2.5 py-0.5 text-xs font-medium {connectorStatusClasses[
 													connector.status
 												]}"
 											>
 												{connectorStatusLabels[connector.status]}
 											</span>
 										</div>
-										{#if connector.lastErrorReason}
-											<p
-												class="rounded-md border border-destructive/40 px-3 py-2 text-xs text-destructive"
-												role="alert"
-											>
-												{connector.lastErrorReason}
-											</p>
-										{/if}
+
 										<div class="flex flex-wrap gap-2">
 											<ActionSheet
 												label={connector.imapEmail ? 'Ubah mailbox' : 'Hubungkan mailbox'}
@@ -546,7 +677,7 @@
 						<div class="flex flex-col gap-0.5">
 							<span class="font-medium">API resmi Shopee · Tokopedia · TikTok Shop</span>
 							<span class="text-xs text-muted-foreground">
-								Memerlukan pendaftaran partner ISV resmi. Tidak ada formulir token palsu.
+								Belum tersedia · Butuh pendaftaran partner ISV resmi.
 							</span>
 						</div>
 						<span
@@ -558,44 +689,211 @@
 				</div>
 			</section>
 
-			<section class="flex flex-col gap-3 rounded-xl border bg-card p-5">
-				<div class="flex items-center gap-2">
-					<Megaphone class="size-5 text-muted-foreground" />
-					<h2 class="text-base font-semibold">Media sosial</h2>
+			<section id="media-sosial" class="flex flex-col gap-3 rounded-xl border bg-card p-5">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<div class="flex items-center gap-2">
+						<Megaphone class="size-5 text-muted-foreground" />
+						<h2 class="text-base font-semibold">Media sosial &amp; MCP</h2>
+					</div>
+					<Button
+						type="button"
+						variant="outline"
+						class="h-11"
+						onclick={() => openConnectDialog('instagram', 'oauth')}
+					>
+						<Plus class="size-4" /> Sambungkan
+					</Button>
 				</div>
 				<Separator />
-				<div class="flex flex-col gap-3 text-sm">
-					<div class="flex flex-wrap items-center justify-between gap-2">
-						<div class="flex flex-col gap-0.5">
-							<span class="font-medium">API resmi lewat Postiz</span>
-							<span class="text-xs text-muted-foreground">
-								Siapkan daftar kanal, draf posting, dan persetujuan jadwal di modul Medsos.
+
+				<div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+					{#each data.oauthProviders as provider (provider.platform)}
+						{@const Icon = platformIcons[provider.platform]}
+						{@const connectedCount = data.channels.filter(
+							(c) => c.platform === provider.platform && c.status === 'aktif'
+						).length}
+						<button
+							type="button"
+							class="flex min-h-20 flex-col items-start justify-between gap-2 rounded-xl border bg-muted/30 p-3 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+							onclick={() => openConnectDialog(provider.platform, 'oauth')}
+						>
+							<div class="flex w-full items-center justify-between">
+								<span class="flex size-8 items-center justify-center rounded-lg border bg-card">
+									<Icon class="size-4" />
+								</span>
+								{#if connectedCount > 0}
+									<span
+										class="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
+									>
+										{connectedCount} aktif
+									</span>
+								{:else if !provider.oauthSupported}
+									<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+										Segera
+									</span>
+								{:else if provider.sandbox}
+									<span
+										class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+									>
+										Sandbox
+									</span>
+								{:else}
+									<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+										Siap OAuth
+									</span>
+								{/if}
+							</div>
+							<span class="text-sm font-medium">{provider.label}</span>
+						</button>
+					{/each}
+
+					<button
+						type="button"
+						class="flex min-h-20 flex-col items-start justify-between gap-2 rounded-xl border bg-muted/30 p-3 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+						onclick={() => openConnectDialog('instagram', 'mcp')}
+					>
+						<div class="flex w-full items-center justify-between">
+							<span class="flex size-8 items-center justify-center rounded-lg border bg-card">
+								<Terminal class="size-4" />
+							</span>
+							<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+								{activeMcpTokens.length} aktif
 							</span>
 						</div>
-						<Button variant="outline" href={resolve('/(app)/medsos')} class="h-11">
-							Siapkan di Medsos
-							<ArrowRight class="size-4" />
-						</Button>
-					</div>
+						<span class="text-sm font-medium">MCP ke webapp</span>
+					</button>
+				</div>
 
+				{#if data.channels.length > 0}
 					<Separator />
+					<ul class="flex flex-col gap-2">
+						{#each data.channels as ch (ch.id)}
+							<li class="flex flex-col gap-2 rounded-lg border p-3 text-sm">
+								<div class="flex flex-wrap items-start justify-between gap-2">
+									<div class="min-w-0">
+										<p class="truncate font-medium">{ch.displayName}</p>
+										<p class="truncate text-xs text-muted-foreground">
+											{socialPlatformLabels[ch.platform]} · {ch.handle}
+											{ch.pageName ? ` · Page: ${ch.pageName}` : ''}
+										</p>
+										{#if ch.hasOAuthToken}
+											<p class="text-xs text-muted-foreground">OAuth tersimpan terenkripsi</p>
+										{/if}
+									</div>
+									<span
+										class="rounded-full px-2.5 py-0.5 text-xs font-medium {socialChannelStatusClasses[
+											ch.status
+										]}"
+									>
+										{socialChannelStatusLabels[ch.status]}
+									</span>
+								</div>
 
-					<div class="flex flex-col gap-1.5">
-						<div class="flex flex-wrap items-center justify-between gap-2">
-							<span class="font-medium">Otomasi browser</span>
-							<span
-								class="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground"
-							>
-								Nonaktif · Setelah MVP
-							</span>
-						</div>
-						<p class="text-xs text-destructive">
-							Peringatan: Otomasi browser melanggar ketentuan layanan Meta/TikTok dan berisiko akun
-							dibatasi atau diblokir permanen.
-						</p>
-					</div>
+								<div class="flex flex-wrap gap-2">
+									{#if ch.status === 'pilih_halaman'}
+										<ActionSheet
+											label="Pilih Page"
+											size="sm"
+											variant="outline"
+											title={`Pilih Page untuk ${ch.displayName}`}
+											description="Pilih Page atau akun bisnis yang akan dipakai untuk penjadwalan internal."
+											action="?/selectPage"
+											submitLabel="Simpan Page"
+										>
+											{#snippet fields()}
+												<input type="hidden" name="channelId" value={ch.id} />
+												{#if ch.availablePages.length > 0}
+													<Field label="Daftar Page dari OAuth" id={`oauth-page-${ch.id}`}>
+														<Select
+															id={`oauth-page-${ch.id}`}
+															name="pageName"
+															value={ch.availablePages[0]?.name ?? ''}
+															required
+														>
+															{#each ch.availablePages as page (page.id)}
+																<option value={page.name}>
+																	{page.name}{page.username ? ` (@${page.username})` : ''}
+																</option>
+															{/each}
+														</Select>
+													</Field>
+												{:else}
+													<Field label="Nama Page bisnis" id={`oauth-page-${ch.id}`}>
+														<Input
+															id={`oauth-page-${ch.id}`}
+															name="pageName"
+															required
+															maxlength={120}
+															placeholder="Nama Page"
+														/>
+													</Field>
+												{/if}
+											{/snippet}
+										</ActionSheet>
+									{:else if isOAuthChannel(ch.platform)}
+										<form method="POST" action="?/startOAuth">
+											<input type="hidden" name="platform" value={ch.platform} />
+											<input type="hidden" name="channelId" value={ch.id} />
+											<Button type="submit" size="sm" variant="outline" class="h-9">
+												<RefreshCw class="size-3.5" /> Sambung ulang OAuth
+											</Button>
+										</form>
+									{/if}
+									<ActionSheet
+										label="Ubah status"
+										size="sm"
+										variant="ghost"
+										title={`Status ${ch.displayName}`}
+										description="Atur keaktifan kanal untuk penjadwalan internal di Medsos."
+										action="?/setChannelStatus"
+										submitLabel="Simpan status"
+									>
+										{#snippet fields()}
+											<input type="hidden" name="channelId" value={ch.id} />
+											<Field label="Status kanal" id={`ch-st-${ch.id}`}>
+												<Select id={`ch-st-${ch.id}`} name="status" value={ch.status} required>
+													{#each socialChannelSettableStatuses as st (st)}
+														<option value={st}>{socialChannelStatusLabels[st]}</option>
+													{/each}
+												</Select>
+											</Field>
+											<Field label="Catatan (opsional)" id={`ch-note-${ch.id}`}>
+												<Input
+													id={`ch-note-${ch.id}`}
+													name="note"
+													value={ch.note ?? ''}
+													maxlength={300}
+												/>
+											</Field>
+										{/snippet}
+									</ActionSheet>
+								</div>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+
+				<div class="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+					<span class="text-xs text-muted-foreground">
+						Setelah kanal tersambung, susun jadwal posting di modul Medsos.
+					</span>
+					<Button variant="outline" size="sm" href={resolve('/(app)/medsos')} class="h-9">
+						Buka Medsos <ArrowRight class="size-3.5" />
+					</Button>
 				</div>
 			</section>
 		</div>
 	</div>
 </ModulePage>
+
+<SocialConnectDialog
+	bind:open={connectOpen}
+	bind:selectedPlatform={connectPlatform}
+	bind:selectedMode={connectMode}
+	providers={data.oauthProviders}
+	mcpTokens={data.mcpTokens}
+	{createdToken}
+	{createdTokenLabel}
+	{createdTokenScope}
+	errorMessage={errorMessage ?? null}
+/>

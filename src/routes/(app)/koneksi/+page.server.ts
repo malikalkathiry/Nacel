@@ -1,25 +1,47 @@
-import { fail } from '@sveltejs/kit';
+import { fail, redirect } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { imapSecretKind } from '#lib/connections/connectors.js';
+import { oauthDoneMessages, oauthErrorMessages, socialOAuthPlatforms } from '#lib/medsos/posts.js';
 import { config } from '#lib/server/config.js';
+import { hashMcpToken, mcpScopes, newMcpToken } from '#lib/server/connections/mcp.js';
 import { listConnectionsOverview } from '#lib/server/connections/read.js';
 import { workspaceConnectors } from '#lib/server/db/schema.js';
-import { formParams, handleUserForm } from '#lib/server/gateway/form.js';
+import { formParams, handleUserForm, parseRupiah } from '#lib/server/gateway/form.js';
 import { submitProposal } from '#lib/server/gateway/service.js';
+import {
+	listOAuthProviderStatuses,
+	OAuthFlowError,
+	startSocialOAuth
+} from '#lib/server/medsos/oauth.js';
 import { hasSecret, putSecret } from '#lib/server/vault/index.js';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
 	const overview = await locals.withWorkspace((db) => listConnectionsOverview(db));
+	const oauthDoneKey = url?.searchParams.get('oauth_done') ?? '';
+	const oauthErrorKey = url?.searchParams.get('oauth_error') ?? '';
 	return {
 		...overview,
+		oauthProviders: listOAuthProviderStatuses(config.oauthEnv),
+		oauthDone: oauthDoneMessages[oauthDoneKey] ?? null,
+		oauthError: oauthErrorMessages[oauthErrorKey] ?? null,
 		today
 	};
 };
 
 export const actions: Actions = {
+	createAccount: (event) =>
+		handleUserForm(
+			event,
+			'cash_account.create',
+			({ openingBalanceIdr, accountNumberLast4, ...rest }) => ({
+				...rest,
+				...(accountNumberLast4 ? { accountNumberLast4 } : {}),
+				openingBalanceIdr: parseRupiah(openingBalanceIdr ?? '0')
+			})
+		),
 	configureBankEmail: (event) =>
 		handleUserForm(
 			event,
@@ -129,5 +151,126 @@ export const actions: Actions = {
 		handleUserForm(event, 'connector.set_status', ({ connectorId, status }) => ({
 			connectorId,
 			status
-		}))
+		})),
+	startOAuth: async (event) => {
+		if (!event.locals.session) {
+			return fail(401, { message: 'Sesi tidak ditemukan.' });
+		}
+		const session = event.locals.session;
+		const data = await event.request.formData();
+		const parsed = z
+			.object({
+				platform: z.enum(socialOAuthPlatforms),
+				channelId: z.uuid().optional()
+			})
+			.safeParse({
+				platform: data.get('platform'),
+				channelId:
+					typeof data.get('channelId') === 'string' && data.get('channelId')
+						? data.get('channelId')
+						: undefined
+			});
+		if (!parsed.success) {
+			return fail(400, { message: 'Penyedia OAuth tidak valid.' });
+		}
+
+		let authUrl: string;
+		try {
+			const started = await event.locals.withWorkspace((db) =>
+				startSocialOAuth(
+					db,
+					{
+						workspaceId: session.workspaceId,
+						userId: session.userId,
+						sessionId: session.id
+					},
+					{
+						platform: parsed.data.platform,
+						channelId: parsed.data.channelId,
+						redirectUri: `${event.url.origin}/medsos/oauth/callback`
+					},
+					{ env: config.oauthEnv, keyRing: config.secretsKeyRing }
+				)
+			);
+			authUrl = started.authorizationUrl;
+		} catch (error) {
+			if (error instanceof OAuthFlowError) {
+				return fail(400, { message: error.message });
+			}
+			return fail(500, { message: 'Gagal memulai otorisasi OAuth.' });
+		}
+
+		redirect(303, authUrl);
+	},
+	selectPage: (event) => handleUserForm(event, 'social_channel.select_page'),
+	setChannelStatus: (event) =>
+		handleUserForm(event, 'social_channel.set_status', ({ channelId, status, note }) => ({
+			channelId,
+			status,
+			...(note !== undefined ? { note } : {})
+		})),
+	createMcpToken: async (event) => {
+		if (!event.locals.session) {
+			return fail(401, { message: 'Sesi tidak ditemukan.' });
+		}
+		const session = event.locals.session;
+		const data = await event.request.formData();
+		const label = typeof data.get('label') === 'string' ? data.get('label') : '';
+		const scopeRaw = typeof data.get('scope') === 'string' ? data.get('scope') : 'read';
+		const rawKey = data.get('idempotencyKey');
+		const idempotencyKey =
+			typeof rawKey === 'string' && z.uuid().safeParse(rawKey).success
+				? rawKey
+				: crypto.randomUUID();
+		const parsed = z
+			.object({
+				label: z.string().trim().min(1).max(80),
+				scope: z.enum(mcpScopes)
+			})
+			.safeParse({ label, scope: scopeRaw });
+		if (!parsed.success) {
+			return fail(400, { message: 'Nama atau cakupan token MCP tidak valid.' });
+		}
+
+		const plaintext = newMcpToken();
+		const tokenPrefix = plaintext.slice(0, 11);
+		const tokenHash = hashMcpToken(plaintext);
+
+		const outcome = await event.locals.withWorkspace((db) =>
+			submitProposal(
+				db,
+				{ workspaceId: session.workspaceId, actor: { type: 'user', id: session.userId } },
+				{
+					actionType: 'mcp_token.create',
+					params: {
+						label: parsed.data.label,
+						scope: parsed.data.scope,
+						tokenPrefix,
+						tokenHash,
+						expiresInDays: 90
+					},
+					idempotencyKey,
+					mode: 'direct'
+				}
+			)
+		);
+
+		if (outcome.kind === 'executed') {
+			return {
+				done: outcome.proposal.summary,
+				createdToken: plaintext,
+				createdTokenLabel: parsed.data.label,
+				createdTokenScope: parsed.data.scope
+			};
+		}
+		if (outcome.kind === 'rejected') {
+			return fail(outcome.code === 'invalid_params' ? 400 : 409, { message: outcome.message });
+		}
+		if (outcome.kind === 'failed') {
+			return fail(422, { message: outcome.proposal.error ?? 'Token MCP gagal dibuat.' });
+		}
+		return fail(409, { message: 'Pembuatan token MCP menunggu persetujuan.' });
+	},
+	revokeMcpToken: (event) =>
+		handleUserForm(event, 'mcp_token.revoke', ({ tokenId }) => ({ tokenId }))
 };

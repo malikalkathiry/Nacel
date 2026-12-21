@@ -9,7 +9,13 @@ import {
 	RATE_LIMIT_PEPPER,
 	SECRETS_KEY,
 	SECRETS_KEY_VERSION,
-	SECRETS_PREVIOUS_KEYS
+	SECRETS_PREVIOUS_KEYS,
+	META_CLIENT_ID,
+	META_CLIENT_SECRET,
+	META_OAUTH_BASE_URL,
+	TIKTOK_CLIENT_ID,
+	TIKTOK_CLIENT_SECRET,
+	TIKTOK_OAUTH_BASE_URL
 } from '$app/env/private';
 import { createSecretsKeyRingFromEnv } from './vault/crypto.js';
 
@@ -45,5 +51,15 @@ export const config = {
 			SECRETS_KEY_VERSION,
 			SECRETS_PREVIOUS_KEYS
 		});
+	},
+	get oauthEnv() {
+		return {
+			META_CLIENT_ID,
+			META_CLIENT_SECRET,
+			META_OAUTH_BASE_URL,
+			TIKTOK_CLIENT_ID,
+			TIKTOK_CLIENT_SECRET,
+			TIKTOK_OAUTH_BASE_URL
+		};
 	}
 };

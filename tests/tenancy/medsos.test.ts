@@ -15,6 +15,7 @@ import {
 	listSocialChannels,
 	listSocialPosts
 } from '../../src/lib/server/medsos/read.ts';
+import { actions as koneksiActions } from '../../src/routes/(app)/koneksi/+page.server.ts';
 import { actions as medsosActions } from '../../src/routes/(app)/medsos/+page.server.ts';
 import { actions as medsosDetailActions } from '../../src/routes/(app)/medsos/[id]/+page.server.ts';
 import { useDatabase } from '../support/database.ts';
@@ -116,19 +117,20 @@ describe('medsos kanal dan jadwal posting', () => {
 		const a = await setupTenant('medsos-iso-a');
 		const b = await setupTenant('medsos-iso-b');
 
-		const chA = await a.postList(medsosActions.createChannel, [
-			['platform', 'threads'],
-			['displayName', 'Threads Toko A'],
-			['handle', '@tokoa']
-		]);
-		expect((chA as { done?: string }).done).toContain('Threads Toko A');
+		expect('createChannel' in medsosActions).toBe(false);
+		const chA = await a.submit(a.user, 'social_channel.create', {
+			platform: 'threads',
+			displayName: 'Threads Toko A',
+			handle: '@tokoa'
+		});
+		expect(chA.kind).toBe('executed');
 
-		const chB = await b.postList(medsosActions.createChannel, [
-			['platform', 'tiktok'],
-			['displayName', 'TikTok Toko B'],
-			['handle', '@tokob']
-		]);
-		expect((chB as { done?: string }).done).toContain('TikTok Toko B');
+		const chB = await b.submit(b.user, 'social_channel.create', {
+			platform: 'tiktok',
+			displayName: 'TikTok Toko B',
+			handle: '@tokob'
+		});
+		expect(chB.kind).toBe('executed');
 
 		const channelsA = await a.run((db) => listSocialChannels(db));
 		const channelsB = await b.run((db) => listSocialChannels(db));
@@ -253,7 +255,7 @@ describe('medsos kanal dan jadwal posting', () => {
 		});
 		expect(schedWhilePilihPage.kind).toBe('failed');
 
-		const selectedPage = await t.postList(medsosActions.selectPage, [
+		const selectedPage = await t.postList(koneksiActions.selectPage, [
 			['channelId', ig.id],
 			['pageName', 'IG Bisnis Toko']
 		]);
@@ -299,11 +301,11 @@ describe('medsos kanal dan jadwal posting', () => {
 		const t = await setupTenant('medsos-stale');
 		const { prod, poster } = await createApprovedPoster(t, 'Poster R2');
 
-		await t.postList(medsosActions.createChannel, [
-			['platform', 'threads'],
-			['displayName', 'Threads R2'],
-			['handle', '@r2']
-		]);
+		await t.submit(t.user, 'social_channel.create', {
+			platform: 'threads',
+			displayName: 'Threads R2',
+			handle: '@r2'
+		});
 		const [ch] = await t.run((db) => listSocialChannels(db));
 
 		await t.postList(medsosActions.createPost, [

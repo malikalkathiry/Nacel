@@ -16,6 +16,7 @@ import {
 import { decideAndExecute, submitProposal } from '../../src/lib/server/gateway/service.ts';
 import type { GatewayOutcome } from '../../src/lib/server/gateway/types.ts';
 import { actions as kasActions } from '../../src/routes/(app)/kas/+page.server.ts';
+import { actions as koneksiActions } from '../../src/routes/(app)/koneksi/+page.server.ts';
 import { actions as kategoriActions } from '../../src/routes/(app)/kas/kategori/+page.server.ts';
 import { useDatabase } from '../support/database.ts';
 import { failureCode } from '../support/errors.ts';
@@ -195,9 +196,10 @@ describe('modul kas (rekening, kategori, transaksi)', () => {
 	it('menghitung saldo berjalan benar, menolak perubahan kategori salah arah, mendukung pencocokan & pembatalan, serta idempoten form', async () => {
 		const t = await tenant('kas-saldo');
 
+		expect('createAccount' in kasActions).toBe(false);
 		const key = crypto.randomUUID();
 		const r1 = await t.submit(
-			kasActions.createAccount,
+			koneksiActions.createAccount,
 			[
 				['name', 'Kas Utama'],
 				['accountType', 'kas'],
@@ -207,7 +209,7 @@ describe('modul kas (rekening, kategori, transaksi)', () => {
 		);
 		expect(r1.done).toContain('Kas Utama');
 		const r2 = await t.submit(
-			kasActions.createAccount,
+			koneksiActions.createAccount,
 			[
 				['name', 'Kas Utama'],
 				['accountType', 'kas'],

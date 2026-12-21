@@ -1,7 +1,19 @@
-import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, like, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
-import { posters, socialChannels, socialPosts, socialPostTargets } from '../db/schema.js';
-import type { SocialChannelStatus, SocialPlatform, SocialPostStatus } from '../../medsos/posts.js';
+import {
+	posters,
+	socialChannels,
+	socialPosts,
+	socialPostTargets,
+	workspaceSecrets
+} from '../db/schema.js';
+import {
+	medsosOAuthSecretKind,
+	type SocialChannelStatus,
+	type SocialOAuthPage,
+	type SocialPlatform,
+	type SocialPostStatus
+} from '../../medsos/posts.js';
 
 export const MEDSOS_POSTS_LIMIT = 200;
 
@@ -15,6 +27,13 @@ export type SocialChannelSummary = {
 	pageName: string | null;
 	status: SocialChannelStatus;
 	note: string | null;
+	externalAccountId: string | null;
+	externalPageId: string | null;
+	availablePages: SocialOAuthPage[];
+	tokenExpiresAt: Date | null;
+	oauthConnectedAt: Date | null;
+	oauthScopes: string | null;
+	hasOAuthToken: boolean;
 	version: number;
 	updatedAt: Date;
 };
@@ -54,26 +73,42 @@ export async function listSocialChannels(
 	if (filters.platform) conditions.push(eq(socialChannels.platform, filters.platform));
 	if (filters.status) conditions.push(eq(socialChannels.status, filters.status));
 
-	const rows = await db
-		.select({
-			id: socialChannels.id,
-			platform: socialChannels.platform,
-			displayName: socialChannels.displayName,
-			handle: socialChannels.handle,
-			pageName: socialChannels.pageName,
-			status: socialChannels.status,
-			note: socialChannels.note,
-			version: socialChannels.version,
-			updatedAt: socialChannels.updatedAt
-		})
-		.from(socialChannels)
-		.where(conditions.length > 0 ? and(...conditions) : undefined)
-		.orderBy(asc(socialChannels.createdAt), asc(socialChannels.displayName));
+	const [rows, secretKinds] = await Promise.all([
+		db
+			.select({
+				id: socialChannels.id,
+				platform: socialChannels.platform,
+				displayName: socialChannels.displayName,
+				handle: socialChannels.handle,
+				pageName: socialChannels.pageName,
+				status: socialChannels.status,
+				note: socialChannels.note,
+				externalAccountId: socialChannels.externalAccountId,
+				externalPageId: socialChannels.externalPageId,
+				availablePages: socialChannels.availablePages,
+				tokenExpiresAt: socialChannels.tokenExpiresAt,
+				oauthConnectedAt: socialChannels.oauthConnectedAt,
+				oauthScopes: socialChannels.oauthScopes,
+				version: socialChannels.version,
+				updatedAt: socialChannels.updatedAt
+			})
+			.from(socialChannels)
+			.where(conditions.length > 0 ? and(...conditions) : undefined)
+			.orderBy(asc(socialChannels.createdAt), asc(socialChannels.displayName)),
+		db
+			.select({ kind: workspaceSecrets.kind })
+			.from(workspaceSecrets)
+			.where(like(workspaceSecrets.kind, 'medsos_oauth:%'))
+	]);
+
+	const storedKinds = new Set(secretKinds.map((row) => row.kind));
 
 	return rows.map((row) => ({
 		...row,
 		platform: row.platform as SocialPlatform,
-		status: row.status as SocialChannelStatus
+		status: row.status as SocialChannelStatus,
+		availablePages: Array.isArray(row.availablePages) ? row.availablePages : [],
+		hasOAuthToken: storedKinds.has(medsosOAuthSecretKind(row.id))
 	}));
 }
 

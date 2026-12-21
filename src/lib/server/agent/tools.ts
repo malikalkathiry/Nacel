@@ -50,7 +50,12 @@ import { findAction } from '../gateway/registry.js';
 import { submitProposal } from '../gateway/service.js';
 import { maxR1WritesPerRun } from './limits.js';
 
-export type ToolContext = { workspaceId: string; runId: string };
+export type ToolContext = {
+	workspaceId: string;
+	runId: string | null;
+	mcpTokenId?: string;
+	mcpRequestId?: string;
+};
 export type ToolOutput =
 	{ ok: true; data: unknown; proposalId?: string } | { ok: false; error: string };
 
@@ -188,6 +193,16 @@ const schemas = {
 
 export type ToolName = keyof typeof schemas;
 export const toolNames = Object.keys(schemas) as ToolName[];
+
+const mutationToolSet = new Set<ToolName>([
+	'studio_create_design',
+	'studio_apply_ops',
+	'studio_render',
+	'studio_delete_design',
+	'submit_proposal'
+]);
+
+export const mcpReadOnlyToolNames = toolNames.filter((name) => !mutationToolSet.has(name));
 
 export function isToolName(value: string): value is ToolName {
 	return value in schemas;
@@ -768,24 +783,51 @@ async function submit(
 ) {
 	const definition = findAction(input.actionType);
 	if (definition?.risk === 'R1') {
-		const [{ count }] = await db
-			.select({ count: sql<number>`count(*)::int` })
-			.from(proposals)
-			.where(and(eq(proposals.runId, context.runId), eq(proposals.riskClass, 'R1')));
-		if (count >= maxR1WritesPerRun) {
-			return {
-				ok: false,
-				error: 'Batas aksi otomatis per percakapan tercapai. Ajukan lagi di pesan berikutnya.'
-			} as const;
+		if (context.runId) {
+			const [{ count }] = await db
+				.select({ count: sql<number>`count(*)::int` })
+				.from(proposals)
+				.where(and(eq(proposals.runId, context.runId), eq(proposals.riskClass, 'R1')));
+			if (count >= maxR1WritesPerRun) {
+				return {
+					ok: false,
+					error: 'Batas aksi otomatis per percakapan tercapai. Ajukan lagi di pesan berikutnya.'
+				} as const;
+			}
+		} else {
+			const [{ count }] = await db
+				.select({ count: sql<number>`count(*)::int` })
+				.from(proposals)
+				.where(
+					and(
+						eq(proposals.proposerType, 'agent'),
+						eq(proposals.riskClass, 'R1'),
+						sql`${proposals.createdAt} > now() - interval '1 hour'`
+					)
+				);
+			if (count >= maxR1WritesPerRun) {
+				return {
+					ok: false,
+					error: 'Batas aksi otomatis per jam untuk MCP tercapai.'
+				} as const;
+			}
 		}
 	}
-	const idempotencyKey = `agent:${createHash('sha256')
-		.update(`${context.runId}:${input.actionType}:${canonicalJson(input.params)}`)
+	const sourceScope = context.runId
+		? `agent:${context.runId}`
+		: `mcp:${context.mcpTokenId ?? 'anon'}:${context.mcpRequestId ?? crypto.randomUUID()}`;
+	const idempotencyKey = `${context.runId ? 'agent' : 'mcp'}:${createHash('sha256')
+		.update(`${sourceScope}:${input.actionType}:${canonicalJson(input.params)}`)
 		.digest('hex')}`;
 	const outcome = await submitProposal(
 		db,
 		{ workspaceId: context.workspaceId, actor: { type: 'agent', id: context.runId } },
-		{ actionType: input.actionType, params: input.params, idempotencyKey, runId: context.runId }
+		{
+			actionType: input.actionType,
+			params: input.params,
+			idempotencyKey,
+			...(context.runId ? { runId: context.runId } : {})
+		}
 	);
 	if (outcome.kind === 'rejected') return { ok: false, error: outcome.message } as const;
 	const { proposal } = outcome;

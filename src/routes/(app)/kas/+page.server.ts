@@ -31,16 +31,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 };
 
 export const actions: Actions = {
-	createAccount: (event) =>
-		handleUserForm(
-			event,
-			'cash_account.create',
-			({ openingBalanceIdr, accountNumberLast4, ...rest }) => ({
-				...rest,
-				...(accountNumberLast4 ? { accountNumberLast4 } : {}),
-				openingBalanceIdr: parseRupiah(openingBalanceIdr ?? '0')
-			})
-		),
 	archiveAccount: (event) =>
 		handleUserForm(event, 'cash_account.archive', ({ accountId }) => ({ accountId })),
 	recordIn: (event) =>

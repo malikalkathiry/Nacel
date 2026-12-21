@@ -832,6 +832,15 @@ export const socialChannels = pgTable(
 		pageName: text('page_name'),
 		status: text('status').notNull().default('aktif'),
 		note: text('note'),
+		externalAccountId: text('external_account_id'),
+		externalPageId: text('external_page_id'),
+		availablePages:
+			jsonb('available_pages').$type<
+				Array<{ id: string; name: string; username?: string | null }>
+			>(),
+		tokenExpiresAt: timestamp('token_expires_at', { withTimezone: true }),
+		oauthConnectedAt: timestamp('oauth_connected_at', { withTimezone: true }),
+		oauthScopes: text('oauth_scopes'),
 		version: integer('version').notNull().default(1),
 		createdByType: text('created_by_type'),
 		createdById: uuid('created_by_id'),
@@ -888,4 +897,44 @@ export const workspaceSecrets = pgTable(
 		rotatedAt: timestamp('rotated_at', { withTimezone: true })
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.kind] })]
+);
+
+export const socialOauthStates = pgTable(
+	'social_oauth_states',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		userId: uuid('user_id').notNull(),
+		sessionId: uuid('session_id').notNull(),
+		platform: text('platform').notNull(),
+		channelId: uuid('channel_id'),
+		stateHash: text('state_hash').notNull(),
+		verifierCiphertext: bytea('verifier_ciphertext'),
+		verifierNonce: bytea('verifier_nonce'),
+		verifierKeyVersion: integer('verifier_key_version'),
+		codeHash: text('code_hash'),
+		redirectUri: text('redirect_uri').notNull(),
+		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+		consumedAt: timestamp('consumed_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const workspaceMcpTokens = pgTable(
+	'workspace_mcp_tokens',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		label: text('label').notNull(),
+		scope: text('scope').notNull(),
+		tokenPrefix: text('token_prefix').notNull(),
+		tokenHash: text('token_hash').notNull(),
+		createdBy: uuid('created_by').notNull(),
+		lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+		revokedAt: timestamp('revoked_at', { withTimezone: true }),
+		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
 );
