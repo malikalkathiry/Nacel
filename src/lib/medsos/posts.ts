@@ -14,7 +14,7 @@ export function requiresPageSelection(platform: SocialPlatform) {
 	return platform === 'facebook';
 }
 
-export const socialOAuthPlatforms = ['facebook', 'instagram', 'tiktok'] as const;
+export const socialOAuthPlatforms = ['facebook', 'instagram', 'threads', 'tiktok'] as const;
 export type SocialOAuthPlatform = (typeof socialOAuthPlatforms)[number];
 
 export type SocialOAuthPage = {
@@ -255,7 +255,10 @@ export function channelMonitoringCapabilities(channel: {
 			['instagram_business_basic', 'instagram_business_manage_comments'],
 			['instagram_basic', 'instagram_manage_comments']
 		],
-		threads: [['threads_basic', 'threads_manage_replies']],
+		threads: [
+			['threads_basic', 'threads_read_replies'],
+			['threads_basic', 'threads_manage_replies']
+		],
 		tiktok: [['video.list']]
 	};
 
@@ -265,7 +268,10 @@ export function channelMonitoringCapabilities(channel: {
 			['instagram_business_basic', 'instagram_business_manage_comments'],
 			['instagram_basic', 'instagram_manage_comments']
 		],
-		threads: [['threads_basic', 'threads_manage_replies']],
+		threads: [
+			['threads_basic', 'threads_read_replies'],
+			['threads_basic', 'threads_manage_replies']
+		],
 		tiktok: [['user.info.basic']]
 	};
 

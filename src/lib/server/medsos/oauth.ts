@@ -31,6 +31,9 @@ export type OAuthEnv = {
 	INSTAGRAM_CLIENT_ID?: string;
 	INSTAGRAM_CLIENT_SECRET?: string;
 	INSTAGRAM_OAUTH_BASE_URL?: string;
+	THREADS_CLIENT_ID?: string;
+	THREADS_CLIENT_SECRET?: string;
+	THREADS_OAUTH_BASE_URL?: string;
 	TIKTOK_CLIENT_ID?: string;
 	TIKTOK_CLIENT_SECRET?: string;
 	TIKTOK_OAUTH_BASE_URL?: string;
@@ -336,6 +339,34 @@ export function getOAuthProviderConfig(
 		};
 	}
 
+	if (platform === 'threads') {
+		const clientId = env.THREADS_CLIENT_ID?.trim();
+		const clientSecret = env.THREADS_CLIENT_SECRET?.trim();
+		if (!clientId || !clientSecret) return null;
+		const base = cleanBaseUrl(env.THREADS_OAUTH_BASE_URL);
+		return {
+			platform: 'threads',
+			label: socialPlatformLabels.threads,
+			clientId,
+			clientSecret,
+			authUrl: base ? `${base}/oauth/authorize` : 'https://threads.com/oauth/authorize',
+			tokenUrl: base
+				? `${base}/oauth/access_token`
+				: 'https://graph.threads.com/oauth/access_token',
+			longLivedTokenUrl: base ? `${base}/access_token` : 'https://graph.threads.com/access_token',
+			refreshTokenUrl: base
+				? `${base}/refresh_access_token`
+				: 'https://graph.threads.com/refresh_access_token',
+			profileUrl: base
+				? `${base}/v1.0/me?fields=id,username,name`
+				: 'https://graph.threads.com/v1.0/me?fields=id,username,name',
+			scopes: ['threads_basic'],
+			monitoringScopes: ['threads_basic', 'threads_manage_insights', 'threads_read_replies'],
+			clientParamName: 'client_id',
+			usePkce: false
+		};
+	}
+
 	const clientId = env.TIKTOK_CLIENT_ID?.trim();
 	const clientSecret = env.TIKTOK_CLIENT_SECRET?.trim();
 	if (!clientId || !clientSecret) return null;
@@ -372,7 +403,9 @@ export function listOAuthProviderStatuses(
 				? env.TIKTOK_OAUTH_BASE_URL?.trim()
 				: platform === 'instagram'
 					? env.INSTAGRAM_OAUTH_BASE_URL?.trim()
-					: env.META_OAUTH_BASE_URL?.trim();
+					: platform === 'threads'
+						? env.THREADS_OAUTH_BASE_URL?.trim()
+						: env.META_OAUTH_BASE_URL?.trim();
 		const isCustomBase =
 			Boolean(resolved?.authUrl.includes('127.0.0.1')) ||
 			Boolean(resolved?.authUrl.includes('localhost')) ||
@@ -553,7 +586,7 @@ export async function consumeOAuthState(
 	}
 
 	let codeVerifier: string | null = null;
-	if (row.platform !== 'instagram') {
+	if (row.platform !== 'instagram' && row.platform !== 'threads') {
 		if (!row.verifierCiphertext || !row.verifierNonce || row.verifierKeyVersion === null) {
 			throw new OAuthFlowError(
 				'state_tidak_valid',
@@ -657,11 +690,43 @@ function normalizePermissionsValue(raw: unknown): string | null {
 	return cleanString(raw, 500);
 }
 
-async function exchangeInstagramCode(
+type MetaLongLivedPlatform = 'instagram' | 'threads';
+
+const metaLongLivedSpecs: Record<
+	MetaLongLivedPlatform,
+	{
+		grantExchange: string;
+		grantRefresh: string;
+		defaultLongUrl: string;
+		defaultRefreshUrl: string;
+		requireProfessionalAccount: boolean;
+		defaultScope: string | null;
+	}
+> = {
+	instagram: {
+		grantExchange: 'ig_exchange_token',
+		grantRefresh: 'ig_refresh_token',
+		defaultLongUrl: 'https://graph.instagram.com/access_token',
+		defaultRefreshUrl: 'https://graph.instagram.com/refresh_access_token',
+		requireProfessionalAccount: true,
+		defaultScope: null
+	},
+	threads: {
+		grantExchange: 'th_exchange_token',
+		grantRefresh: 'th_refresh_token',
+		defaultLongUrl: 'https://graph.threads.com/access_token',
+		defaultRefreshUrl: 'https://graph.threads.com/refresh_access_token',
+		requireProfessionalAccount: false,
+		defaultScope: 'threads_basic'
+	}
+};
+
+async function exchangeMetaLongLivedCode(
 	provider: OAuthProviderConfig,
 	input: { code: string; redirectUri: string },
 	allowInsecureLocalhostForTest: boolean
 ): Promise<ProviderExchangeResult> {
+	const spec = metaLongLivedSpecs[provider.platform as MetaLongLivedPlatform];
 	const cleanedCode = cleanAuthorizationCode(input.code);
 	const form = new URLSearchParams();
 	form.set('client_id', provider.clientId);
@@ -696,10 +761,11 @@ async function exchangeInstagramCode(
 		(typeof shortPayload.user_id === 'number' ? String(shortPayload.user_id) : null);
 	const grantedScopes =
 		normalizePermissionsValue(shortPayload.permissions) ??
-		normalizePermissionsValue(shortPayload.scope);
+		normalizePermissionsValue(shortPayload.scope) ??
+		spec.defaultScope;
 
-	const longUrl = new URL(provider.longLivedTokenUrl ?? 'https://graph.instagram.com/access_token');
-	longUrl.searchParams.set('grant_type', 'ig_exchange_token');
+	const longUrl = new URL(provider.longLivedTokenUrl ?? spec.defaultLongUrl);
+	longUrl.searchParams.set('grant_type', spec.grantExchange);
 	longUrl.searchParams.set('client_secret', provider.clientSecret);
 	longUrl.searchParams.set('access_token', shortAccessToken);
 
@@ -709,7 +775,10 @@ async function exchangeInstagramCode(
 		allowInsecureLocalhostForTest
 	);
 	if (longRes.status < 200 || longRes.status >= 300) {
-		throw new OAuthFlowError('gagal_tukar_token', 'Gagal menukar token jangka panjang Instagram.');
+		throw new OAuthFlowError(
+			'gagal_tukar_token',
+			`Gagal menukar token jangka panjang ${provider.label}.`
+		);
 	}
 
 	const longPayload = extractOAuthPayload(longRes.data, 'access_token');
@@ -717,7 +786,7 @@ async function exchangeInstagramCode(
 	if (!longAccessToken) {
 		throw new OAuthFlowError(
 			'gagal_tukar_token',
-			'Token akses jangka panjang tidak ditemukan dari Instagram.'
+			`Token akses jangka panjang tidak ditemukan dari ${provider.label}.`
 		);
 	}
 	const tokenType = cleanString(longPayload.token_type, 60) ?? 'Bearer';
@@ -744,23 +813,26 @@ async function exchangeInstagramCode(
 	}
 
 	const profileObj = extractOAuthPayload(profileRes.data);
-	const rawAccountType = cleanString(profileObj.account_type, 64);
-	const accountType = rawAccountType?.toUpperCase() ?? '';
-	if (accountType !== 'BUSINESS' && accountType !== 'MEDIA_CREATOR') {
-		throw new OAuthFlowError(
-			'akun_harus_profesional',
-			'Ubah akun menjadi Creator atau Business di pengaturan Instagram'
-		);
+	if (spec.requireProfessionalAccount) {
+		const rawAccountType = cleanString(profileObj.account_type, 64);
+		const accountType = rawAccountType?.toUpperCase() ?? '';
+		if (accountType !== 'BUSINESS' && accountType !== 'MEDIA_CREATOR') {
+			throw new OAuthFlowError(
+				'akun_harus_profesional',
+				'Ubah akun menjadi Creator atau Business di pengaturan Instagram'
+			);
+		}
 	}
 	const externalAccountId =
 		cleanString(profileObj.user_id, 128) ?? cleanString(profileObj.id, 128) ?? shortUserId;
 	const username = cleanString(profileObj.username, 120);
+	const profileName = cleanString(profileObj.name, 80);
 	if (!externalAccountId || !username) {
-		throw new OAuthFlowError('gagal_tukar_token', 'Profil akun Instagram tidak lengkap.');
+		throw new OAuthFlowError('gagal_tukar_token', `Profil akun ${provider.label} tidak lengkap.`);
 	}
 
 	const tokenPayloadJson = JSON.stringify({
-		platform: 'instagram',
+		platform: provider.platform,
 		accessToken: longAccessToken,
 		refreshToken: null,
 		tokenType,
@@ -770,8 +842,8 @@ async function exchangeInstagramCode(
 	});
 
 	return {
-		displayName: username.slice(0, 80),
-		handle: normalizeHandle(username, `@instagram_${externalAccountId.slice(0, 12)}`),
+		displayName: (profileName ?? username).slice(0, 80),
+		handle: normalizeHandle(username, `@${provider.platform}_${externalAccountId.slice(0, 12)}`),
 		externalAccountId,
 		availablePages: [],
 		oauthScopes: grantedScopes,
@@ -785,8 +857,8 @@ export async function exchangeCodeWithProvider(
 	input: { code: string; codeVerifier: string | null; redirectUri: string },
 	allowInsecureLocalhostForTest = false
 ): Promise<ProviderExchangeResult> {
-	if (provider.platform === 'instagram') {
-		return exchangeInstagramCode(provider, input, allowInsecureLocalhostForTest);
+	if (provider.platform === 'instagram' || provider.platform === 'threads') {
+		return exchangeMetaLongLivedCode(provider, input, allowInsecureLocalhostForTest);
 	}
 
 	const form = new URLSearchParams();
@@ -1034,15 +1106,15 @@ export async function completeSocialOAuthCallback(
 	};
 }
 
-export async function refreshInstagramLongLivedToken(
+async function refreshMetaLongLivedToken(
+	platform: MetaLongLivedPlatform,
 	provider: OAuthProviderConfig,
 	input: { accessToken: string },
 	allowInsecureLocalhostForTest = false
 ): Promise<{ accessToken: string; tokenType: string; expiresAt: string }> {
-	const refreshUrl = new URL(
-		provider.refreshTokenUrl ?? 'https://graph.instagram.com/refresh_access_token'
-	);
-	refreshUrl.searchParams.set('grant_type', 'ig_refresh_token');
+	const spec = metaLongLivedSpecs[platform];
+	const refreshUrl = new URL(provider.refreshTokenUrl ?? spec.defaultRefreshUrl);
+	refreshUrl.searchParams.set('grant_type', spec.grantRefresh);
 	refreshUrl.searchParams.set('access_token', input.accessToken);
 
 	const res = await oauthHttpJson(
@@ -1051,13 +1123,13 @@ export async function refreshInstagramLongLivedToken(
 		allowInsecureLocalhostForTest
 	);
 	if (res.status < 200 || res.status >= 300) {
-		throw new OAuthFlowError('gagal_tukar_token', 'Gagal memperbarui token Instagram.');
+		throw new OAuthFlowError('gagal_tukar_token', `Gagal memperbarui token ${provider.label}.`);
 	}
 
 	const payload = extractOAuthPayload(res.data, 'access_token');
 	const accessToken = cleanString(payload.access_token, 8000);
 	if (!accessToken) {
-		throw new OAuthFlowError('gagal_tukar_token', 'Token baru Instagram tidak valid.');
+		throw new OAuthFlowError('gagal_tukar_token', `Token baru ${provider.label} tidak valid.`);
 	}
 	const tokenType = cleanString(payload.token_type, 60) ?? 'Bearer';
 	const expiresIn =
@@ -1066,6 +1138,22 @@ export async function refreshInstagramLongLivedToken(
 			: 60 * 24 * 3600;
 	const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
 	return { accessToken, tokenType, expiresAt };
+}
+
+export function refreshInstagramLongLivedToken(
+	provider: OAuthProviderConfig,
+	input: { accessToken: string },
+	allowInsecureLocalhostForTest = false
+): Promise<{ accessToken: string; tokenType: string; expiresAt: string }> {
+	return refreshMetaLongLivedToken('instagram', provider, input, allowInsecureLocalhostForTest);
+}
+
+export function refreshThreadsLongLivedToken(
+	provider: OAuthProviderConfig,
+	input: { accessToken: string },
+	allowInsecureLocalhostForTest = false
+): Promise<{ accessToken: string; tokenType: string; expiresAt: string }> {
+	return refreshMetaLongLivedToken('threads', provider, input, allowInsecureLocalhostForTest);
 }
 
 export async function expireExpiredOAuthChannels(db: Database): Promise<number> {
