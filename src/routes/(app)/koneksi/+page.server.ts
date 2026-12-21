@@ -207,5 +207,13 @@ export const actions: Actions = {
 			channelId,
 			status,
 			...(note !== undefined ? { note } : {})
+		})),
+	updateMonitoring: (event) =>
+		handleUserForm(event, 'social_channel.update_monitoring', (_, data) => ({
+			channelId: typeof data.get('channelId') === 'string' ? data.get('channelId') : '',
+			monitorComments: data.get('monitorComments') === 'true',
+			monitorMentions: data.get('monitorMentions') === 'true',
+			monitorWeeklyInsights: data.get('monitorWeeklyInsights') === 'true',
+			allowSchedulePosts: data.get('allowSchedulePosts') === 'true'
 		}))
 };

@@ -14,6 +14,7 @@
 	import Field from '#lib/components/forms/Field.svelte';
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
+	import ChannelMonitoringSheet from '#lib/components/medsos/ChannelMonitoringSheet.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -46,6 +47,19 @@
 	const attentionChannels = $derived(
 		data.channels.filter((c) => c.status === 'perlu_sambung_ulang' || c.status === 'pilih_halaman')
 	);
+	const activeChannelsCount = $derived(data.channels.filter((c) => c.status === 'aktif').length);
+	const monitoringEnabledCount = $derived(
+		data.channels.filter((c) => c.monitorComments || c.monitorMentions || c.monitorWeeklyInsights)
+			.length
+	);
+	const schedulableChannelsCount = $derived(
+		data.channels.filter((c) => c.status === 'aktif' && c.allowSchedulePosts).length
+	);
+	const postStatusCounts = $derived({
+		draf: data.posts.filter((p) => p.status === 'draf').length,
+		terjadwal: data.posts.filter((p) => p.status === 'terjadwal').length,
+		terbit: data.posts.filter((p) => p.status === 'terbit').length
+	});
 	const hasActiveFilters = $derived(
 		data.query !== '' || data.channelId !== '' || data.status !== 'semua'
 	);
@@ -170,7 +184,7 @@
 								<span class="truncate text-xs text-muted-foreground">Page: {ch.pageName}</span>
 							{/if}
 						</div>
-						<div class="flex items-center justify-between gap-2">
+						<div class="flex flex-wrap items-center justify-between gap-2">
 							<span
 								class="rounded-full px-2 py-0.5 text-xs font-medium {socialChannelStatusClasses[
 									ch.status
@@ -178,14 +192,7 @@
 							>
 								{socialChannelStatusLabels[ch.status]}
 							</span>
-							<Button
-								href={`${resolve('/(app)/koneksi')}#media-sosial`}
-								variant="outline"
-								size="sm"
-								class="h-9"
-							>
-								{ch.status === 'pilih_halaman' ? 'Pilih Page di Koneksi' : 'Atur di Koneksi'}
-							</Button>
+							<ChannelMonitoringSheet channel={ch} providers={data.oauthProviders} />
 						</div>
 					</div>
 				{/each}
@@ -213,13 +220,14 @@
 							</span>
 						</div>
 						<div class="flex flex-wrap gap-2">
+							<ChannelMonitoringSheet channel={ch} providers={data.oauthProviders} />
 							<Button
 								href={`${resolve('/(app)/koneksi')}#media-sosial`}
-								variant="outline"
+								variant="ghost"
 								size="sm"
 								class="h-9"
 							>
-								{ch.status === 'pilih_halaman' ? 'Pilih Page di Koneksi' : 'Atur di Koneksi'}
+								{ch.status === 'pilih_halaman' ? 'Pilih Page di Koneksi' : 'Koneksi'}
 							</Button>
 						</div>
 					</li>
@@ -228,6 +236,56 @@
 		</aside>
 
 		<div class="flex min-w-0 flex-col gap-4">
+			<section
+				aria-label="Ringkasan pantauan kanal"
+				class="flex flex-col gap-3 rounded-xl border bg-card p-4"
+			>
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<div>
+						<h2 class="text-sm font-semibold">Hasil pantauan kanal</h2>
+						<p class="text-xs text-muted-foreground">
+							Hanya menampilkan data nyata dari basis data; tanpa angka perkiraan atau simulasi.
+						</p>
+					</div>
+					<span class="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
+						{activeChannelsCount} aktif · {schedulableChannelsCount} siap jadwal (R2)
+					</span>
+				</div>
+				<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+					<div class="rounded-lg border bg-muted/20 p-3">
+						<p class="text-xs text-muted-foreground">Draf posting</p>
+						<p class="mt-1 text-lg font-semibold tabular-nums">{postStatusCounts.draf}</p>
+					</div>
+					<div class="rounded-lg border bg-muted/20 p-3">
+						<p class="text-xs text-muted-foreground">Terjadwal (R2)</p>
+						<p class="mt-1 text-lg font-semibold tabular-nums">{postStatusCounts.terjadwal}</p>
+					</div>
+					<div class="rounded-lg border bg-muted/20 p-3">
+						<p class="text-xs text-muted-foreground">Terbit</p>
+						<p class="mt-1 text-lg font-semibold tabular-nums">{postStatusCounts.terbit}</p>
+					</div>
+					<div class="rounded-lg border bg-muted/20 p-3">
+						<p class="text-xs text-muted-foreground">Pantauan izin aktif</p>
+						<p class="mt-1 text-lg font-semibold tabular-nums">{monitoringEnabledCount}</p>
+					</div>
+				</div>
+				<div class="rounded-lg border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground">
+					{#if activeChannelsCount === 0}
+						Belum ada kanal aktif tersambung. Sambungkan akun resmi di Koneksi untuk mulai memantau
+						komentar, mention, dan insight mingguan.
+					{:else if monitoringEnabledCount === 0}
+						Kanal tersambung belum memiliki izin pantauan tambahan (komentar, mention, atau insight
+						mingguan) yang aktif. Gunakan <span class="font-medium text-foreground">
+							Atur pantauan
+						</span>
+						pada kanal untuk melihat izin yang dibutuhkan.
+					{:else}
+						Pantauan izin aktif pada {monitoringEnabledCount} kanal; belum ada catatan komentar, mention,
+						atau insight yang ditarik dari platform.
+					{/if}
+				</div>
+			</section>
+
 			<div class="flex flex-wrap items-center justify-between gap-2">
 				<div class="flex gap-1" role="group" aria-label="Pilih tampilan jadwal">
 					<Button
@@ -577,7 +635,9 @@
 							/>
 							<span class="min-w-0 flex-1 truncate">{ch.displayName}</span>
 							<span class="text-xs text-muted-foreground">
-								{socialChannelStatusLabels[ch.status]}
+								{socialChannelStatusLabels[ch.status]}{ch.allowSchedulePosts
+									? ''
+									: ' · jadwal nonaktif'}
 							</span>
 						</label>
 					{/each}

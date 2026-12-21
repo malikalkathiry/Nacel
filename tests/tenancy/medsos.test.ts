@@ -1,13 +1,21 @@
+import { randomBytes } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import {
+	channelMonitoringCapabilities,
+	medsosOAuthSecretKind
+} from '../../src/lib/medsos/posts.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import {
 	posters,
 	products,
 	proposals,
+	socialChannels,
 	socialPosts,
 	socialPostTargets
 } from '../../src/lib/server/db/schema.ts';
+import { createSecretsKeyRing } from '../../src/lib/server/vault/crypto.ts';
+import { putSecret } from '../../src/lib/server/vault/index.ts';
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
 import { decideAndExecute, submitProposal } from '../../src/lib/server/gateway/service.ts';
 import {
@@ -407,5 +415,141 @@ describe('medsos kanal dan jadwal posting', () => {
 		const cancelledView = await t.run((db) => getSocialPost(db, schedTarget.id));
 		expect(cancelledView?.status).toBe('dibatalkan');
 		expect(await t.run((db) => verifyAuditChain(db))).toMatchObject({ valid: true });
+	});
+
+	it('memvalidasi scope pantauan per kanal secara jujur, menolak pantauan tanpa izin, dan menjaga jadwal R2', async () => {
+		const a = await setupTenant('medsos-mon-a');
+		const b = await setupTenant('medsos-mon-b');
+
+		expect(
+			channelMonitoringCapabilities({
+				platform: 'facebook',
+				status: 'aktif',
+				hasOAuthToken: true,
+				oauthScopes: 'pages_show_list,pages_read_engagement'
+			}).weeklyInsights.available
+		).toBe(false);
+
+		expect(
+			channelMonitoringCapabilities({
+				platform: 'facebook',
+				status: 'aktif',
+				hasOAuthToken: true,
+				oauthScopes: 'pages_show_list,pages_read_engagement,read_insights'
+			}).weeklyInsights.available
+		).toBe(true);
+
+		expect(
+			channelMonitoringCapabilities({
+				platform: 'instagram',
+				status: 'aktif',
+				hasOAuthToken: true,
+				oauthScopes: 'instagram_basic,instagram_manage_insights'
+			}).weeklyInsights.available
+		).toBe(true);
+
+		expect(
+			channelMonitoringCapabilities({
+				platform: 'tiktok',
+				status: 'aktif',
+				hasOAuthToken: true,
+				oauthScopes: 'user.info.basic,video.list'
+			}).weeklyInsights.available
+		).toBe(true);
+
+		await a.submit(a.user, 'social_channel.create', {
+			platform: 'facebook',
+			displayName: 'Page Tanpa Insight',
+			handle: 'toko.fb.1',
+			pageName: 'Toko FB 1'
+		});
+		const [ch] = await a.run((db) => listSocialChannels(db));
+
+		const rejectComments = await a.submit(a.user, 'social_channel.update_monitoring', {
+			channelId: ch.id,
+			monitorComments: true,
+			monitorMentions: false,
+			monitorWeeklyInsights: false,
+			allowSchedulePosts: true
+		});
+		expect(rejectComments.kind).toBe('failed');
+
+		const rejectInsights = await a.submit(a.user, 'social_channel.update_monitoring', {
+			channelId: ch.id,
+			monitorComments: false,
+			monitorMentions: false,
+			monitorWeeklyInsights: true,
+			allowSchedulePosts: true
+		});
+		expect(rejectInsights.kind).toBe('failed');
+
+		const crossTenantUpdate = await b.submit(b.user, 'social_channel.update_monitoring', {
+			channelId: ch.id,
+			monitorComments: false,
+			monitorMentions: false,
+			monitorWeeklyInsights: false,
+			allowSchedulePosts: false
+		});
+		expect(crossTenantUpdate.kind).toBe('rejected');
+
+		const disableSchedule = (await a.postList(medsosActions.updateMonitoring, [
+			['channelId', ch.id],
+			['allowSchedulePosts', 'false']
+		])) as { done?: string };
+		expect(disableSchedule.done).toContain('Atur pantauan');
+
+		await a.postList(medsosActions.createPost, [
+			['title', 'Posting Diblokir Kanal'],
+			['caption', 'Kanal menolak penjadwalan'],
+			['channelIds', ch.id],
+			['scheduledLocal', '2099-12-30T10:00']
+		]);
+		const createdPost = (await a.run((db) => listSocialPosts(db)))[0];
+		const scheduleBlocked = await a.submit(a.user, 'social_post.schedule', {
+			postId: createdPost.id
+		});
+		expect(scheduleBlocked.kind).toBe('failed');
+
+		const ring = createSecretsKeyRing({ key: randomBytes(32).toString('base64'), version: 1 });
+		await a.run(async (db) => {
+			await putSecret(
+				db,
+				{
+					workspaceId: a.workspaceId,
+					kind: medsosOAuthSecretKind(ch.id),
+					label: 'FB Insight Test',
+					plaintext: JSON.stringify({ platform: 'facebook', accessToken: 'fb-tok-1' })
+				},
+				ring
+			);
+			await db
+				.update(socialChannels)
+				.set({ oauthScopes: 'pages_show_list,pages_read_engagement,read_insights' })
+				.where(eq(socialChannels.id, ch.id));
+		});
+
+		const enableInsightsAndSchedule = (await a.postList(koneksiActions.updateMonitoring, [
+			['channelId', ch.id],
+			['monitorWeeklyInsights', 'true'],
+			['allowSchedulePosts', 'true']
+		])) as { done?: string };
+		expect(enableInsightsAndSchedule.done).toContain('Atur pantauan');
+
+		const [updatedCh] = await a.run((db) => listSocialChannels(db));
+		expect(updatedCh.monitorWeeklyInsights).toBe(true);
+		expect(updatedCh.monitorComments).toBe(false);
+		expect(updatedCh.allowSchedulePosts).toBe(true);
+
+		const schedulePending = await a.submit(a.agent, 'social_post.schedule', {
+			postId: createdPost.id
+		});
+		expect(schedulePending.kind).toBe('pending');
+		if (schedulePending.kind !== 'pending') throw new Error('expected pending');
+		const approved = await a.approve(
+			schedulePending.proposal.id,
+			schedulePending.proposal.payloadHash
+		);
+		expect(approved.kind).toBe('executed');
+		expect(await a.run((db) => verifyAuditChain(db))).toMatchObject({ valid: true });
 	});
 });

@@ -34,6 +34,10 @@ export type SocialChannelSummary = {
 	oauthConnectedAt: Date | null;
 	oauthScopes: string | null;
 	hasOAuthToken: boolean;
+	monitorComments: boolean;
+	monitorMentions: boolean;
+	monitorWeeklyInsights: boolean;
+	allowSchedulePosts: boolean;
 	version: number;
 	updatedAt: Date;
 };
@@ -89,6 +93,10 @@ export async function listSocialChannels(
 				tokenExpiresAt: socialChannels.tokenExpiresAt,
 				oauthConnectedAt: socialChannels.oauthConnectedAt,
 				oauthScopes: socialChannels.oauthScopes,
+				monitorComments: socialChannels.monitorComments,
+				monitorMentions: socialChannels.monitorMentions,
+				monitorWeeklyInsights: socialChannels.monitorWeeklyInsights,
+				allowSchedulePosts: socialChannels.allowSchedulePosts,
 				version: socialChannels.version,
 				updatedAt: socialChannels.updatedAt
 			})

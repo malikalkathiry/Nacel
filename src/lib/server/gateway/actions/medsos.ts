@@ -1,15 +1,20 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+	channelMonitoringCapabilities,
+	medsosOAuthSecretKind,
 	requiresPageSelection,
 	socialChannelSettableStatuses,
 	socialChannelStatusLabels,
 	socialOAuthPlatforms,
 	socialPlatformLabels,
-	socialPlatforms
+	socialPlatforms,
+	type SocialChannelStatus,
+	type SocialPlatform
 } from '../../../medsos/posts.js';
 import type { Database } from '../../db/context.js';
 import { posters, socialChannels, socialPosts, socialPostTargets } from '../../db/schema.js';
+import { hasSecret } from '../../vault/index.js';
 import { ActionError, type ActionDefinition, type BaseTarget } from '../types.js';
 import { define, optionalText, provenance, text } from './shared.js';
 
@@ -452,6 +457,117 @@ const socialChannelSetStatus = define({
 	}
 });
 
+const socialChannelUpdateMonitoring = define({
+	type: 'social_channel.update_monitoring',
+	risk: 'R1',
+	userOnly: true,
+	schema: z
+		.object({
+			channelId: z.uuid(),
+			monitorComments: z.boolean(),
+			monitorMentions: z.boolean(),
+			monitorWeeklyInsights: z.boolean(),
+			allowSchedulePosts: z.boolean()
+		})
+		.strict(),
+	baseTargets: (params) => [{ table: 'social_channels', id: params.channelId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ displayName: socialChannels.displayName })
+			.from(socialChannels)
+			.where(eq(socialChannels.id, params.channelId));
+		const activeItems = [
+			params.monitorComments ? 'komentar baru' : null,
+			params.monitorMentions ? 'mention' : null,
+			params.monitorWeeklyInsights ? 'insight mingguan' : null,
+			params.allowSchedulePosts ? 'jadwal posting (R2)' : null
+		].filter((v): v is string => v !== null);
+		return {
+			summary: `Atur pantauan kanal ${row?.displayName ?? ''}`,
+			impacts: [
+				activeItems.length > 0
+					? `Aktifkan: ${activeItems.join(', ')}.`
+					: 'Nonaktifkan seluruh pantauan dan penjadwalan pada kanal ini.',
+				'Setiap penjadwalan posting ke luar tetap memerlukan persetujuan R2.'
+			]
+		};
+	},
+	execute: async (db, params, context) => {
+		const [existing] = await db
+			.select()
+			.from(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					eq(socialChannels.id, params.channelId)
+				)
+			)
+			.for('update');
+		if (!existing) throw new ActionError('Kanal tidak ditemukan');
+
+		const hasOAuthToken = await hasSecret(db, {
+			workspaceId: context.workspaceId,
+			kind: medsosOAuthSecretKind(existing.id)
+		});
+		const caps = channelMonitoringCapabilities({
+			platform: existing.platform as SocialPlatform,
+			status: existing.status as SocialChannelStatus,
+			hasOAuthToken,
+			oauthScopes: existing.oauthScopes
+		});
+
+		if (params.monitorComments && !caps.comments.available) {
+			throw new ActionError(
+				caps.comments.reason ?? 'Pantauan komentar baru membutuhkan izin tambahan'
+			);
+		}
+		if (params.monitorMentions && !caps.mentions.available) {
+			throw new ActionError(caps.mentions.reason ?? 'Pantauan mention membutuhkan izin tambahan');
+		}
+		if (params.monitorWeeklyInsights && !caps.weeklyInsights.available) {
+			throw new ActionError(
+				caps.weeklyInsights.reason ?? 'Pantauan insight mingguan membutuhkan izin tambahan'
+			);
+		}
+
+		await db
+			.update(socialChannels)
+			.set({
+				monitorComments: params.monitorComments,
+				monitorMentions: params.monitorMentions,
+				monitorWeeklyInsights: params.monitorWeeklyInsights,
+				allowSchedulePosts: params.allowSchedulePosts,
+				version: sql`${socialChannels.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					eq(socialChannels.id, params.channelId)
+				)
+			);
+
+		return {
+			entityType: 'social_channel',
+			entityId: existing.id,
+			before: {
+				monitorComments: existing.monitorComments,
+				monitorMentions: existing.monitorMentions,
+				monitorWeeklyInsights: existing.monitorWeeklyInsights,
+				allowSchedulePosts: existing.allowSchedulePosts,
+				version: existing.version
+			},
+			after: {
+				monitorComments: params.monitorComments,
+				monitorMentions: params.monitorMentions,
+				monitorWeeklyInsights: params.monitorWeeklyInsights,
+				allowSchedulePosts: params.allowSchedulePosts,
+				version: existing.version + 1
+			}
+		};
+	}
+});
+
 const socialPostCreateDraft = define({
 	type: 'social_post.create_draft',
 	risk: 'R1',
@@ -739,7 +855,11 @@ const socialPostSchedule = define({
 		}
 
 		const lockedChannels = await db
-			.select({ id: socialChannels.id, status: socialChannels.status })
+			.select({
+				id: socialChannels.id,
+				status: socialChannels.status,
+				allowSchedulePosts: socialChannels.allowSchedulePosts
+			})
 			.from(socialChannels)
 			.where(
 				and(
@@ -754,6 +874,9 @@ const socialPostSchedule = define({
 		}
 		if (lockedChannels.some((channel) => channel.status !== 'aktif')) {
 			throw new ActionError('Semua kanal target harus berstatus Aktif sebelum dijadwalkan');
+		}
+		if (lockedChannels.some((channel) => !channel.allowSchedulePosts)) {
+			throw new ActionError('Salah satu kanal target menonaktifkan penjadwalan posting');
 		}
 
 		if (existing.posterId) {
@@ -874,6 +997,7 @@ export const medsosActions: ActionDefinition[] = [
 	socialChannelConnectOAuth,
 	socialChannelSelectPage,
 	socialChannelSetStatus,
+	socialChannelUpdateMonitoring,
 	socialPostCreateDraft,
 	socialPostUpdateDraft,
 	socialPostSchedule,

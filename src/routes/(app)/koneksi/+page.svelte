@@ -21,6 +21,7 @@
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
 	import SocialConnectDialog from '#lib/components/koneksi/SocialConnectDialog.svelte';
+	import ChannelMonitoringSheet from '#lib/components/medsos/ChannelMonitoringSheet.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -780,6 +781,12 @@
 										{#if ch.hasOAuthToken}
 											<p class="text-xs text-muted-foreground">OAuth tersimpan terenkripsi</p>
 										{/if}
+										<p class="text-xs text-muted-foreground">
+											Jadwal posting (R2): {ch.allowSchedulePosts ? 'Diizinkan' : 'Nonaktif'}
+											{#if ch.monitorWeeklyInsights || ch.monitorComments || ch.monitorMentions}
+												· Pantauan aktif
+											{/if}
+										</p>
 									</div>
 									<span
 										class="rounded-full px-2.5 py-0.5 text-xs font-medium {socialChannelStatusClasses[
@@ -840,6 +847,11 @@
 											</Button>
 										</form>
 									{/if}
+									<ChannelMonitoringSheet
+										channel={ch}
+										providers={data.oauthProviders}
+										onReconnect={openConnectDialog}
+									/>
 									<ActionSheet
 										label="Ubah status"
 										size="sm"

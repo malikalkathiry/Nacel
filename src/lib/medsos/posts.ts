@@ -155,3 +155,102 @@ export function parseJakartaDatetimeLocal(raw: string | undefined) {
 	const parsed = Date.parse(trimmed);
 	return Number.isNaN(parsed) ? 'INVALID' : new Date(parsed).toISOString();
 }
+
+export type MonitoringCapability = {
+	available: boolean;
+	missingScopes: string[];
+	reason: string | null;
+};
+
+export type ChannelMonitoringCapabilities = {
+	comments: MonitoringCapability;
+	mentions: MonitoringCapability;
+	weeklyInsights: MonitoringCapability;
+	schedulePosts: MonitoringCapability;
+};
+
+export function parseOAuthScopes(oauthScopes: string | null | undefined): Set<string> {
+	if (!oauthScopes) return new Set();
+	return new Set(
+		oauthScopes
+			.split(/[\s,]+/)
+			.map((scope) => scope.trim().toLowerCase())
+			.filter((scope) => scope.length > 0)
+	);
+}
+
+export function channelMonitoringCapabilities(channel: {
+	platform: SocialPlatform;
+	status: SocialChannelStatus;
+	hasOAuthToken: boolean;
+	oauthScopes: string | null;
+}): ChannelMonitoringCapabilities {
+	const granted = parseOAuthScopes(channel.oauthScopes);
+	const isActiveOAuth = channel.status === 'aktif' && channel.hasOAuthToken;
+
+	const checkScopes = (scopeSets: string[][], requiresWebhook: boolean): MonitoringCapability => {
+		if (!isActiveOAuth) {
+			const needed = scopeSets[0] ?? [];
+			const missing = needed.filter((scope) => !granted.has(scope));
+			return {
+				available: false,
+				missingScopes: missing.length > 0 ? missing : needed,
+				reason:
+					channel.status === 'pilih_halaman'
+						? 'Butuh izin tambahan setelah memilih Page dan sambung OAuth aktif'
+						: 'Butuh izin tambahan (kanal belum tersambung aktif)'
+			};
+		}
+		if (requiresWebhook) {
+			const needed = scopeSets[0] ?? [];
+			const missing = needed.filter((scope) => !granted.has(scope));
+			return {
+				available: false,
+				missingScopes: missing.length > 0 ? missing : needed,
+				reason: 'Butuh izin tambahan dan webhook server (belum tersedia)'
+			};
+		}
+		const satisfied = scopeSets.some((required) => required.every((scope) => granted.has(scope)));
+		if (!satisfied) {
+			const missing = (scopeSets[0] ?? []).filter((scope) => !granted.has(scope));
+			return {
+				available: false,
+				missingScopes: missing,
+				reason:
+					missing.length > 0 ? `Butuh izin tambahan (${missing.join(', ')})` : 'Butuh izin tambahan'
+			};
+		}
+		return { available: true, missingScopes: [], reason: null };
+	};
+
+	const commentsByPlatform: Record<SocialPlatform, string[][]> = {
+		facebook: [['pages_read_engagement', 'pages_read_user_content']],
+		instagram: [['instagram_basic', 'instagram_manage_comments']],
+		threads: [['threads_basic', 'threads_manage_replies']],
+		tiktok: [['video.list']]
+	};
+
+	const mentionsByPlatform: Record<SocialPlatform, string[][]> = {
+		facebook: [['pages_read_user_content']],
+		instagram: [['instagram_basic', 'instagram_manage_comments']],
+		threads: [['threads_basic', 'threads_manage_replies']],
+		tiktok: [['user.info.basic']]
+	};
+
+	const insightsByPlatform: Record<SocialPlatform, string[][]> = {
+		facebook: [['read_insights', 'pages_read_engagement']],
+		instagram: [
+			['instagram_basic', 'instagram_manage_insights'],
+			['instagram_business_basic', 'instagram_business_manage_insights']
+		],
+		threads: [['threads_basic', 'threads_manage_insights']],
+		tiktok: [['user.info.basic', 'video.list']]
+	};
+
+	return {
+		comments: checkScopes(commentsByPlatform[channel.platform], true),
+		mentions: checkScopes(mentionsByPlatform[channel.platform], true),
+		weeklyInsights: checkScopes(insightsByPlatform[channel.platform], false),
+		schedulePosts: { available: true, missingScopes: [], reason: null }
+	};
+}
