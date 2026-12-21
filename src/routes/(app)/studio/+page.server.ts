@@ -1,6 +1,7 @@
 import { listPosters } from '#lib/server/catalog/read.js';
+import { handlePosterDeleteAction } from '#lib/server/studio/submit.js';
 import { aspectOf, findTemplate } from '#lib/studio/templates.js';
-import type { PageServerLoad } from './$types';
+import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, depends }) => {
 	depends('studio:daftar');
@@ -17,4 +18,8 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 					: aspectOf(poster.templateKey)
 		}))
 	};
+};
+
+export const actions: Actions = {
+	hapus: (event) => handlePosterDeleteAction(event)
 };

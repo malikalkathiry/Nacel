@@ -8,6 +8,7 @@
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import Redo2 from '@lucide/svelte/icons/redo-2';
 	import Shapes from '@lucide/svelte/icons/shapes';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Type from '@lucide/svelte/icons/type';
 	import Undo2 from '@lucide/svelte/icons/undo-2';
 	import Upload from '@lucide/svelte/icons/upload';
@@ -43,6 +44,7 @@
 		type StudioHistoryState
 	} from '#lib/studio/history.js';
 	import StudioAgentCommand from './StudioAgentCommand.svelte';
+	import PosterDeleteDialog from './PosterDeleteDialog.svelte';
 	import StudioCanvas from './StudioCanvas.svelte';
 	import StudioInspector from './StudioInspector.svelte';
 	import StudioShapeGlyph from './StudioShapeGlyph.svelte';
@@ -99,6 +101,7 @@
 	let saving = $state(false);
 	let rendering = $state(false);
 	let uploading = $state(false);
+	let deleteOpen = $state(false);
 	let feedback = $state('');
 	let errorMsg = $state('');
 	let zoom = $state(0.45);
@@ -691,6 +694,17 @@
 					Buat posting di Medsos
 				</Button>
 			{/if}
+			<Button
+				type="button"
+				variant="destructive"
+				class="h-10"
+				disabled={saving || rendering || poster.status === 'merender'}
+				onclick={() => {
+					deleteOpen = true;
+				}}
+			>
+				<Trash2 class="size-4" /> Hapus desain
+			</Button>
 		</div>
 	</header>
 
@@ -1075,3 +1089,10 @@
 		/>
 	</div>
 </div>
+
+<PosterDeleteDialog
+	target={{ id: poster.id, title: poster.title, status: poster.status, version: poster.version }}
+	bind:open={deleteOpen}
+	action="?/hapus"
+	onDeleted={() => goto(resolve('/(app)/studio'), { state: { dihapus: true } })}
+/>

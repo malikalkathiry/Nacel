@@ -7,6 +7,7 @@
 	import Select from '#lib/components/forms/Select.svelte';
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
+	import StokCsvImportDialog from '#lib/components/stok/StokCsvImportDialog.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { formatRupiah } from '#lib/format.js';
 	import { locationPaths as locationPathsOf } from '#lib/locations.js';
@@ -37,6 +38,7 @@
 		(filter === 'kedaluwarsa' && bucketsOf(product.id).some((b) => b.expired));
 	const locationPaths = $derived(locationPathsOf(data.locations));
 	const visible = $derived(data.products.filter(matches));
+	const existingSkus = $derived(data.products.map((p) => p.sku ?? '').filter(Boolean));
 	const formatDate = (value: string) =>
 		new Date(`${value}T00:00:00`).toLocaleDateString('id-ID', { dateStyle: 'medium' });
 </script>
@@ -51,11 +53,15 @@
 	hasData={data.products.length > 0 || data.locations.length > 0}
 >
 	{#snippet actions()}
+		<StokCsvImportDialog mode="products" action="?/importProducts" existingKeys={existingSkus} />
 		{@render addLocation()}
 		{@render addProduct()}
 	{/snippet}
 	{#snippet emptyAction()}
-		{@render addProduct()}
+		<div class="flex flex-wrap gap-2">
+			<StokCsvImportDialog mode="products" action="?/importProducts" existingKeys={existingSkus} />
+			{@render addProduct()}
+		</div>
 	{/snippet}
 
 	<SavedNotice done={form?.done} />

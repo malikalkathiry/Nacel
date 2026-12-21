@@ -5,6 +5,7 @@ declare global {
 	namespace App {
 		interface PageState {
 			dibuat?: boolean;
+			dihapus?: boolean;
 		}
 		interface Locals {
 			session: Session | null;

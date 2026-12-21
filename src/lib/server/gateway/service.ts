@@ -234,7 +234,7 @@ export async function submitProposal(
 	const described = await definition.describe(parsed.data, db);
 	const direct = input.mode === 'direct';
 	const risk = definition.resolveRisk
-		? await definition.resolveRisk(parsed.data, db)
+		? await definition.resolveRisk(parsed.data, db, actor)
 		: (definition.riskFor?.(parsed.data) ?? definition.risk);
 	const status: ProposalStatus = direct
 		? 'disetujui'

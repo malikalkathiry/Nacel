@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import { dashboardPeriods } from '#lib/dashboard.js';
 	import { formatRupiah } from '#lib/format.js';
 	import type { PageData } from './$types';
@@ -62,6 +63,11 @@
 	icon={LayoutDashboard}
 	{hasData}
 >
+	{#snippet emptyAction()}
+		<Button variant="outline" href={resolve('/(app)/koneksi')} class="h-11">
+			Atur rekening &amp; kanal di Koneksi
+		</Button>
+	{/snippet}
 	<nav class="flex flex-wrap items-center gap-2" aria-label="Periode ringkasan">
 		<span class="text-sm text-muted-foreground">Periode</span>
 		{#each dashboardPeriods as period (period)}

@@ -1,3 +1,4 @@
+import { handleCatalogImportAction } from '#lib/server/catalog/import-action.js';
 import { listLocations, listProducts, listStockBuckets } from '#lib/server/catalog/read.js';
 import { handleUserForm } from '#lib/server/gateway/form.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -44,5 +45,6 @@ export const actions: Actions = {
 				expiresOn
 			}),
 			{ qtyDelta: 'qty', reason: 'direction' }
-		)
+		),
+	importProducts: (event) => handleCatalogImportAction(event, 'catalog.import_products')
 };

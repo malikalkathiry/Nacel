@@ -8,12 +8,10 @@
 	import Banknote from '@lucide/svelte/icons/banknote';
 	import Check from '@lucide/svelte/icons/check';
 	import Link2 from '@lucide/svelte/icons/link-2';
-	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import {
 		cashAccountTypeLabels,
-		cashAccountTypes,
 		cashInKinds,
 		cashOutKinds,
 		cashTransactionKindLabels,
@@ -87,19 +85,27 @@
 	title="Kas & bank"
 	description="Rekening kas dan bank, uang masuk, uang keluar, dan pencocokan manual."
 	emptyTitle="Belum ada rekening kas"
-	emptyDescription="Tambahkan rekening kas atau bank pertamamu untuk mulai mencatat uang masuk dan keluar."
+	emptyDescription="Atur rekening kas atau bank lewat menu Koneksi untuk mulai mencatat uang masuk dan keluar."
 	icon={Banknote}
 	hasData={data.accounts.length > 0}
 >
 	{#snippet actions()}
-		{@render addAccount()}
+		<Button
+			variant={data.accounts.length > 0 ? 'outline' : 'default'}
+			href={`${resolve('/(app)/koneksi')}#bank-mutasi`}
+			class="h-11"
+		>
+			Atur rekening di Koneksi
+		</Button>
 		{#if data.accounts.length > 0}
 			{@render recordOut()}
 			{@render recordIn()}
 		{/if}
 	{/snippet}
 	{#snippet emptyAction()}
-		{@render addAccount()}
+		<Button href={`${resolve('/(app)/koneksi')}#bank-mutasi`} class="h-11">
+			Atur rekening di Koneksi
+		</Button>
 	{/snippet}
 
 	<SavedNotice done={form?.done} />
@@ -358,56 +364,6 @@
 		</ul>
 	{/if}
 </ModulePage>
-
-{#snippet addAccount()}
-	<ActionSheet
-		label="Tambah rekening"
-		icon={Plus}
-		variant={data.accounts.length > 0 ? 'outline' : 'default'}
-		title="Tambah rekening"
-		description="Buat rekening kas, bank, atau catatan saldo marketplace."
-		action="?/createAccount"
-		submitLabel="Simpan rekening"
-	>
-		{#snippet fields()}
-			<Field label="Nama rekening" id="acc-name">
-				<Input
-					id="acc-name"
-					name="name"
-					maxlength={80}
-					required
-					class="text-base md:text-sm"
-					placeholder="Mis. BCA Utama atau Kas toko"
-				/>
-			</Field>
-			<Field label="Jenis rekening" id="acc-type">
-				<Select id="acc-type" name="accountType" class="text-base md:text-sm" required>
-					{#each cashAccountTypes as kind (kind)}
-						<option value={kind}>{cashAccountTypeLabels[kind]}</option>
-					{/each}
-				</Select>
-			</Field>
-			<Field label="4 digit terakhir rekening (opsional)" id="acc-last4">
-				<Input
-					id="acc-last4"
-					name="accountNumberLast4"
-					maxlength={8}
-					class="text-base md:text-sm"
-					placeholder="1234"
-				/>
-			</Field>
-			<Field label="Saldo awal (Rp)" id="acc-open">
-				<Input
-					id="acc-open"
-					name="openingBalanceIdr"
-					inputmode="numeric"
-					value="0"
-					class="text-base md:text-sm"
-				/>
-			</Field>
-		{/snippet}
-	</ActionSheet>
-{/snippet}
 
 {#snippet recordIn()}
 	<ActionSheet

@@ -6,12 +6,14 @@
 	import Select from '#lib/components/forms/Select.svelte';
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
+	import StokCsvImportDialog from '#lib/components/stok/StokCsvImportDialog.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { formatRupiah } from '#lib/format.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	const existingSupplierNames = $derived(data.suppliers.map((s) => s.name));
 </script>
 
 <ModulePage
@@ -24,10 +26,22 @@
 	hasData={data.suppliers.length > 0}
 >
 	{#snippet actions()}
+		<StokCsvImportDialog
+			mode="suppliers"
+			action="?/importSuppliers"
+			existingKeys={existingSupplierNames}
+		/>
 		{@render addSupplier()}
 	{/snippet}
 	{#snippet emptyAction()}
-		{@render addSupplier()}
+		<div class="flex flex-wrap gap-2">
+			<StokCsvImportDialog
+				mode="suppliers"
+				action="?/importSuppliers"
+				existingKeys={existingSupplierNames}
+			/>
+			{@render addSupplier()}
+		</div>
 	{/snippet}
 
 	<SavedNotice done={form?.done} />

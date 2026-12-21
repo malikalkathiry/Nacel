@@ -5,11 +5,13 @@ import {
 	type ConnectorStatus
 } from '../../connections/connectors.js';
 import type { Database } from '../db/context.js';
+import { listSocialChannels } from '../medsos/read.js';
 import {
 	cashAccounts,
 	cashImportBatches,
 	salesImportBatches,
 	workspaceConnectors,
+	workspaceMcpTokens,
 	workspaceSecrets,
 	workspaces
 } from '../db/schema.js';
@@ -121,48 +123,72 @@ export async function listWorkspaceConnectors(db: Database) {
 }
 
 export async function listConnectionsOverview(db: Database) {
-	const [health, connectors, activeAccounts, latestCashImports, latestSalesImports] =
-		await Promise.all([
-			readWorkerHealth(db),
-			listWorkspaceConnectors(db),
-			db
-				.select({
-					id: cashAccounts.id,
-					name: cashAccounts.name,
-					accountType: cashAccounts.accountType,
-					accountNumberLast4: cashAccounts.accountNumberLast4
-				})
-				.from(cashAccounts)
-				.where(isNull(cashAccounts.archivedAt))
-				.orderBy(cashAccounts.name),
-			db
-				.select({
-					fileName: cashImportBatches.fileName,
-					status: cashImportBatches.status,
-					importedCount: cashImportBatches.importedCount,
-					createdAt: cashImportBatches.createdAt
-				})
-				.from(cashImportBatches)
-				.orderBy(desc(cashImportBatches.createdAt))
-				.limit(1),
-			db
-				.select({
-					channel: salesImportBatches.channel,
-					fileName: salesImportBatches.fileName,
-					status: salesImportBatches.status,
-					importedOrders: salesImportBatches.importedOrders,
-					createdAt: salesImportBatches.createdAt
-				})
-				.from(salesImportBatches)
-				.orderBy(desc(salesImportBatches.createdAt))
-				.limit(1)
-		]);
+	const [
+		health,
+		connectors,
+		activeAccounts,
+		latestCashImports,
+		latestSalesImports,
+		channels,
+		mcpTokens
+	] = await Promise.all([
+		readWorkerHealth(db),
+		listWorkspaceConnectors(db),
+		db
+			.select({
+				id: cashAccounts.id,
+				name: cashAccounts.name,
+				accountType: cashAccounts.accountType,
+				accountNumberLast4: cashAccounts.accountNumberLast4
+			})
+			.from(cashAccounts)
+			.where(isNull(cashAccounts.archivedAt))
+			.orderBy(cashAccounts.name),
+		db
+			.select({
+				fileName: cashImportBatches.fileName,
+				status: cashImportBatches.status,
+				importedCount: cashImportBatches.importedCount,
+				createdAt: cashImportBatches.createdAt
+			})
+			.from(cashImportBatches)
+			.orderBy(desc(cashImportBatches.createdAt))
+			.limit(1),
+		db
+			.select({
+				channel: salesImportBatches.channel,
+				fileName: salesImportBatches.fileName,
+				status: salesImportBatches.status,
+				importedOrders: salesImportBatches.importedOrders,
+				createdAt: salesImportBatches.createdAt
+			})
+			.from(salesImportBatches)
+			.orderBy(desc(salesImportBatches.createdAt))
+			.limit(1),
+		listSocialChannels(db),
+		db
+			.select({
+				id: workspaceMcpTokens.id,
+				label: workspaceMcpTokens.label,
+				scope: workspaceMcpTokens.scope,
+				tokenPrefix: workspaceMcpTokens.tokenPrefix,
+				lastUsedAt: workspaceMcpTokens.lastUsedAt,
+				revokedAt: workspaceMcpTokens.revokedAt,
+				expiresAt: workspaceMcpTokens.expiresAt,
+				createdAt: workspaceMcpTokens.createdAt
+			})
+			.from(workspaceMcpTokens)
+			.orderBy(desc(workspaceMcpTokens.createdAt))
+			.limit(20)
+	]);
 
 	return {
 		health,
 		connectors,
 		cashAccounts: activeAccounts,
 		latestCashImport: latestCashImports[0] ?? null,
-		latestSalesImport: latestSalesImports[0] ?? null
+		latestSalesImport: latestSalesImports[0] ?? null,
+		channels,
+		mcpTokens
 	};
 }

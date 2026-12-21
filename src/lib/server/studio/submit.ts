@@ -84,3 +84,25 @@ export async function handlePosterForm(
 		...extra(data)
 	});
 }
+
+export async function handlePosterDeleteAction(event: PosterEvent, routePosterId?: string) {
+	const data = await event.request.formData();
+	const key = z.uuid().safeParse(data.get('idempotencyKey'));
+	const rawPosterId = routePosterId ?? field(data, 'posterId');
+	const posterId = z.uuid().safeParse(rawPosterId);
+	const expectedVersion = Number(data.get('expectedVersion'));
+	const { session, withWorkspace } = event.locals;
+	if (
+		!key.success ||
+		!session ||
+		!posterId.success ||
+		!Number.isInteger(expectedVersion) ||
+		expectedVersion < 1
+	) {
+		return fail(400, { message: 'Permintaan hapus poster tidak valid.' });
+	}
+	return runUserAction(withWorkspace, session, 'studio.delete_design', key.data, {
+		posterId: posterId.data,
+		expectedVersion
+	});
+}

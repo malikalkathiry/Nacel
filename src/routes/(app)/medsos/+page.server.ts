@@ -72,25 +72,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 };
 
 export const actions: Actions = {
-	createChannel: (event) =>
-		handleUserForm(
-			event,
-			'social_channel.create',
-			({ platform, displayName, handle, pageName, note }) => ({
-				platform,
-				displayName,
-				handle,
-				...(pageName ? { pageName } : {}),
-				...(note ? { note } : {})
-			})
-		),
-	selectPage: (event) => handleUserForm(event, 'social_channel.select_page'),
-	setChannelStatus: (event) =>
-		handleUserForm(event, 'social_channel.set_status', ({ channelId, status, note }) => ({
-			channelId,
-			status,
-			...(note !== undefined ? { note } : {})
-		})),
 	createPost: (event) =>
 		handleUserForm(
 			event,

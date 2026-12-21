@@ -2,10 +2,12 @@
 	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import ActionForm from '#lib/components/forms/ActionForm.svelte';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
+	import PosterDeleteDialog from '#lib/components/studio/PosterDeleteDialog.svelte';
 	import PosterFields from '#lib/components/studio/PosterFields.svelte';
 	import StudioEditor from '#lib/components/studio/StudioEditor.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -16,6 +18,7 @@
 	let { data, form }: PageProps = $props();
 	const poster = $derived(data.poster);
 	const rendering = $derived(poster.status === 'antre' || poster.status === 'merender');
+	let deleteOpen = $state(false);
 
 	$effect(() => {
 		if (!rendering || poster.scene) return;
@@ -82,6 +85,17 @@
 						{/snippet}
 					</ActionSheet>
 				{/if}
+				<Button
+					type="button"
+					variant="destructive"
+					class="h-11"
+					disabled={poster.status === 'merender'}
+					onclick={() => {
+						deleteOpen = true;
+					}}
+				>
+					<Trash2 class="size-4" /> Hapus desain
+				</Button>
 			</div>
 		</header>
 
@@ -162,4 +176,10 @@
 			</section>
 		</div>
 	</div>
+	<PosterDeleteDialog
+		target={{ id: poster.id, title: poster.title, status: poster.status, version: poster.version }}
+		bind:open={deleteOpen}
+		action="?/hapus"
+		onDeleted={() => goto(resolve('/(app)/studio'), { state: { dihapus: true } })}
+	/>
 {/if}
