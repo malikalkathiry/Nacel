@@ -515,18 +515,11 @@
 													Pengirim: {connector.senderFilter}
 													{connector.mailboxHint ? ` · ${connector.mailboxHint}` : ''}
 												</span>
-												{#if connector.imapEmail}
-													<span class="text-xs text-muted-foreground">
-														Mailbox: {connector.imapEmail} ({connector.imapHost}:{connector.imapPort})
-														· {connector.hasMailboxPassword
-															? 'App password tersimpan'
-															: 'Tanpa sandi'}
-													</span>
-												{:else}
-													<span class="text-xs text-muted-foreground">
-														Mailbox IMAP belum dihubungkan
-													</span>
-												{/if}
+												<span class="text-xs text-muted-foreground">
+													{data.gmailConnected
+														? 'Sumber: Gmail tersambung (Composio)'
+														: 'Klik Sambungkan Gmail untuk mulai membaca mutasi'}
+												</span>
 												<span class="text-xs text-muted-foreground">
 													Mulai {dateLabel(connector.effectiveFrom)}
 													{connector.lastSyncedAt
@@ -550,84 +543,6 @@
 										</div>
 
 										<div class="flex flex-wrap gap-2">
-											<ActionSheet
-												label={connector.imapEmail ? 'Ubah mailbox' : 'Hubungkan mailbox'}
-												variant="outline"
-												title="Hubungkan mailbox"
-												description="Sambungkan kotak masuk IMAP baca-saja (INBOX). App password disimpan terenkripsi di brankas."
-												action="?/connectMailbox"
-												submitLabel="Simpan mailbox"
-											>
-												{#snippet fields()}
-													<input
-														type="hidden"
-														name="cashAccountId"
-														value={connector.cashAccountId}
-													/>
-													<Field label="Host IMAP" id={`imap-host-${connector.id}`}>
-														<Input
-															id={`imap-host-${connector.id}`}
-															name="host"
-															value={connector.imapHost ?? ''}
-															placeholder="imap.gmail.com"
-															class="h-11 text-base md:text-sm"
-															required
-														/>
-													</Field>
-													<Field label="Port IMAP" id={`imap-port-${connector.id}`}>
-														<Input
-															id={`imap-port-${connector.id}`}
-															name="port"
-															type="number"
-															min="1"
-															max="65535"
-															value={String(connector.imapPort ?? 993)}
-															class="h-11 text-base md:text-sm"
-															required
-														/>
-													</Field>
-													<Field label="Email mailbox" id={`imap-email-${connector.id}`}>
-														<Input
-															id={`imap-email-${connector.id}`}
-															name="email"
-															type="email"
-															value={connector.imapEmail ?? ''}
-															placeholder="mutasi@toko.id"
-															class="h-11 text-base md:text-sm"
-															required
-														/>
-													</Field>
-													<Field
-														label="App password"
-														id={`imap-pass-${connector.id}`}
-														hint={connector.hasMailboxPassword
-															? 'Kosongkan jika tidak ingin mengganti app password yang tersimpan.'
-															: 'Disimpan terenkripsi di brankas dan tidak pernah dikirim balik.'}
-													>
-														<Input
-															id={`imap-pass-${connector.id}`}
-															name="password"
-															type="password"
-															autocomplete="new-password"
-															placeholder={connector.hasMailboxPassword
-																? 'Kosongkan jika tetap'
-																: 'App password mailbox'}
-															class="h-11 text-base md:text-sm"
-															required={!connector.hasMailboxPassword}
-														/>
-													</Field>
-													<Field label="Keamanan sambungan" id={`imap-secure-${connector.id}`}>
-														<Select
-															id={`imap-secure-${connector.id}`}
-															name="secure"
-															value={connector.imapSecure ? 'true' : 'false'}
-														>
-															<option value="true">SSL/TLS langsung (port 993)</option>
-															<option value="false">STARTTLS (port 143)</option>
-														</Select>
-													</Field>
-												{/snippet}
-											</ActionSheet>
 											<ActionSheet
 												label="Ubah"
 												variant="outline"
