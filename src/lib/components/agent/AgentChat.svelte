@@ -31,8 +31,8 @@
 	let dragging = $state(false);
 	let sending = $state(false);
 	let deciding = $state(false);
-	let lastPrefill = prefill;
-	let draft = $state(prefill);
+	let lastPrefill = '';
+	let draft = $state('');
 	$effect(() => {
 		if (prefill !== lastPrefill) {
 			lastPrefill = prefill;

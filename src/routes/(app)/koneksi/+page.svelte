@@ -16,7 +16,6 @@
 	import Field from '#lib/components/forms/Field.svelte';
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
-	import SocialBrowserDialog from '#lib/components/koneksi/SocialBrowserDialog.svelte';
 	import SocialConnectDialog from '#lib/components/koneksi/SocialConnectDialog.svelte';
 	import SocialPlatformIcon from '#lib/components/koneksi/SocialPlatformIcon.svelte';
 	import ChannelMonitoringSheet from '#lib/components/medsos/ChannelMonitoringSheet.svelte';
@@ -33,7 +32,6 @@
 		workerStateLabels
 	} from '#lib/connections/connectors.js';
 	import { dateLabel, formatDateTime } from '#lib/format.js';
-	import { COMPANION_EXPERIMENT_WARNING } from '#lib/medsos/companion.js';
 	import {
 		socialChannelSettableStatuses,
 		socialChannelStatusClasses,
@@ -52,11 +50,6 @@
 
 	let connectOpen = $state(false);
 	let connectPlatform = $state<SocialPlatform>('instagram');
-	let browserOpen = $state(false);
-	let browserPlatform = $state<SocialPlatform>('instagram');
-	let browserChannelId = $state<string | null>(null);
-	let browserHandle = $state('');
-	let browserDisplayName = $state('');
 
 	const activeProviderOrder: SocialPlatform[] = ['instagram', 'threads', 'facebook', 'tiktok'];
 	const oauthCards = $derived(
@@ -81,10 +74,6 @@
 		) as Record<SocialPlatform, { active: number; reconnect: number }>
 	);
 
-	const browserConnectInfo = $derived(
-		form && 'browserConnect' in form ? form.browserConnect : null
-	);
-
 	const doneMessage = $derived(form && 'done' in form ? form.done : (data.oauthDone ?? undefined));
 	const errorMessage = $derived(
 		form && 'message' in form ? form.message : (data.oauthError ?? undefined)
@@ -102,17 +91,6 @@
 	function openConnectDialog(platform: SocialPlatform) {
 		connectPlatform = platform;
 		connectOpen = true;
-	}
-
-	function openBrowserDialog(
-		platform: SocialPlatform,
-		channel?: { id: string; handle: string; displayName: string }
-	) {
-		browserPlatform = platform;
-		browserChannelId = channel?.id ?? null;
-		browserHandle = channel?.handle ?? '';
-		browserDisplayName = channel?.displayName ?? '';
-		browserOpen = true;
 	}
 
 	function isOAuthChannel(platform: SocialPlatform) {
@@ -468,7 +446,14 @@
 						<div class="flex flex-wrap items-center justify-between gap-2">
 							<div class="flex items-center gap-2">
 								<Mail class="size-4 text-muted-foreground" />
-								<span class="font-medium">Email notifikasi bank (hanya baca)</span>
+								<span class="font-medium">Email notifikasi mutasi bank (hanya baca)</span>
+								{#if data.composioGmailConfigured}
+									<span
+										class="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
+									>
+										Gmail siap
+									</span>
+								{/if}
 							</div>
 							{#if data.connectors.length > 0}
 								{@render configureButton()}
@@ -771,7 +756,11 @@
 							</div>
 							{#if !provider.configured}
 								<p class="text-xs text-muted-foreground">
-									Belum disiapkan: aplikasi OAuth {provider.label} belum disiapkan di server.
+									Belum disiapkan: kunci {provider.label} belum diatur di server.
+								</p>
+							{:else if provider.platform === 'instagram'}
+								<p class="text-xs text-muted-foreground">
+									Harus akun Instagram Kreator atau Bisnis.
 								</p>
 							{/if}
 							<Button
@@ -790,83 +779,6 @@
 							</Button>
 						</div>
 					{/each}
-				</div>
-
-				<div
-					id="medsos-eksperimen"
-					class="flex flex-col gap-3 rounded-xl border border-sky-300/80 bg-sky-50/50 p-4 dark:border-sky-800 dark:bg-sky-950/20"
-				>
-					<div class="flex flex-wrap items-start justify-between gap-2">
-						<div class="flex flex-col gap-1">
-							<div class="flex flex-wrap items-center gap-2">
-								<h3 class="text-sm font-semibold">Mode pendamping lokal di browser perangkat (tanpa API resmi)</h3>
-								<span
-									class="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-900 dark:bg-sky-900/60 dark:text-sky-100"
-								>
-									Perangkat harus terus aktif
-								</span>
-								{#if !data.medsosBrowserEnabled}
-									<span
-										class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
-									>
-										Belum diaktifkan di server
-									</span>
-								{/if}
-							</div>
-							<p class="text-xs leading-relaxed text-sky-950/90 dark:text-sky-100/90">
-								{COMPANION_EXPERIMENT_WARNING} Pastikan perangkat tetap menyala dan aktif selama mode
-								ini digunakan.
-							</p>
-							<p class="text-[11px] text-muted-foreground">
-								Langkah singkat: 1) Buat kode pairing → 2) Jalankan pendamping &amp; login di profil
-								khusus Nacel → 3) Jalankan <span class="font-mono">--watch</span> di komputer Anda.
-							</p>
-						</div>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							class="h-11"
-							disabled={!data.medsosBrowserEnabled}
-							onclick={() => openBrowserDialog('instagram')}
-						>
-							Sambungkan pendamping lokal
-						</Button>
-					</div>
-
-					{#if browserConnectInfo}
-						<div
-							class="flex flex-col gap-2 rounded-lg border border-amber-400 bg-background p-3 text-xs"
-							role="status"
-						>
-							<p class="font-medium text-foreground">
-								Kode pairing sekali pakai untuk {socialPlatformLabels[browserConnectInfo.platform]}
-								({browserConnectInfo.handle}) · tampil sekali:
-							</p>
-							{#if browserConnectInfo.connectMode === 'upload'}
-								<p class="text-muted-foreground">
-									Mode lanjutan F dipilih: jalankan skrip unggah cookie sesi terenkripsi ke server:
-								</p>
-								<pre
-									class="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px]">node scripts/connect-social.ts --url {data.appOrigin} --platform {browserConnectInfo.platform} --code {browserConnectInfo.code}</pre>
-							{:else}
-								<p class="text-muted-foreground">
-									Jalankan di komputer Anda (Chromium profil khusus Nacel akan terbuka untuk login
-									termasuk 2FA; cookie tetap di komputer Anda):
-								</p>
-								<pre
-									class="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px]">node scripts/nacel-companion.ts --url {data.appOrigin} --code {browserConnectInfo.code}</pre>
-								<p class="text-muted-foreground">
-									Setelah login selesai, jalankan bacaan berkala (komputer harus menyala):
-									<span class="font-mono">node scripts/nacel-companion.ts --watch</span>
-								</p>
-							{/if}
-							<p class="text-[11px] text-muted-foreground">
-								Berlaku sampai {formatDateTime(browserConnectInfo.expiresAt)} dan otomatis hangus setelah
-								dipakai.
-							</p>
-						</div>
-					{/if}
 				</div>
 
 				{#if data.channels.length > 0}
@@ -947,24 +859,6 @@
 
 								<div class="flex flex-wrap gap-2">
 									{#if ch.connectionMode === 'browser_eksperimen'}
-										<Button
-											type="button"
-											size="sm"
-											variant={ch.status === 'perlu_verifikasi' ? 'default' : 'outline'}
-											class="h-9"
-											disabled={!data.medsosBrowserEnabled}
-											onclick={() =>
-												openBrowserDialog(ch.platform, {
-													id: ch.id,
-													handle: ch.handle,
-													displayName: ch.displayName
-												})}
-										>
-											<RefreshCw class="size-3.5" />
-											{ch.status === 'perlu_verifikasi'
-												? 'Verifikasi di komputer saya'
-												: 'Sambung ulang komputer'}
-										</Button>
 										{#if ch.hasCompanionToken || ch.hasBrowserSession}
 											<ActionSheet
 												label={ch.hasCompanionToken ? 'Putuskan pendamping' : 'Putuskan sesi'}
@@ -1087,13 +981,4 @@
 	providers={data.oauthProviders}
 	channels={data.channels}
 	errorMessage={errorMessage ?? null}
-/>
-
-<SocialBrowserDialog
-	bind:open={browserOpen}
-	bind:selectedPlatform={browserPlatform}
-	bind:channelId={browserChannelId}
-	bind:handleValue={browserHandle}
-	bind:displayNameValue={browserDisplayName}
-	enabled={data.medsosBrowserEnabled}
 />

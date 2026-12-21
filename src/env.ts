@@ -23,5 +23,10 @@ export const variables = defineEnvVars({
 	TIKTOK_CLIENT_ID: { schema: (value) => value },
 	TIKTOK_CLIENT_SECRET: { schema: (value) => value },
 	TIKTOK_OAUTH_BASE_URL: { schema: (value) => value },
-	MEDSOS_BROWSER_ENABLED: { schema: (value) => value === 'true' }
+	MEDSOS_BROWSER_ENABLED: { schema: (value) => value === 'true' },
+	COMPOSIO_API_KEY: { schema: (value) => value },
+	COMPOSIO_INSTAGRAM_AUTH_CONFIG_ID: { schema: (value) => value },
+	COMPOSIO_FACEBOOK_AUTH_CONFIG_ID: { schema: (value) => value },
+	COMPOSIO_GMAIL_AUTH_CONFIG_ID: { schema: (value) => value },
+	ZERNIO_API_KEY: { schema: (value) => value }
 });

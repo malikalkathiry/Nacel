@@ -19,6 +19,11 @@ import { socialChannels, socialOauthStates } from '../db/schema.js';
 import { submitProposal } from '../gateway/service.js';
 import { decryptSecret, encryptSecret, type SecretsKeyRing } from '../vault/crypto.js';
 import { putSecret } from '../vault/index.js';
+import {
+	completeManagedSocialOAuth,
+	getManagedBackendForPlatform,
+	startManagedSocialOAuth
+} from './managed-oauth.js';
 
 const oauthStateTtlMs = 10 * 60 * 1000;
 const oauthHttpTimeoutMs = 15_000;
@@ -37,6 +42,11 @@ export type OAuthEnv = {
 	TIKTOK_CLIENT_ID?: string;
 	TIKTOK_CLIENT_SECRET?: string;
 	TIKTOK_OAUTH_BASE_URL?: string;
+	COMPOSIO_API_KEY?: string;
+	COMPOSIO_INSTAGRAM_AUTH_CONFIG_ID?: string;
+	COMPOSIO_FACEBOOK_AUTH_CONFIG_ID?: string;
+	COMPOSIO_GMAIL_AUTH_CONFIG_ID?: string;
+	ZERNIO_API_KEY?: string;
 };
 
 export type OAuthScopePreset = 'basic' | 'monitoring';
@@ -395,7 +405,8 @@ export function listOAuthProviderStatuses(
 	return socialPlatforms.map((platform) => {
 		const oauthSupported = (socialOAuthPlatforms as readonly string[]).includes(platform);
 		const resolved = oauthSupported ? getOAuthProviderConfig(platform, env, overrides) : null;
-		const configured = Boolean(resolved);
+		const managedBackend = oauthSupported ? getManagedBackendForPlatform(platform, env) : null;
+		const configured = Boolean(resolved) || Boolean(managedBackend);
 		const customBase =
 			platform === 'tiktok'
 				? env.TIKTOK_OAUTH_BASE_URL?.trim()
@@ -413,7 +424,7 @@ export function listOAuthProviderStatuses(
 			label: socialPlatformLabels[platform],
 			oauthSupported,
 			configured,
-			sandbox: !configured || isCustomBase
+			sandbox: !configured || (!managedBackend && isCustomBase)
 		};
 	});
 }
@@ -456,7 +467,10 @@ export async function startSocialOAuth(
 	await purgeExpiredOAuthStates(db, context.workspaceId);
 
 	const provider = getOAuthProviderConfig(input.platform, options.env, options.providerOverrides);
-	if (!provider) {
+	const managedBackend = !provider
+		? getManagedBackendForPlatform(input.platform, options.env)
+		: null;
+	if (!provider && !managedBackend) {
 		throw new OAuthFlowError(
 			'belum_dikonfigurasi',
 			`Penyedia OAuth ${socialPlatformLabels[input.platform]} belum dikonfigurasi.`
@@ -485,7 +499,7 @@ export async function startSocialOAuth(
 
 	const state = randomBytes(32).toString('base64url');
 	const stateHash = sha256Hex(state);
-	const codeVerifier = provider.usePkce ? generatePkceVerifier() : null;
+	const codeVerifier = provider?.usePkce ? generatePkceVerifier() : null;
 	const codeChallenge = codeVerifier ? pkceChallengeS256(codeVerifier) : null;
 	const encryptedVerifier = codeVerifier
 		? encryptSecret(
@@ -513,13 +527,35 @@ export async function startSocialOAuth(
 		expiresAt
 	});
 
-	const requestedScopes =
-		input.scopePreset === 'monitoring' && provider.monitoringScopes
-			? provider.monitoringScopes
-			: provider.scopes;
+	if (!provider && managedBackend) {
+		try {
+			const authorizationUrl = await startManagedSocialOAuth(
+				input.platform,
+				options.env ?? {},
+				{
+					workspaceId: context.workspaceId,
+					redirectUri: input.redirectUri,
+					state
+				}
+			);
+			if (authorizationUrl) {
+				return { authorizationUrl, state };
+			}
+		} catch (error) {
+			throw new OAuthFlowError(
+				'gagal_tukar_token',
+				error instanceof Error ? error.message : 'Gagal memulai otorisasi OAuth.'
+			);
+		}
+	}
 
-	const authUrl = new URL(provider.authUrl);
-	authUrl.searchParams.set(provider.clientParamName, provider.clientId);
+	const requestedScopes =
+		input.scopePreset === 'monitoring' && provider!.monitoringScopes
+			? provider!.monitoringScopes
+			: provider!.scopes;
+
+	const authUrl = new URL(provider!.authUrl);
+	authUrl.searchParams.set(provider!.clientParamName, provider!.clientId);
 	authUrl.searchParams.set('redirect_uri', input.redirectUri);
 	authUrl.searchParams.set('response_type', 'code');
 	authUrl.searchParams.set('scope', requestedScopes.join(','));
@@ -992,6 +1028,9 @@ export async function completeSocialOAuthCallback(
 		state?: string | null;
 		code?: string | null;
 		error?: string | null;
+		via?: string | null;
+		connectedAccountId?: string | null;
+		accountId?: string | null;
 	},
 	options: OAuthExecutionOptions
 ): Promise<{
@@ -1005,7 +1044,12 @@ export async function completeSocialOAuthCallback(
 		throw new OAuthFlowError(code, 'Otorisasi OAuth dibatalkan atau ditolak penyedia.');
 	}
 	const rawState = input.state?.trim() ?? '';
-	const rawCode = cleanAuthorizationCode(input.code ?? '');
+	const isManagedCallback = input.via === 'composio' || input.via === 'zernio';
+	const rawCode =
+		cleanAuthorizationCode(input.code ?? '') ||
+		(isManagedCallback
+			? cleanAuthorizationCode(input.connectedAccountId ?? input.accountId ?? 'managed')
+			: '');
 	if (!rawState || rawState.length > 256 || !rawCode || rawCode.length > 2048) {
 		throw new OAuthFlowError('state_tidak_valid', 'Parameter callback OAuth tidak lengkap.');
 	}
@@ -1026,22 +1070,33 @@ export async function completeSocialOAuthCallback(
 		options.env,
 		options.providerOverrides
 	);
-	if (!provider) {
+	const managedBackend = !provider
+		? getManagedBackendForPlatform(consumed.platform, options.env)
+		: null;
+	if (!provider && !managedBackend) {
 		throw new OAuthFlowError(
 			'belum_dikonfigurasi',
 			`Penyedia OAuth ${socialPlatformLabels[consumed.platform]} belum dikonfigurasi.`
 		);
 	}
 
-	const exchanged = await exchangeCodeWithProvider(
-		provider,
-		{
-			code: rawCode,
-			codeVerifier: consumed.codeVerifier,
-			redirectUri: consumed.redirectUri
-		},
-		options.allowInsecureLocalhostForTest ?? false
-	);
+	const exchanged = provider
+		? await exchangeCodeWithProvider(
+				provider,
+				{
+					code: rawCode,
+					codeVerifier: consumed.codeVerifier,
+					redirectUri: consumed.redirectUri
+				},
+				options.allowInsecureLocalhostForTest ?? false
+			)
+		: await completeManagedSocialOAuth(consumed.platform, options.env ?? {}, {
+				workspaceId: context.workspaceId,
+				via: input.via,
+				code: input.code,
+				connectedAccountId: input.connectedAccountId,
+				accountId: input.accountId
+			});
 
 	const saved = await runWorkspace(async (db) => {
 		const outcome = await submitProposal(

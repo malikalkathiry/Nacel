@@ -21,7 +21,12 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 			{
 				state: url.searchParams.get('state'),
 				code: url.searchParams.get('code'),
-				error: url.searchParams.get('error')
+				error: url.searchParams.get('error'),
+				via: url.searchParams.get('via'),
+				connectedAccountId:
+					url.searchParams.get('connected_account_id') ??
+					url.searchParams.get('connectedAccountId'),
+				accountId: url.searchParams.get('accountId')
 			},
 			{
 				env: config.oauthEnv,

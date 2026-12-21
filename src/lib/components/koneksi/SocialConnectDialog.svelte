@@ -41,11 +41,10 @@
 
 	const platformRequirements: Record<SocialOAuthPlatform, string> = {
 		instagram:
-			'Akun Instagram harus bertipe Business atau Creator (akun profesional). Tidak memerlukan Facebook Page.',
-		threads:
-			'Masuk dengan akun Threads Anda (dalam mode pengembangan, undang akun sebagai Threads Tester di aplikasi Meta dan terima undangan di pengaturan Threads).',
+			'Wajib akun Instagram Kreator atau Bisnis (akun profesional, bukan akun pribadi). Tidak memerlukan Facebook Page.',
+		threads: 'Masuk dengan akun Threads Anda.',
 		facebook: 'Masuk memakai akun Facebook yang menjadi pengelola (admin) Facebook Page toko Anda.',
-		tiktok: 'Masuk memakai akun TikTok bisnis atau kreator yang ingin Anda pantau atau jadwalkan.'
+		tiktok: 'Masuk memakai akun TikTok Bisnis atau Kreator yang ingin Anda pantau atau jadwalkan.'
 	};
 
 	const activePlatform = $derived<SocialOAuthPlatform>(

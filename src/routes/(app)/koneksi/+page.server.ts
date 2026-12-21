@@ -32,6 +32,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		oauthDone: oauthDoneMessages[oauthDoneKey] ?? null,
 		oauthError: oauthErrorMessages[oauthErrorKey] ?? null,
 		medsosBrowserEnabled: config.medsosBrowserEnabled,
+		composioGmailConfigured: config.composioGmailConfigured,
 		appOrigin: url?.origin ?? '',
 		today
 	};
