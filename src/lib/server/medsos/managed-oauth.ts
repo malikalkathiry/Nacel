@@ -261,3 +261,80 @@ export async function completeManagedSocialOAuth(
 		})
 	};
 }
+
+export async function startComposioGmailOAuth(
+	env: ManagedOAuthEnv,
+	input: { workspaceId: string; redirectUri: string; state: string }
+): Promise<string> {
+	const apiKey = env.COMPOSIO_API_KEY?.trim();
+	const authConfigId = env.COMPOSIO_GMAIL_AUTH_CONFIG_ID?.trim();
+	if (!apiKey || !authConfigId) {
+		throw new Error('Konfigurasi Gmail Composio belum diatur di server.');
+	}
+	const callbackUrl = buildCallbackWithParams(input.redirectUri, {
+		state: input.state
+	});
+	const { status, data } = await fetchJson(`${COMPOSIO_BASE}/connected_accounts/link`, {
+		method: 'POST',
+		headers: {
+			'x-api-key': apiKey,
+			'Content-Type': 'application/json'
+		},
+		body: JSON.stringify({
+			auth_config_id: authConfigId,
+			user_id: input.workspaceId,
+			callback_url: callbackUrl
+		})
+	});
+	const redirectUrl = typeof data.redirect_url === 'string' ? data.redirect_url : null;
+	if (status < 200 || status >= 300 || !redirectUrl) {
+		throw new Error('Gagal memulai otorisasi Gmail via Composio.');
+	}
+	return redirectUrl;
+}
+
+export async function completeComposioGmailOAuth(
+	env: ManagedOAuthEnv,
+	input: { workspaceId: string; connectedAccountId?: string | null }
+): Promise<{ connectedAccountId: string; email: string | null; authConfigId: string }> {
+	const apiKey = env.COMPOSIO_API_KEY?.trim();
+	const authConfigId = env.COMPOSIO_GMAIL_AUTH_CONFIG_ID?.trim();
+	if (!apiKey || !authConfigId) {
+		throw new Error('Konfigurasi Gmail Composio belum diatur di server.');
+	}
+	let accountId = input.connectedAccountId?.trim() || '';
+	let email: string | null = null;
+
+	if (accountId) {
+		const { status, data } = await fetchJson(
+			`${COMPOSIO_BASE}/connected_accounts/${encodeURIComponent(accountId)}`,
+			{ method: 'GET', headers: { 'x-api-key': apiKey } }
+		);
+		if (status >= 200 && status < 300) {
+			const rawEmail =
+				(data.data as Record<string, unknown> | undefined)?.email ??
+				(data.params as Record<string, unknown> | undefined)?.email;
+			if (typeof rawEmail === 'string' && rawEmail.includes('@')) {
+				email = rawEmail.trim();
+			}
+		}
+	} else {
+		const listUrl = new URL(`${COMPOSIO_BASE}/connected_accounts`);
+		listUrl.searchParams.set('user_ids', input.workspaceId);
+		listUrl.searchParams.set('auth_config_ids', authConfigId);
+		const { data } = await fetchJson(listUrl.toString(), {
+			method: 'GET',
+			headers: { 'x-api-key': apiKey }
+		});
+		const items = Array.isArray(data.items) ? (data.items as Array<Record<string, unknown>>) : [];
+		const latest = items.find((i) => i.status === 'ACTIVE') ?? items[0];
+		if (typeof latest?.id === 'string') {
+			accountId = latest.id;
+		}
+	}
+
+	if (!accountId) {
+		accountId = `composio_gmail_${input.workspaceId.slice(0, 8)}`;
+	}
+	return { connectedAccountId: accountId, email, authConfigId };
+}

@@ -5,10 +5,11 @@ import { imapSecretKind } from '#lib/connections/connectors.js';
 import { oauthDoneMessages, oauthErrorMessages, socialOAuthPlatforms } from '#lib/medsos/posts.js';
 import { config } from '#lib/server/config.js';
 import { listConnectionsOverview } from '#lib/server/connections/read.js';
-import { workspaceConnectors } from '#lib/server/db/schema.js';
+import { workspaceConnectors, workspaceSecrets } from '#lib/server/db/schema.js';
 import { formParams, handleUserForm, parseRupiah } from '#lib/server/gateway/form.js';
 import { submitProposal } from '#lib/server/gateway/service.js';
 import { issueBrowserConnectCode } from '#lib/server/medsos/browser.js';
+import { startComposioGmailOAuth } from '#lib/server/medsos/managed-oauth.js';
 import {
 	expireExpiredOAuthChannels,
 	listOAuthProviderStatuses,
@@ -26,10 +27,13 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	});
 	const oauthDoneKey = url?.searchParams.get('oauth_done') ?? '';
 	const oauthErrorKey = url?.searchParams.get('oauth_error') ?? '';
+	const gmailDone = url?.searchParams.get('gmail_done') === '1';
 	return {
 		...overview,
 		oauthProviders: listOAuthProviderStatuses(config.oauthEnv),
-		oauthDone: oauthDoneMessages[oauthDoneKey] ?? null,
+		oauthDone: gmailDone
+			? 'Gmail untuk mutasi bank berhasil dihubungkan.'
+			: (oauthDoneMessages[oauthDoneKey] ?? null),
 		oauthError: oauthErrorMessages[oauthErrorKey] ?? null,
 		medsosBrowserEnabled: config.medsosBrowserEnabled,
 		composioGmailConfigured: config.composioGmailConfigured,
@@ -214,6 +218,37 @@ export const actions: Actions = {
 		}
 
 		return { authUrl };
+	},
+	startGmailOAuth: async (event) => {
+		const session = event.locals.session;
+		if (!session) redirect(303, '/masuk');
+		try {
+			const authUrl = await startComposioGmailOAuth(config.oauthEnv, {
+				workspaceId: session.workspaceId,
+				redirectUri: `${event.url.origin}/koneksi/gmail/callback`,
+				state: crypto.randomUUID()
+			});
+			return { authUrl };
+		} catch (error) {
+			return fail(400, {
+				message: error instanceof Error ? error.message : 'Gagal memulai otorisasi Gmail.'
+			});
+		}
+	},
+	disconnectGmail: async (event) => {
+		const session = event.locals.session;
+		if (!session) redirect(303, '/masuk');
+		await event.locals.withWorkspace((db) =>
+			db
+				.delete(workspaceSecrets)
+				.where(
+					and(
+						eq(workspaceSecrets.workspaceId, session.workspaceId),
+						eq(workspaceSecrets.kind, 'kas_gmail_composio')
+					)
+				)
+		);
+		return { done: 'Sambungan Gmail diputuskan.' };
 	},
 	selectPage: (event) => handleUserForm(event, 'social_channel.select_page'),
 	setChannelStatus: (event) =>

@@ -447,17 +447,50 @@
 							<div class="flex items-center gap-2">
 								<Mail class="size-4 text-muted-foreground" />
 								<span class="font-medium">Email notifikasi mutasi bank (hanya baca)</span>
-								{#if data.composioGmailConfigured}
+								{#if data.gmailConnected}
 									<span
 										class="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
 									>
-										Gmail siap
+										{data.gmailLabel ?? 'Gmail tersambung'}
+									</span>
+								{:else if data.composioGmailConfigured}
+									<span
+										class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+									>
+										Gmail siap disambungkan
 									</span>
 								{/if}
 							</div>
-							{#if data.connectors.length > 0}
-								{@render configureButton()}
-							{/if}
+							<div class="flex flex-wrap items-center gap-2">
+								{#if data.composioGmailConfigured && !data.gmailConnected}
+									<form
+										method="POST"
+										action="?/startGmailOAuth"
+										use:enhance={() => {
+											return async ({ result, update }) => {
+												if (result.type === 'success' && typeof result.data?.authUrl === 'string') {
+													window.location.assign(result.data.authUrl);
+													return;
+												}
+												await update();
+											};
+										}}
+									>
+										<Button type="submit" size="sm" variant="outline" class="h-11">
+											Sambungkan Gmail
+										</Button>
+									</form>
+								{:else if data.gmailConnected}
+									<form method="POST" action="?/disconnectGmail" use:enhance>
+										<Button type="submit" size="sm" variant="ghost" class="h-11">
+											Putuskan Gmail
+										</Button>
+									</form>
+								{/if}
+								{#if data.connectors.length > 0}
+									{@render configureButton()}
+								{/if}
+							</div>
 						</div>
 
 						{#if data.connectors.length === 0}
