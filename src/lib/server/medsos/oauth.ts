@@ -632,13 +632,17 @@ type ProviderExchangeResult = {
 	tokenPayloadJson: string;
 };
 
-function extractOAuthPayload(data: Record<string, unknown>): Record<string, unknown> {
+function extractOAuthPayload(
+	data: Record<string, unknown>,
+	requiredKey?: string
+): Record<string, unknown> {
 	if (Array.isArray(data.data)) {
 		const first = asRecord(data.data[0]);
-		if (first && typeof first.access_token === 'string') return first;
+		if (first && (!requiredKey || typeof first[requiredKey] === 'string')) return first;
+		return requiredKey ? data : {};
 	}
 	const nested = asRecord(data.data);
-	if (nested && typeof nested.access_token === 'string') return nested;
+	if (nested && (!requiredKey || typeof nested[requiredKey] === 'string')) return nested;
 	return data;
 }
 
@@ -679,7 +683,7 @@ async function exchangeInstagramCode(
 		throw new OAuthFlowError('gagal_tukar_token', 'Penyedia OAuth menolak penukaran kode.');
 	}
 
-	const shortPayload = extractOAuthPayload(shortRes.data);
+	const shortPayload = extractOAuthPayload(shortRes.data, 'access_token');
 	const shortAccessToken = cleanString(shortPayload.access_token, 8000);
 	if (!shortAccessToken) {
 		throw new OAuthFlowError(
@@ -708,7 +712,7 @@ async function exchangeInstagramCode(
 		throw new OAuthFlowError('gagal_tukar_token', 'Gagal menukar token jangka panjang Instagram.');
 	}
 
-	const longPayload = extractOAuthPayload(longRes.data);
+	const longPayload = extractOAuthPayload(longRes.data, 'access_token');
 	const longAccessToken = cleanString(longPayload.access_token, 8000);
 	if (!longAccessToken) {
 		throw new OAuthFlowError(
@@ -739,7 +743,7 @@ async function exchangeInstagramCode(
 		);
 	}
 
-	const profileObj = asRecord(profileRes.data.data) ?? profileRes.data;
+	const profileObj = extractOAuthPayload(profileRes.data);
 	const rawAccountType = cleanString(profileObj.account_type, 64);
 	const accountType = rawAccountType?.toUpperCase() ?? '';
 	if (accountType !== 'BUSINESS' && accountType !== 'MEDIA_CREATOR') {
@@ -808,7 +812,7 @@ export async function exchangeCodeWithProvider(
 		throw new OAuthFlowError('gagal_tukar_token', 'Penyedia OAuth menolak penukaran kode.');
 	}
 
-	const payload = extractOAuthPayload(tokenRes.data);
+	const payload = extractOAuthPayload(tokenRes.data, 'access_token');
 	const accessToken = cleanString(payload.access_token, 8000);
 	if (!accessToken) {
 		throw new OAuthFlowError(
@@ -1050,7 +1054,7 @@ export async function refreshInstagramLongLivedToken(
 		throw new OAuthFlowError('gagal_tukar_token', 'Gagal memperbarui token Instagram.');
 	}
 
-	const payload = extractOAuthPayload(res.data);
+	const payload = extractOAuthPayload(res.data, 'access_token');
 	const accessToken = cleanString(payload.access_token, 8000);
 	if (!accessToken) {
 		throw new OAuthFlowError('gagal_tukar_token', 'Token baru Instagram tidak valid.');

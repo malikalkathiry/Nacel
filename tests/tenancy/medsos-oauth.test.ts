@@ -65,6 +65,7 @@ async function startFakeOAuthServer() {
 				instagram_business_account?: { id: string; username: string; name: string };
 			}>;
 			igUser?: { id: string; user_id: string; username: string; account_type?: string };
+			igProfileShape?: 'array' | 'flat';
 			igPermissions?: string[];
 			tiktokUser?: { open_id: string; display_name: string; username: string };
 		}
@@ -181,7 +182,9 @@ async function startFakeOAuthServer() {
 					return;
 				}
 				res.writeHead(200, { 'Content-Type': 'application/json' });
-				res.end(JSON.stringify(entry.igUser));
+				res.end(
+					JSON.stringify(entry.igProfileShape === 'flat' ? entry.igUser : { data: [entry.igUser] })
+				);
 				return;
 			}
 
@@ -950,6 +953,41 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 			{ env: igEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
 		);
 		expect(igMonitoringOk.status).toBe('aktif');
+
+		const igFlatStart = await a.run((db) =>
+			startSocialOAuth(
+				db,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+				{ platform: 'instagram', channelId: igOk.channelId, redirectUri },
+				{ env: igEnv, keyRing: ring }
+			)
+		);
+		fakeOAuth.issueCode('code-ig-flat', {
+			platform: 'instagram',
+			redirectUri,
+			accessToken: 'ig-short-flat-1',
+			longAccessToken: 'ig-long-flat-2',
+			refreshToken: '',
+			igProfileShape: 'flat',
+			igUser: {
+				id: '178414001',
+				user_id: '178414001',
+				username: 'batik.nusantara',
+				account_type: 'business'
+			},
+			igPermissions: [
+				'instagram_business_basic',
+				'instagram_business_manage_insights',
+				'instagram_business_manage_comments'
+			]
+		});
+		const igFlatOk = await completeSocialOAuthCallback(
+			a.run,
+			{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+			{ state: igFlatStart.state, code: 'code-ig-flat' },
+			{ env: igEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+		);
+		expect(igFlatOk.status).toBe('aktif');
 		const [igMonChannel] = await a.run((db) => listSocialChannels(db));
 		expect(
 			channelMonitoringCapabilities({
