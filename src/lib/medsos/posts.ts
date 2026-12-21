@@ -189,10 +189,13 @@ export function channelMonitoringCapabilities(channel: {
 	connectionMode?: 'oauth' | 'browser_eksperimen';
 	hasOAuthToken: boolean;
 	hasBrowserSession?: boolean;
+	hasCompanionToken?: boolean;
 	oauthScopes: string | null;
 }): ChannelMonitoringCapabilities {
 	if (channel.connectionMode === 'browser_eksperimen') {
-		const isActiveBrowser = channel.status === 'aktif' && Boolean(channel.hasBrowserSession);
+		const isActiveBrowser =
+			channel.status === 'aktif' &&
+			(Boolean(channel.hasBrowserSession) || Boolean(channel.hasCompanionToken));
 		const browserCap: MonitoringCapability = isActiveBrowser
 			? { available: true, missingScopes: [], reason: null }
 			: {

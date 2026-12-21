@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	browserObservationSchema,
@@ -22,6 +22,7 @@ import {
 	posters,
 	socialBrowserConnectCodes,
 	socialChannels,
+	socialCompanionTokens,
 	socialPosts,
 	socialPostTargets
 } from '../../db/schema.js';
@@ -442,13 +443,26 @@ const socialChannelSetStatus = define({
 			);
 		}
 		if (existing.connectionMode === 'browser_eksperimen' && params.status === 'aktif') {
-			const hasSession = await hasSecret(db, {
-				workspaceId: context.workspaceId,
-				kind: medsosBrowserSecretKind(existing.id)
-			});
-			if (!hasSession) {
+			const [hasSession, activeCompanions] = await Promise.all([
+				hasSecret(db, {
+					workspaceId: context.workspaceId,
+					kind: medsosBrowserSecretKind(existing.id)
+				}),
+				db
+					.select({ id: socialCompanionTokens.id })
+					.from(socialCompanionTokens)
+					.where(
+						and(
+							eq(socialCompanionTokens.workspaceId, context.workspaceId),
+							eq(socialCompanionTokens.channelId, existing.id),
+							isNull(socialCompanionTokens.revokedAt)
+						)
+					)
+					.limit(1)
+			]);
+			if (!hasSession && activeCompanions.length === 0) {
 				throw new ActionError(
-					'Sesi browser belum tersimpan; sambungkan lewat komputer Anda terlebih dahulu'
+					'Sesi browser atau pendamping lokal belum tersambung; sambungkan lewat komputer Anda terlebih dahulu'
 				);
 			}
 		}
@@ -527,7 +541,7 @@ const socialChannelUpdateMonitoring = define({
 			.for('update');
 		if (!existing) throw new ActionError('Kanal tidak ditemukan');
 
-		const [hasOAuthToken, hasBrowserSession] = await Promise.all([
+		const [hasOAuthToken, hasBrowserSession, activeCompanions] = await Promise.all([
 			hasSecret(db, {
 				workspaceId: context.workspaceId,
 				kind: medsosOAuthSecretKind(existing.id)
@@ -535,7 +549,18 @@ const socialChannelUpdateMonitoring = define({
 			hasSecret(db, {
 				workspaceId: context.workspaceId,
 				kind: medsosBrowserSecretKind(existing.id)
-			})
+			}),
+			db
+				.select({ id: socialCompanionTokens.id })
+				.from(socialCompanionTokens)
+				.where(
+					and(
+						eq(socialCompanionTokens.workspaceId, context.workspaceId),
+						eq(socialCompanionTokens.channelId, existing.id),
+						isNull(socialCompanionTokens.revokedAt)
+					)
+				)
+				.limit(1)
 		]);
 		const caps = channelMonitoringCapabilities({
 			platform: existing.platform as SocialPlatform,
@@ -543,6 +568,7 @@ const socialChannelUpdateMonitoring = define({
 			connectionMode: existing.connectionMode as SocialConnectionMode,
 			hasOAuthToken,
 			hasBrowserSession,
+			hasCompanionToken: activeCompanions.length > 0,
 			oauthScopes: existing.oauthScopes
 		});
 
@@ -1225,6 +1251,67 @@ const socialChannelCompleteBrowserConnect = define({
 	}
 });
 
+const socialChannelCompleteCompanionPairing = define({
+	type: 'social_channel.complete_companion_pairing',
+	risk: 'R1',
+	userOnly: true,
+	schema: z
+		.object({
+			channelId: z.uuid(),
+			tokenId: z.uuid(),
+			tokenPrefix: text(20)
+		})
+		.strict(),
+	baseTargets: (params) => [{ table: 'social_channels', id: params.channelId }],
+	describe: (params) => ({
+		summary: `Aktifkan pendamping lokal (${params.tokenPrefix})`,
+		impacts: ['Menandai kanal Aktif memakai pendamping browser lokal di komputer operator.']
+	}),
+	execute: async (db, params, context) => {
+		const [existing] = await db
+			.select()
+			.from(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					eq(socialChannels.id, params.channelId)
+				)
+			)
+			.for('update');
+		if (!existing) throw new ActionError('Kanal tidak ditemukan');
+		if (existing.connectionMode !== 'browser_eksperimen') {
+			throw new ActionError('Kanal bukan mode eksperimen browser');
+		}
+
+		await db
+			.update(socialChannels)
+			.set({
+				status: 'aktif',
+				browserCheckpointReason: null,
+				companionStatusReason: null,
+				companionLastSeenAt: sql`now()`,
+				note: null,
+				version: sql`${socialChannels.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(eq(socialChannels.workspaceId, context.workspaceId), eq(socialChannels.id, existing.id))
+			);
+
+		return {
+			entityType: 'social_channel',
+			entityId: existing.id,
+			before: { status: existing.status, version: existing.version },
+			after: {
+				status: 'aktif',
+				tokenId: params.tokenId,
+				tokenPrefix: params.tokenPrefix,
+				version: existing.version + 1
+			}
+		};
+	}
+});
+
 const socialChannelDisconnectBrowser = define({
 	type: 'social_channel.disconnect_browser',
 	risk: 'R1',
@@ -1262,6 +1349,16 @@ const socialChannelDisconnectBrowser = define({
 			kind: medsosBrowserSecretKind(existing.id)
 		});
 		await db
+			.update(socialCompanionTokens)
+			.set({ revokedAt: sql`now()` })
+			.where(
+				and(
+					eq(socialCompanionTokens.workspaceId, context.workspaceId),
+					eq(socialCompanionTokens.channelId, existing.id),
+					isNull(socialCompanionTokens.revokedAt)
+				)
+			);
+		await db
 			.delete(socialBrowserConnectCodes)
 			.where(
 				and(
@@ -1278,8 +1375,10 @@ const socialChannelDisconnectBrowser = define({
 				monitorMentions: false,
 				monitorWeeklyInsights: false,
 				browserCheckpointReason: null,
+				companionStatusReason: null,
+				companionLastSeenAt: null,
 				browserSnapshot: null,
-				note: 'Sesi browser eksperimen diputuskan.',
+				note: 'Sesi browser dan pendamping eksperimen diputuskan.',
 				version: sql`${socialChannels.version} + 1`,
 				updatedAt: sql`now()`
 			})
@@ -1373,6 +1472,7 @@ export const medsosActions: ActionDefinition[] = [
 	socialChannelConnectOAuth,
 	socialChannelStartBrowser,
 	socialChannelCompleteBrowserConnect,
+	socialChannelCompleteCompanionPairing,
 	socialChannelDisconnectBrowser,
 	socialChannelRecordBrowserSync,
 	socialChannelSelectPage,
