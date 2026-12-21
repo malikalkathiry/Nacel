@@ -12,4 +12,4 @@ const outPath = join(
 	'studio_ops_schema.json'
 );
 
-await writeFile(outPath, JSON.stringify(buildStudioOpsJsonSchema(), null, 2) + '\n', 'utf8');
+await writeFile(outPath, JSON.stringify(buildStudioOpsJsonSchema()) + '\n', 'utf8');

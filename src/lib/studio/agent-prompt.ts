@@ -5,8 +5,13 @@ export const STUDIO_AGENT_RECIPE =
 	'Edit posterId ini (jangan studio_create_design); susun 1 batch ops; tanpa foto=shape+text';
 
 function sanitizePromptLabel(value: string, maxChars: number): string {
-	return value
-		.replace(/[\r\n[\]|]+/g, ' ')
+	const withoutControl = Array.from(value, (ch) => {
+		const code = ch.charCodeAt(0);
+		return code <= 0x1f || (code >= 0x7f && code <= 0x9f) ? ' ' : ch;
+	}).join('');
+	return withoutControl
+		.replace(/[\u00A0\u1680\u2000-\u200F\u2028\u2029\u202F\u205F\u3000\uFEFF[\]|]+/g, ' ')
+		.replace(/posterId\s*=/gi, 'posterId:')
 		.replace(/\s+/g, ' ')
 		.trim()
 		.slice(0, maxChars);

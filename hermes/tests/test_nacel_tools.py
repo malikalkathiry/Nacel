@@ -81,6 +81,7 @@ class NacelToolsTest(unittest.TestCase):
         _, schema, _ = self.ctx.tools["studio_apply_ops"]
         ops_schema = schema["parameters"]["properties"]["ops"]
         self.assertEqual(ops_schema, exported)
+        self.assertLess(len(json.dumps(ops_schema, separators=(",", ":")).encode("utf-8")), 8192)
         ops = {variant["properties"]["op"]["const"] for variant in ops_schema["items"]["oneOf"]}
         self.assertEqual(ops, {
             "set_canvas", "set_background", "add_layer", "update_layer",

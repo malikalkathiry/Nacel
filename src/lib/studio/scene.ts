@@ -317,14 +317,54 @@ export const studioOpsBatchSchema = z
 
 export type StudioOp = z.infer<typeof studioOpSchema>;
 
+const COMPACT_DROP_KEYS = new Set([
+	'$schema',
+	'default',
+	'title',
+	'description',
+	'minLength',
+	'maxLength',
+	'minimum',
+	'maximum',
+	'pattern',
+	'format',
+	'minItems',
+	'maxItems',
+	'additionalProperties'
+]);
+
+function compactToolJsonSchema(node: unknown): unknown {
+	if (Array.isArray(node)) return node.map(compactToolJsonSchema);
+	if (!node || typeof node !== 'object') return node;
+	const record = node as Record<string, unknown>;
+	if (
+		Array.isArray(record.anyOf) &&
+		record.anyOf.length > 1 &&
+		record.anyOf.every(
+			(item) =>
+				item !== null &&
+				typeof item === 'object' &&
+				'const' in item &&
+				(item as { type?: unknown }).type === (record.anyOf as Array<{ type?: unknown }>)[0]?.type
+		)
+	) {
+		const items = record.anyOf as Array<{ type: unknown; const: unknown }>;
+		return { type: items[0].type, enum: items.map((item) => item.const) };
+	}
+	const out: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(record)) {
+		if (COMPACT_DROP_KEYS.has(key)) continue;
+		out[key] = compactToolJsonSchema(value);
+	}
+	return out;
+}
+
 export function buildStudioOpsJsonSchema(): Record<string, unknown> {
 	const raw = z.toJSONSchema(studioOpsBatchSchema, {
 		io: 'input',
 		unrepresentable: 'any'
 	}) as Record<string, unknown>;
-	const schema = { ...raw };
-	delete schema.$schema;
-	return schema;
+	return compactToolJsonSchema(raw) as Record<string, unknown>;
 }
 
 export function createDefaultScene(

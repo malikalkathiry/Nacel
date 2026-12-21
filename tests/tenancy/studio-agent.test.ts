@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { loadImage, createCanvas } from '@napi-rs/canvas';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { enqueueRun } from '../../src/lib/server/agent/enqueue.ts';
 import { hashRunToken, newRunToken } from '../../src/lib/server/agent/run-token.ts';
 import { callTool } from '../../src/lib/server/agent/tool-call.ts';
@@ -13,7 +14,12 @@ import { agentRuns, products, proposals } from '../../src/lib/server/db/schema.t
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
 import { decideAndExecute, submitProposal } from '../../src/lib/server/gateway/service.ts';
 import { buildStudioAgentPrompt } from '../../src/lib/studio/agent-prompt.ts';
-import { buildStudioOpsJsonSchema, type StudioScene } from '../../src/lib/studio/scene.ts';
+import {
+	buildStudioOpsJsonSchema,
+	studioOpSchema,
+	studioOpsBatchSchema,
+	type StudioScene
+} from '../../src/lib/studio/scene.ts';
 import { executeRender } from '../../worker/render.ts';
 import { useDatabase } from '../support/database.ts';
 
@@ -370,14 +376,79 @@ describe('studio editor gateway ops dan alat agen', () => {
 		expect(await t.run(verifyAuditChain)).toMatchObject({ valid: true });
 	});
 
-	it('menjaga skema JSON ops Hermes tetap identik dengan studioOpSchema sebagai sumber tunggal', () => {
-		const exported = JSON.parse(
-			readFileSync(
-				join(process.cwd(), 'hermes', 'plugins', 'nacel-tools', 'studio_ops_schema.json'),
-				'utf8'
-			)
-		) as Record<string, unknown>;
+	it('menjaga skema JSON ops Hermes ringkas (< 8 KB), sinkron secara struktural dengan studioOpSchema, tanpa melonggarkan validasi server', () => {
+		const rawFile = readFileSync(
+			join(process.cwd(), 'hermes', 'plugins', 'nacel-tools', 'studio_ops_schema.json'),
+			'utf8'
+		);
+		expect(Buffer.byteLength(rawFile.trim(), 'utf8')).toBeLessThan(8192);
+		const exported = JSON.parse(rawFile) as {
+			items: {
+				oneOf: Array<{
+					properties: Record<string, unknown>;
+					required: string[];
+				}>;
+			};
+		};
 		expect(exported).toEqual(buildStudioOpsJsonSchema());
+
+		const full = z.toJSONSchema(studioOpsBatchSchema, {
+			io: 'input',
+			unrepresentable: 'any'
+		}) as typeof exported;
+
+		const byOp = (schema: typeof exported) =>
+			new Map(
+				schema.items.oneOf.map((variant) => [
+					(variant.properties.op as { const: string }).const,
+					variant
+				])
+			);
+		const exportedOps = byOp(exported);
+		const fullOps = byOp(full);
+		expect([...exportedOps.keys()].sort()).toEqual([...fullOps.keys()].sort());
+		for (const [opName, fullVariant] of fullOps) {
+			const expVariant = exportedOps.get(opName)!;
+			expect(Object.keys(expVariant.properties).sort()).toEqual(
+				Object.keys(fullVariant.properties).sort()
+			);
+			expect([...expVariant.required].sort()).toEqual([...fullVariant.required].sort());
+		}
+
+		const byLayerType = (layerUnion: {
+			oneOf: Array<{ properties: Record<string, unknown>; required: string[] }>;
+		}) =>
+			new Map(
+				layerUnion.oneOf.map((variant) => [
+					(variant.properties.type as { const: string }).const,
+					variant
+				])
+			);
+		const expLayers = byLayerType(
+			exportedOps.get('add_layer')!.properties.layer as {
+				oneOf: Array<{ properties: Record<string, unknown>; required: string[] }>;
+			}
+		);
+		const fullLayers = byLayerType(
+			fullOps.get('add_layer')!.properties.layer as {
+				oneOf: Array<{ properties: Record<string, unknown>; required: string[] }>;
+			}
+		);
+		expect([...expLayers.keys()].sort()).toEqual([...fullLayers.keys()].sort());
+		for (const [layerType, fullLayer] of fullLayers) {
+			const expLayer = expLayers.get(layerType)!;
+			expect(Object.keys(expLayer.properties).sort()).toEqual(
+				Object.keys(fullLayer.properties).sort()
+			);
+			expect([...expLayer.required].sort()).toEqual([...fullLayer.required].sort());
+		}
+
+		expect(
+			studioOpSchema.safeParse({ op: 'set_background', color: '#FFF7ED', extraField: true }).success
+		).toBe(false);
+		expect(studioOpSchema.safeParse({ op: 'set_background', color: 'not-hex' }).success).toBe(
+			false
+		);
 	});
 
 	it('menyelesaikan poster DISKON 50% tanpa foto pada desain terbuka dalam 3 langkah tool dan merender PNG sah', async () => {
