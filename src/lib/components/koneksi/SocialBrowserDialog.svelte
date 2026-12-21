@@ -40,19 +40,19 @@
 <Dialog.Root bind:open>
 	<Dialog.Content class="md:max-w-lg">
 		<Dialog.Header class="px-5 pt-5 pr-14">
-			<Dialog.Title>Sambung browser (Eksperimen)</Dialog.Title>
+			<Dialog.Title>Sambung lewat browser perangkat</Dialog.Title>
 			<Dialog.Description>
-				Login dilakukan langsung di komputer Anda memakai browser sungguhan. Hanya cookie sesi
-				domain platform yang diunggah terenkripsi ke brankas Nacel.
+				Login dilakukan langsung di komputer Anda memakai browser sungguhan. Pastikan perangkat tetap
+				menyala dan aktif saat mode ini dipakai.
 			</Dialog.Description>
 		</Dialog.Header>
 
 		<div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5">
 			<div
-				class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+				class="rounded-lg border border-sky-300/80 bg-sky-50/60 p-3 text-xs leading-relaxed text-sky-950 dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-100"
 				role="note"
 			>
-				<p class="font-semibold">Peringatan Eksperimen</p>
+				<p class="font-semibold">Informasi Mode Perangkat</p>
 				<p class="mt-1">{BROWSER_EXPERIMENT_WARNING}</p>
 			</div>
 

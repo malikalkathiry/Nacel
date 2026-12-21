@@ -804,26 +804,26 @@
 
 				<div
 					id="medsos-eksperimen"
-					class="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50/60 p-4 dark:border-amber-800 dark:bg-amber-950/20"
+					class="flex flex-col gap-3 rounded-xl border border-sky-300/80 bg-sky-50/50 p-4 dark:border-sky-800 dark:bg-sky-950/20"
 				>
 					<div class="flex flex-wrap items-start justify-between gap-2">
 						<div class="flex flex-col gap-1">
 							<div class="flex flex-wrap items-center gap-2">
-								<h3 class="text-sm font-semibold">Eksperimen browser (tanpa API resmi)</h3>
+								<h3 class="text-sm font-semibold">Mode browser di perangkat sendiri (tanpa API resmi)</h3>
 								<span
-									class="rounded-full bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 dark:bg-amber-900 dark:text-amber-100"
+									class="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-900 dark:bg-sky-900/60 dark:text-sky-100"
 								>
-									Eksperimen
+									Perangkat harus terus aktif
 								</span>
 								{#if !data.medsosBrowserEnabled}
 									<span
-										class="rounded-full bg-destructive/15 px-2 py-0.5 text-[11px] font-medium text-destructive"
+										class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
 									>
-										Dimatikan oleh pengelola server
+										Belum diaktifkan di server
 									</span>
 								{/if}
 							</div>
-							<p class="text-xs leading-relaxed text-amber-950/90 dark:text-amber-100/90">
+							<p class="text-xs leading-relaxed text-sky-950/90 dark:text-sky-100/90">
 								{BROWSER_EXPERIMENT_WARNING}
 							</p>
 						</div>

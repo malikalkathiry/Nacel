@@ -306,7 +306,7 @@
 										<span class="text-[11px] text-muted-foreground">
 											Sumber: {snap.source === 'situs_tiruan'
 												? 'Situs tiruan'
-												: 'Eksperimen browser (belum terbukti terhadap Instagram sungguhan)'}
+												: 'Browser perangkat (perlu perangkat aktif)'}
 										</span>
 									</div>
 									<p class="mt-1 text-xs text-muted-foreground">
