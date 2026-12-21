@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import type pg from 'pg';
 import {
+	buildBrowserProfileUrl,
 	MEDSOS_BROWSER_LIMITS,
 	medsosBrowserSecretKind,
 	type BrowserObservationSnapshot
@@ -71,27 +72,13 @@ export async function buildBrowserTargetUrl(
 	overrideUrl?: string,
 	allowLocalhostForTest = false
 ): Promise<string> {
-	let candidate = overrideUrl;
-	if (!candidate) {
-		const cleaned = handle.trim().replace(/^@+/, '');
-		if (!/^[A-Za-z0-9._-]{1,100}$/.test(cleaned)) {
-			throw new BrowserWorkerError('handle_tidak_valid', 'Handle akun tidak valid.');
-		}
-		if (platform === 'instagram') candidate = `https://www.instagram.com/${cleaned}/`;
-		else if (platform === 'facebook') candidate = `https://www.facebook.com/${cleaned}`;
-		else if (platform === 'threads') candidate = `https://www.threads.net/@${cleaned}`;
-		else candidate = `https://www.tiktok.com/@${cleaned}`;
-	}
-
-	const parsed = new URL(candidate);
-	if (parsed.username || parsed.password) {
-		throw new BrowserWorkerError('url_tidak_diizinkan', 'URL target tidak diizinkan.');
-	}
-	if (!allowLocalhostForTest && parsed.protocol !== 'https:') {
-		throw new BrowserWorkerError('url_tidak_diizinkan', 'URL target wajib HTTPS.');
-	}
-	if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-		throw new BrowserWorkerError('url_tidak_diizinkan', 'Protokol URL tidak didukung.');
+	let parsed: URL;
+	try {
+		parsed = buildBrowserProfileUrl(platform, handle, overrideUrl, allowLocalhostForTest);
+	} catch (error) {
+		const msg = error instanceof Error ? error.message : 'URL target tidak diizinkan.';
+		const code = msg.includes('Handle') ? 'handle_tidak_valid' : 'url_tidak_diizinkan';
+		throw new BrowserWorkerError(code, msg);
 	}
 	const host = parsed.hostname.replace(/^\[|\]$/g, '');
 	if (isIPv4(host) || isIPv6(host)) {

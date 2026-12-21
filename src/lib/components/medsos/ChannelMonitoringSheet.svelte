@@ -23,6 +23,7 @@
 		oauthScopes: string | null;
 		hasOAuthToken: boolean;
 		hasBrowserSession?: boolean;
+		hasCompanionToken?: boolean;
 		monitorComments: boolean;
 		monitorMentions: boolean;
 		monitorWeeklyInsights: boolean;
@@ -118,9 +119,11 @@
 					{#if isBrowserMode}
 						Mode eksperimen browser ·
 						<span class="font-medium text-foreground">
-							{channel.hasBrowserSession
-								? 'sesi terenkripsi tersimpan (belum terbukti terhadap Instagram sungguhan)'
-								: 'belum ada sesi tersimpan'}
+							{channel.hasCompanionToken
+								? 'pendamping lokal terhubung (belum terbukti terhadap Instagram sungguhan)'
+								: channel.hasBrowserSession
+									? 'sesi terenkripsi tersimpan (belum terbukti terhadap Instagram sungguhan)'
+									: 'belum ada pendamping atau sesi tersimpan'}
 						</span>
 					{:else}
 						Izin OAuth tercatat:

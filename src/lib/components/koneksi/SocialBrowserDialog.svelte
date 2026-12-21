@@ -6,6 +6,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { BROWSER_EXPERIMENT_WARNING } from '#lib/medsos/browser.js';
+	import { COMPANION_EXPERIMENT_WARNING } from '#lib/medsos/companion.js';
 	import {
 		socialOAuthPlatforms,
 		socialPlatformLabels,
@@ -29,6 +30,7 @@
 		enabled?: boolean;
 	} = $props();
 
+	let uploadToServer = $state(false);
 	const platforms: SocialOAuthPlatform[] = ['instagram', 'facebook', 'tiktok'];
 	const activePlatform = $derived<SocialOAuthPlatform>(
 		(socialOAuthPlatforms as readonly string[]).includes(selectedPlatform)
@@ -40,10 +42,11 @@
 <Dialog.Root bind:open>
 	<Dialog.Content class="md:max-w-lg">
 		<Dialog.Header class="px-5 pt-5 pr-14">
-			<Dialog.Title>Sambung lewat browser perangkat</Dialog.Title>
+			<Dialog.Title>Sambung pendamping lokal (browser perangkat)</Dialog.Title>
 			<Dialog.Description>
-				Login dilakukan langsung di komputer Anda memakai browser sungguhan. Pastikan perangkat tetap
-				menyala dan aktif saat mode ini dipakai.
+				Login dilakukan langsung di browser profil khusus Nacel pada komputer Anda (terpisah dari
+				Chrome harian). Sesi tetap tersimpan di komputer Anda, dan perangkat harus tetap menyala
+				aktif saat mode ini dipakai.
 			</Dialog.Description>
 		</Dialog.Header>
 
@@ -53,7 +56,9 @@
 				role="note"
 			>
 				<p class="font-semibold">Informasi Mode Perangkat</p>
-				<p class="mt-1">{BROWSER_EXPERIMENT_WARNING}</p>
+				<p class="mt-1">
+					{uploadToServer ? BROWSER_EXPERIMENT_WARNING : COMPANION_EXPERIMENT_WARNING}
+				</p>
 			</div>
 
 			{#if !enabled}
@@ -85,6 +90,11 @@
 					class="flex flex-col gap-3"
 				>
 					{#snippet fields()}
+						<input
+							type="hidden"
+							name="connectMode"
+							value={uploadToServer ? 'upload' : 'companion'}
+						/>
 						{#if channelId}
 							<input type="hidden" name="channelId" value={channelId} />
 							<input type="hidden" name="platform" value={activePlatform} />
@@ -124,6 +134,15 @@
 								placeholder="Toko Kopi Utama"
 							/>
 						</Field>
+						<label
+							class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-dashed p-3 text-xs text-muted-foreground"
+						>
+							<input type="checkbox" bind:checked={uploadToServer} class="mt-0.5 size-4 shrink-0" />
+							<span>
+								Mode lanjutan F: unggah cookie sesi terenkripsi ke server (tidak disarankan bila
+								server memblokir Chromium atau IP datacenter).
+							</span>
+						</label>
 					{/snippet}
 				</ActionForm>
 			{/if}

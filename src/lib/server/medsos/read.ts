@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, ilike, inArray, like, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
 import {
 	posters,
 	socialChannels,
+	socialCompanionTokens,
 	socialPosts,
 	socialPostTargets,
 	workspaceSecrets
@@ -41,6 +42,9 @@ export type SocialChannelSummary = {
 	hasOAuthToken: boolean;
 	connectionMode: SocialConnectionMode;
 	hasBrowserSession: boolean;
+	hasCompanionToken: boolean;
+	companionLastSeenAt: Date | null;
+	companionStatusReason: string | null;
 	browserCheckpointReason: string | null;
 	browserLastSyncAt: Date | null;
 	browserDailyCount: number;
@@ -88,7 +92,7 @@ export async function listSocialChannels(
 	if (filters.platform) conditions.push(eq(socialChannels.platform, filters.platform));
 	if (filters.status) conditions.push(eq(socialChannels.status, filters.status));
 
-	const [rows, secretKinds] = await Promise.all([
+	const [rows, secretKinds, companionRows] = await Promise.all([
 		db
 			.select({
 				id: socialChannels.id,
@@ -105,6 +109,8 @@ export async function listSocialChannels(
 				oauthConnectedAt: socialChannels.oauthConnectedAt,
 				oauthScopes: socialChannels.oauthScopes,
 				connectionMode: socialChannels.connectionMode,
+				companionLastSeenAt: socialChannels.companionLastSeenAt,
+				companionStatusReason: socialChannels.companionStatusReason,
 				browserCheckpointReason: socialChannels.browserCheckpointReason,
 				browserLastSyncAt: socialChannels.browserLastSyncAt,
 				browserDailyCount: socialChannels.browserDailyCount,
@@ -127,10 +133,15 @@ export async function listSocialChannels(
 					like(workspaceSecrets.kind, 'medsos_oauth:%'),
 					like(workspaceSecrets.kind, 'medsos_browser:%')
 				)
-			)
+			),
+		db
+			.select({ channelId: socialCompanionTokens.channelId })
+			.from(socialCompanionTokens)
+			.where(isNull(socialCompanionTokens.revokedAt))
 	]);
 
 	const storedKinds = new Set(secretKinds.map((row) => row.kind));
+	const companionChannels = new Set(companionRows.map((row) => row.channelId));
 
 	return rows.map((row) => ({
 		...row,
@@ -140,6 +151,7 @@ export async function listSocialChannels(
 		availablePages: Array.isArray(row.availablePages) ? row.availablePages : [],
 		hasOAuthToken: storedKinds.has(medsosOAuthSecretKind(row.id)),
 		hasBrowserSession: storedKinds.has(medsosBrowserSecretKind(row.id)),
+		hasCompanionToken: companionChannels.has(row.id),
 		browserSnapshot: (row.browserSnapshot as BrowserObservationSnapshot | null) ?? null
 	}));
 }

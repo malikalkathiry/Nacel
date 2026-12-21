@@ -36,6 +36,36 @@ export const browserPlatformLoginUrls: Record<SocialPlatform, string> = {
 	tiktok: 'https://www.tiktok.com/login'
 };
 
+export function buildBrowserProfileUrl(
+	platform: SocialPlatform,
+	handle: string,
+	overrideUrl?: string,
+	allowLocalhostForTest = false
+): URL {
+	let candidate = overrideUrl;
+	if (!candidate) {
+		const cleaned = handle.trim().replace(/^@+/, '');
+		if (!/^[A-Za-z0-9._-]{1,100}$/.test(cleaned)) {
+			throw new Error('Handle akun tidak valid.');
+		}
+		if (platform === 'instagram') candidate = `https://www.instagram.com/${cleaned}/`;
+		else if (platform === 'facebook') candidate = `https://www.facebook.com/${cleaned}`;
+		else if (platform === 'threads') candidate = `https://www.threads.net/@${cleaned}`;
+		else candidate = `https://www.tiktok.com/@${cleaned}`;
+	}
+	const parsed = new URL(candidate);
+	if (parsed.username || parsed.password) {
+		throw new Error('URL target tidak diizinkan.');
+	}
+	if (!allowLocalhostForTest && parsed.protocol !== 'https:') {
+		throw new Error('URL target wajib HTTPS.');
+	}
+	if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+		throw new Error('Protokol URL tidak didukung.');
+	}
+	return parsed;
+}
+
 export const browserObservationSchema = z.object({
 	capturedAt: z.string(),
 	source: z.enum(['browser_eksperimen', 'situs_tiruan']),

@@ -47,6 +47,7 @@ export async function issueBrowserConnectCode(
 		userId: string;
 		channelId: string;
 		ttlMinutes?: number;
+		purpose?: 'upload' | 'companion';
 	}
 ): Promise<{ code: string; expiresAt: Date }> {
 	const [channel] = await db
@@ -87,6 +88,7 @@ export async function issueBrowserConnectCode(
 		workspaceId: input.workspaceId,
 		channelId: input.channelId,
 		createdBy: input.userId,
+		purpose: input.purpose ?? 'upload',
 		codeHash: hashBrowserConnectCode(code),
 		expiresAt
 	});
@@ -217,7 +219,7 @@ export async function completeBrowserSessionUploadFromServer(input: {
 	return completeBrowserSessionUpload(getPool(), input);
 }
 
-async function readBoundedText(
+export async function readBoundedText(
 	request: Request,
 	maxBytes: number
 ): Promise<{ ok: true; text: string } | { ok: false }> {

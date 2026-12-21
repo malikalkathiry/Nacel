@@ -1,10 +1,10 @@
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import {
-	browserObservationSchema,
 	type BrowserObservationSnapshot,
 	validateBrowserSessionPayload
 } from '../src/lib/medsos/browser.ts';
+import { extractBrowserPageObservation } from '../src/lib/medsos/browser-dom.ts';
 import type { SocialPlatform } from '../src/lib/medsos/posts.ts';
 import { decryptSecret, type SecretsKeyRing } from '../src/lib/server/vault/crypto.ts';
 
@@ -74,12 +74,6 @@ function findExecutable(explicit?: string): string | undefined {
 	return undefined;
 }
 
-function parseIntAttr(value: string | null): number | null {
-	if (!value) return null;
-	const n = Number(value.replace(/[^\d]/g, ''));
-	return Number.isInteger(n) && n >= 0 ? n : null;
-}
-
 export async function runIsolatedBrowserExtraction(
 	req: BrowserChildRequest
 ): Promise<BrowserChildSuccess> {
@@ -137,87 +131,33 @@ export async function runIsolatedBrowserExtraction(
 		});
 
 		const status = response?.status() ?? 0;
-		if (status === 429) {
+		const extracted = await extractBrowserPageObservation(
+			page,
+			status,
+			req.source ?? 'browser_eksperimen',
+			{ rateLimitMessage: 'Platform membatasi akses dari IP worker (HTTP 429).' }
+		);
+		if (extracted.outcome === 'ok') {
+			return {
+				ok: true,
+				status: 'aktif',
+				checkpointReason: null,
+				snapshot: extracted.snapshot
+			};
+		}
+		if (extracted.outcome === 'rate_limited' || extracted.outcome === 'checkpoint') {
 			return {
 				ok: true,
 				status: 'perlu_verifikasi',
-				checkpointReason: 'Platform membatasi akses dari IP worker (HTTP 429).',
+				checkpointReason: extracted.reason,
 				snapshot: null
 			};
 		}
-
-		const currentUrl = page.url().toLowerCase();
-		const probe = await page.evaluate(() => {
-			const checkpointEl = document.querySelector(
-				'[data-checkpoint], #checkpoint_challenge, input[name="verification_code"], iframe[src*="captcha"]'
-			);
-			const loginForm = document.querySelector('form[action*="login"], input[name="password"]');
-			const profileEl = document.querySelector('[data-profile-handle]');
-			const followersEl = document.querySelector('[data-followers]');
-			const postsEl = document.querySelector('[data-posts]');
-			const commentEls = [...document.querySelectorAll('[data-browser-comment]')].slice(0, 20);
-			const mentionEls = [...document.querySelectorAll('[data-browser-mention]')].slice(0, 20);
-			return {
-				hasCheckpoint: Boolean(checkpointEl),
-				checkpointText: checkpointEl?.getAttribute('data-checkpoint-reason') ?? null,
-				hasLoginForm: Boolean(loginForm),
-				profileHandle: profileEl?.getAttribute('data-profile-handle') ?? null,
-				followersRaw: followersEl?.getAttribute('data-followers') ?? null,
-				postsRaw: postsEl?.getAttribute('data-posts') ?? null,
-				comments: commentEls.map((el) => ({
-					author: (el.getAttribute('data-author') ?? 'anonim').slice(0, 120),
-					text: (el.textContent ?? '').trim().slice(0, 500)
-				})),
-				mentions: mentionEls.map((el) => ({
-					author: (el.getAttribute('data-author') ?? 'anonim').slice(0, 120),
-					text: (el.textContent ?? '').trim().slice(0, 500)
-				}))
-			};
-		});
-
-		if (
-			probe.hasCheckpoint ||
-			currentUrl.includes('/challenge') ||
-			currentUrl.includes('/checkpoint')
-		) {
-			return {
-				ok: true,
-				status: 'perlu_verifikasi',
-				checkpointReason: (
-					probe.checkpointText ?? 'Platform meminta verifikasi atau checkpoint keamanan.'
-				).slice(0, 300),
-				snapshot: null
-			};
-		}
-
-		if (
-			probe.hasLoginForm ||
-			currentUrl.includes('/accounts/login') ||
-			currentUrl.endsWith('/login')
-		) {
-			return {
-				ok: true,
-				status: 'perlu_sambung_ulang',
-				checkpointReason: 'Sesi browser kedaluwarsa atau keluar; sambungkan ulang lewat komputer.',
-				snapshot: null
-			};
-		}
-
-		const snapshot = browserObservationSchema.parse({
-			capturedAt: new Date().toISOString(),
-			source: req.source ?? 'browser_eksperimen',
-			profileHandle: probe.profileHandle ? probe.profileHandle.slice(0, 120) : null,
-			followerCount: parseIntAttr(probe.followersRaw),
-			postCount: parseIntAttr(probe.postsRaw),
-			comments: probe.comments,
-			mentions: probe.mentions
-		});
-
 		return {
 			ok: true,
-			status: 'aktif',
-			checkpointReason: null,
-			snapshot
+			status: 'perlu_sambung_ulang',
+			checkpointReason: extracted.reason,
+			snapshot: null
 		};
 	} finally {
 		await browser.close();

@@ -852,6 +852,8 @@ export const socialChannels = pgTable(
 		browserDailyCount: integer('browser_daily_count').notNull().default(0),
 		browserDailyDate: date('browser_daily_date'),
 		browserSnapshot: jsonb('browser_snapshot').$type<Record<string, unknown> | null>(),
+		companionLastSeenAt: timestamp('companion_last_seen_at', { withTimezone: true }),
+		companionStatusReason: text('companion_status_reason'),
 		version: integer('version').notNull().default(1),
 		createdByType: text('created_by_type'),
 		createdById: uuid('created_by_id'),
@@ -939,9 +941,27 @@ export const socialBrowserConnectCodes = pgTable(
 		workspaceId: uuid('workspace_id').notNull(),
 		channelId: uuid('channel_id').notNull(),
 		createdBy: uuid('created_by').notNull(),
+		purpose: text('purpose').notNull().default('upload'),
 		codeHash: text('code_hash').notNull(),
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		consumedAt: timestamp('consumed_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const socialCompanionTokens = pgTable(
+	'social_companion_tokens',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		channelId: uuid('channel_id').notNull(),
+		createdBy: uuid('created_by').notNull(),
+		tokenPrefix: text('token_prefix').notNull(),
+		tokenHash: text('token_hash').notNull(),
+		label: text('label').notNull(),
+		lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+		revokedAt: timestamp('revoked_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
