@@ -845,6 +845,12 @@ export const socialChannels = pgTable(
 		monitorMentions: boolean('monitor_mentions').notNull().default(false),
 		monitorWeeklyInsights: boolean('monitor_weekly_insights').notNull().default(false),
 		allowSchedulePosts: boolean('allow_schedule_posts').notNull().default(true),
+		connectionMode: text('connection_mode').notNull().default('oauth'),
+		browserCheckpointReason: text('browser_checkpoint_reason'),
+		browserLastSyncAt: timestamp('browser_last_sync_at', { withTimezone: true }),
+		browserDailyCount: integer('browser_daily_count').notNull().default(0),
+		browserDailyDate: date('browser_daily_date'),
+		browserSnapshot: jsonb('browser_snapshot').$type<Record<string, unknown> | null>(),
 		version: integer('version').notNull().default(1),
 		createdByType: text('created_by_type'),
 		createdById: uuid('created_by_id'),
@@ -918,6 +924,21 @@ export const socialOauthStates = pgTable(
 		verifierKeyVersion: integer('verifier_key_version'),
 		codeHash: text('code_hash'),
 		redirectUri: text('redirect_uri').notNull(),
+		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+		consumedAt: timestamp('consumed_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const socialBrowserConnectCodes = pgTable(
+	'social_browser_connect_codes',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		channelId: uuid('channel_id').notNull(),
+		createdBy: uuid('created_by').notNull(),
+		codeHash: text('code_hash').notNull(),
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		consumedAt: timestamp('consumed_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
