@@ -1,14 +1,16 @@
-import { readFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
+import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createHermesClient } from '../../worker/hermes.ts';
 import { startWorker } from '../../worker/index.ts';
 import { classifyWorkerHeartbeat } from '../../src/lib/connections/connectors.ts';
 import { listConnectionsOverview } from '../../src/lib/server/connections/read.ts';
-import { withWorkspace } from '../../src/lib/server/db/context.ts';
+import { createWorkspaceForUser, withWorkspace } from '../../src/lib/server/db/context.ts';
 import { cashAccounts, proposals, workspaceConnectors } from '../../src/lib/server/db/schema.ts';
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
 import {
@@ -16,6 +18,11 @@ import {
 	submitProposal,
 	type GatewayContext
 } from '../../src/lib/server/gateway/service.ts';
+import {
+	listSelectablePosters,
+	listSocialChannels,
+	listSocialPosts
+} from '../../src/lib/server/medsos/read.ts';
 import { actions } from '../../src/routes/(app)/koneksi/+page.server.ts';
 import { useDatabase } from '../support/database.ts';
 import { failureCode } from '../support/errors.ts';
@@ -316,10 +323,10 @@ describe('koneksi dan detak jantung worker', () => {
 		expect(await a.run((db) => verifyAuditChain(db))).toMatchObject({ valid: true });
 	});
 
-	it('menghapus objek MCP lewat migrasi 0041 secara idempoten dan menolak jika tabel masih berisi baris', async () => {
+	it('menghapus objek MCP lewat migrasi 0042 secara idempoten dan menolak jika tabel masih berisi baris', async () => {
 		const a = await setupTenant('drop-mcp-guard');
 		const dropSql = await readFile(
-			join(process.cwd(), 'migrations', '0041_drop_mcp_connectors.sql'),
+			join(process.cwd(), 'migrations', '0042_drop_mcp_connectors.sql'),
 			'utf8'
 		);
 		const recreateSql = await readFile(
@@ -370,5 +377,100 @@ describe('koneksi dan detak jantung worker', () => {
 		}
 
 		expect(await a.run((db) => verifyAuditChain(db))).toMatchObject({ valid: true });
+	});
+
+	it('menjalankan kueri Koneksi dan Medsos kode baru pada DB sampai migrasi 0041 sebelum 0042 diterapkan lalu tetap lulus sesudah 0042', async () => {
+		const seqDb = `nacel_seq_${randomBytes(4).toString('hex')}`;
+		const migrationsDir = join(process.cwd(), 'migrations');
+		const swapDb = (rawUrl: string) => {
+			const parsed = new URL(rawUrl);
+			parsed.pathname = `/${seqDb}`;
+			return parsed.toString();
+		};
+
+		await database.admin.query(`CREATE DATABASE ${seqDb}`);
+		const seqAdmin = new pg.Client({ connectionString: swapDb(database.urls.admin) });
+		const seqMigrator = new pg.Client({ connectionString: swapDb(database.urls.migrator) });
+		const seqApp = new pg.Pool({ connectionString: swapDb(database.urls.app), max: 2 });
+
+		try {
+			await seqAdmin.connect();
+			await seqAdmin.query(await readFile(join(migrationsDir, '0000_roles.sql'), 'utf8'));
+
+			await seqMigrator.connect();
+			await seqMigrator.query(
+				'CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())'
+			);
+			const files = (await readdir(migrationsDir))
+				.filter((file) => file.endsWith('.sql') && file !== '0000_roles.sql')
+				.sort();
+			const upTo0041 = files.filter((file) => file <= '0041_social_channel_monitoring.sql');
+			expect(upTo0041).toContain('0041_social_channel_monitoring.sql');
+			expect(upTo0041).not.toContain('0042_drop_mcp_connectors.sql');
+
+			for (const file of upTo0041) {
+				await seqMigrator.query('BEGIN');
+				await seqMigrator.query(await readFile(join(migrationsDir, file), 'utf8'));
+				await seqMigrator.query('INSERT INTO schema_migrations (name) VALUES ($1)', [file]);
+				await seqMigrator.query('COMMIT');
+			}
+
+			const mcpBeforeDrop = await seqMigrator.query<{ table_name: string | null }>(
+				`SELECT to_regclass('public.workspace_mcp_tokens')::text AS table_name`
+			);
+			expect(mcpBeforeDrop.rows[0].table_name).toBe('workspace_mcp_tokens');
+
+			const userRes = await seqAdmin.query<{ id: string }>(
+				`INSERT INTO users (email) VALUES ($1) RETURNING id`,
+				[`seq-${randomBytes(4).toString('hex')}@example.invalid`]
+			);
+			const userId = userRes.rows[0].id;
+			const workspaceId = await createWorkspaceForUser(seqApp, userId, {
+				name: 'Usaha Urutan',
+				slug: `urutan-${randomBytes(4).toString('hex')}`
+			});
+
+			const runQueries = () =>
+				withWorkspace(seqApp, { workspaceId, userId }, async (db) => {
+					const [overview, channels, posts, posters] = await Promise.all([
+						listConnectionsOverview(db),
+						listSocialChannels(db),
+						listSocialPosts(db),
+						listSelectablePosters(db)
+					]);
+					return { overview, channels, posts, posters };
+				});
+
+			const beforeDropResult = await runQueries();
+			expect(beforeDropResult.overview.channels).toEqual([]);
+			expect(beforeDropResult.channels).toEqual([]);
+			expect(beforeDropResult.posts).toEqual([]);
+			expect(beforeDropResult.posters).toEqual([]);
+
+			await seqMigrator.query('BEGIN');
+			await seqMigrator.query(
+				await readFile(join(migrationsDir, '0042_drop_mcp_connectors.sql'), 'utf8')
+			);
+			await seqMigrator.query('INSERT INTO schema_migrations (name) VALUES ($1)', [
+				'0042_drop_mcp_connectors.sql'
+			]);
+			await seqMigrator.query('COMMIT');
+
+			const mcpAfterDrop = await seqMigrator.query<{ table_name: string | null }>(
+				`SELECT to_regclass('public.workspace_mcp_tokens')::text AS table_name`
+			);
+			expect(mcpAfterDrop.rows[0].table_name).toBeNull();
+
+			const afterDropResult = await runQueries();
+			expect(afterDropResult.overview.channels).toEqual([]);
+			expect(afterDropResult.channels).toEqual([]);
+			expect(afterDropResult.posts).toEqual([]);
+			expect(afterDropResult.posters).toEqual([]);
+		} finally {
+			await seqApp.end().catch(() => {});
+			await seqMigrator.end().catch(() => {});
+			await seqAdmin.end().catch(() => {});
+			await database.admin.query(`DROP DATABASE IF EXISTS ${seqDb} WITH (FORCE)`).catch(() => {});
+		}
 	});
 });
