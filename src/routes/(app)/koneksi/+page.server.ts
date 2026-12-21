@@ -9,6 +9,7 @@ import { workspaceConnectors } from '#lib/server/db/schema.js';
 import { formParams, handleUserForm, parseRupiah } from '#lib/server/gateway/form.js';
 import { submitProposal } from '#lib/server/gateway/service.js';
 import {
+	expireExpiredOAuthChannels,
 	listOAuthProviderStatuses,
 	OAuthFlowError,
 	startSocialOAuth
@@ -18,7 +19,10 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
-	const overview = await locals.withWorkspace((db) => listConnectionsOverview(db));
+	const overview = await locals.withWorkspace(async (db) => {
+		await expireExpiredOAuthChannels(db);
+		return listConnectionsOverview(db);
+	});
 	const oauthDoneKey = url?.searchParams.get('oauth_done') ?? '';
 	const oauthErrorKey = url?.searchParams.get('oauth_error') ?? '';
 	return {

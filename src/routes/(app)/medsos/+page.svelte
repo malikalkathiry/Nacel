@@ -183,6 +183,9 @@
 							{#if ch.pageName}
 								<span class="truncate text-xs text-muted-foreground">Page: {ch.pageName}</span>
 							{/if}
+							{#if ch.status === 'perlu_sambung_ulang' && ch.note}
+								<span class="text-xs text-amber-700 dark:text-amber-300">{ch.note}</span>
+							{/if}
 						</div>
 						<div class="flex flex-wrap items-center justify-between gap-2">
 							<span
@@ -209,6 +212,9 @@
 								</p>
 								{#if ch.pageName}
 									<p class="truncate text-xs text-muted-foreground">Page: {ch.pageName}</p>
+								{/if}
+								{#if ch.status === 'perlu_sambung_ulang' && ch.note}
+									<p class="text-xs text-amber-700 dark:text-amber-300">{ch.note}</p>
 								{/if}
 							</div>
 							<span

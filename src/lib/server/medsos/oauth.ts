@@ -3,7 +3,7 @@ import { lookup } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { isIPv4, isIPv6 } from 'node:net';
-import { and, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import {
 	medsosOAuthSecretKind,
 	requiresPageSelection,
@@ -740,6 +740,14 @@ async function exchangeInstagramCode(
 	}
 
 	const profileObj = asRecord(profileRes.data.data) ?? profileRes.data;
+	const rawAccountType = cleanString(profileObj.account_type, 64);
+	const accountType = rawAccountType?.toUpperCase() ?? '';
+	if (accountType !== 'BUSINESS' && accountType !== 'MEDIA_CREATOR') {
+		throw new OAuthFlowError(
+			'akun_harus_profesional',
+			'Ubah akun menjadi Creator atau Business di pengaturan Instagram'
+		);
+	}
 	const externalAccountId =
 		cleanString(profileObj.user_id, 128) ?? cleanString(profileObj.id, 128) ?? shortUserId;
 	const username = cleanString(profileObj.username, 120);
@@ -1020,6 +1028,60 @@ export async function completeSocialOAuthCallback(
 				? 'pilih_halaman'
 				: 'tersambung'
 	};
+}
+
+export async function refreshInstagramLongLivedToken(
+	provider: OAuthProviderConfig,
+	input: { accessToken: string },
+	allowInsecureLocalhostForTest = false
+): Promise<{ accessToken: string; tokenType: string; expiresAt: string }> {
+	const refreshUrl = new URL(
+		provider.refreshTokenUrl ?? 'https://graph.instagram.com/refresh_access_token'
+	);
+	refreshUrl.searchParams.set('grant_type', 'ig_refresh_token');
+	refreshUrl.searchParams.set('access_token', input.accessToken);
+
+	const res = await oauthHttpJson(
+		refreshUrl.toString(),
+		{ method: 'GET' },
+		allowInsecureLocalhostForTest
+	);
+	if (res.status < 200 || res.status >= 300) {
+		throw new OAuthFlowError('gagal_tukar_token', 'Gagal memperbarui token Instagram.');
+	}
+
+	const payload = extractOAuthPayload(res.data);
+	const accessToken = cleanString(payload.access_token, 8000);
+	if (!accessToken) {
+		throw new OAuthFlowError('gagal_tukar_token', 'Token baru Instagram tidak valid.');
+	}
+	const tokenType = cleanString(payload.token_type, 60) ?? 'Bearer';
+	const expiresIn =
+		typeof payload.expires_in === 'number' && Number.isFinite(payload.expires_in)
+			? payload.expires_in
+			: 60 * 24 * 3600;
+	const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
+	return { accessToken, tokenType, expiresAt };
+}
+
+export async function expireExpiredOAuthChannels(db: Database): Promise<number> {
+	const expired = await db
+		.update(socialChannels)
+		.set({
+			status: 'perlu_sambung_ulang',
+			note: 'Token OAuth kedaluwarsa; sambungkan ulang.',
+			version: sql`${socialChannels.version} + 1`,
+			updatedAt: sql`now()`
+		})
+		.where(
+			and(
+				eq(socialChannels.status, 'aktif'),
+				isNotNull(socialChannels.tokenExpiresAt),
+				lte(socialChannels.tokenExpiresAt, sql`now()`)
+			)
+		)
+		.returning({ id: socialChannels.id });
+	return expired.length;
 }
 
 export async function purgeExpiredOAuthStates(db: Database, workspaceId: string) {

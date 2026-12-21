@@ -787,7 +787,15 @@
 											{ch.pageName ? ` · Page: ${ch.pageName}` : ''}
 										</p>
 										{#if ch.hasOAuthToken}
-											<p class="text-xs text-muted-foreground">OAuth tersimpan terenkripsi</p>
+											<p class="text-xs text-muted-foreground">
+												OAuth tersimpan terenkripsi
+												{#if ch.tokenExpiresAt}
+													· berlaku s.d. {formatDateTime(ch.tokenExpiresAt)} (tanpa refresh otomatis)
+												{/if}
+											</p>
+										{/if}
+										{#if ch.status === 'perlu_sambung_ulang' && ch.note}
+											<p class="text-xs text-amber-700 dark:text-amber-300">{ch.note}</p>
 										{/if}
 										<p class="text-xs text-muted-foreground">
 											Jadwal posting (R2): {ch.allowSchedulePosts ? 'Diizinkan' : 'Nonaktif'}
