@@ -56,7 +56,7 @@ export type ActionDefinition<Params = unknown> = {
 	userOnly?: boolean;
 	allowSystem?: boolean;
 	riskFor?: (params: Params) => RiskClass;
-	resolveRisk?: (params: Params, db: Database) => Promise<RiskClass>;
+	resolveRisk?: (params: Params, db: Database, actor: Actor) => Promise<RiskClass>;
 	parse: (input: unknown) => { success: true; data: Params } | { success: false; fields: string[] };
 	describe: (
 		params: Params,

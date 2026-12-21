@@ -572,6 +572,7 @@ describe('paritas registri aksi', () => {
 			'studio.apply_ops',
 			'studio.render',
 			'studio.from_legacy',
+			'studio.delete_design',
 			'supplier.create',
 			'supplier_price.set',
 			'po.create_draft',

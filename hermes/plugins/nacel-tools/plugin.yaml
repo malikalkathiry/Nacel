@@ -37,4 +37,5 @@ provides_tools:
   - studio_create_design
   - studio_apply_ops
   - studio_render
+  - studio_delete_design
   - submit_proposal

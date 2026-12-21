@@ -15,7 +15,7 @@ import {
 import { convertLegacyPosterToScene } from '../../../studio/convert.js';
 import { findTemplate, invalidSlotKeys, type SlotValues } from '../../../studio/templates.js';
 import type { Database } from '../../db/context.js';
-import { posterFiles, posters, products } from '../../db/schema.js';
+import { posterFiles, posters, products, socialPosts } from '../../db/schema.js';
 import { ActionError, type ActionDefinition } from '../types.js';
 import { define, optionalText, priceIdr, provenance, quantity, rupiah, text } from './shared.js';
 
@@ -705,6 +705,116 @@ const studioFromLegacy = define({
 	}
 });
 
+const studioDeleteDesign = define({
+	type: 'studio.delete_design',
+	risk: 'R1',
+	resolveRisk: async (params, db, actor) => {
+		if (actor.type === 'agent') return 'R2';
+		const [row] = await db
+			.select({ status: posters.status })
+			.from(posters)
+			.where(eq(posters.id, params.posterId));
+		if (row?.status === 'disetujui') return 'R2';
+		const [scheduled] = await db
+			.select({ id: socialPosts.id })
+			.from(socialPosts)
+			.where(and(eq(socialPosts.posterId, params.posterId), eq(socialPosts.status, 'terjadwal')))
+			.limit(1);
+		return scheduled ? 'R2' : 'R1';
+	},
+	schema: z
+		.object({
+			posterId: z.uuid(),
+			expectedVersion: z.number().int().min(1)
+		})
+		.strict(),
+	baseTargets: (params) => [{ table: 'posters', id: params.posterId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ title: posters.title, status: posters.status })
+			.from(posters)
+			.where(eq(posters.id, params.posterId));
+		const linkedPosts = await db
+			.select({ status: socialPosts.status })
+			.from(socialPosts)
+			.where(eq(socialPosts.posterId, params.posterId));
+		const impacts = ['Menghapus desain poster dan berkas hasil render terkait secara permanen.'];
+		if (row?.status === 'disetujui') {
+			impacts.push('Poster ini berstatus disetujui dan tidak dapat dipulihkan setelah dihapus.');
+		}
+		if (linkedPosts.length > 0) {
+			const scheduledCount = linkedPosts.filter((post) => post.status === 'terjadwal').length;
+			impacts.push(
+				scheduledCount > 0
+					? `Melepas tautan poster dari ${linkedPosts.length} posting Medsos (${scheduledCount} terjadwal).`
+					: `Melepas tautan poster dari ${linkedPosts.length} posting Medsos.`
+			);
+		}
+		return {
+			summary: `Hapus desain "${row?.title ?? 'poster'}"`,
+			impacts
+		};
+	},
+	execute: async (db, params) => {
+		const [row] = await db
+			.select({
+				id: posters.id,
+				title: posters.title,
+				status: posters.status,
+				version: posters.version,
+				renderFileId: posters.renderFileId
+			})
+			.from(posters)
+			.where(eq(posters.id, params.posterId));
+		if (!row) throw new ActionError('Poster tidak ditemukan.');
+		if (row.version !== params.expectedVersion) {
+			throw new ActionError('Konflik versi desain. Muat ulang daftar poster.');
+		}
+		if (row.status === 'merender') {
+			throw new ActionError('Poster sedang dirender oleh worker. Tunggu sampai selesai.');
+		}
+
+		try {
+			const res = await db.execute<{
+				id: string;
+				title: string;
+				status: string;
+				version: number;
+				deleted_files: number;
+			}>(sql`SELECT * FROM delete_poster_design(${params.posterId}, ${params.expectedVersion})`);
+			const deleted = res.rows[0];
+			if (!deleted) {
+				throw new ActionError('Konflik versi desain. Muat ulang daftar poster.');
+			}
+			return {
+				entityType: 'poster',
+				entityId: deleted.id,
+				before: {
+					title: row.title,
+					status: row.status,
+					version: row.version,
+					renderFileId: row.renderFileId
+				},
+				after: {
+					deleted: true,
+					title: deleted.title,
+					deletedFiles: Number(deleted.deleted_files ?? 0)
+				}
+			};
+		} catch (err) {
+			if (
+				typeof err === 'object' &&
+				err !== null &&
+				'code' in err &&
+				(err as { code?: string }).code === 'NA304'
+			) {
+				throw new ActionError('Poster sedang dirender oleh worker. Tunggu sampai selesai.');
+			}
+			throw err;
+		}
+	}
+});
+
 export const catalogStudioActions: ActionDefinition[] = [
 	productCreate,
 	productSetPrice,
@@ -714,5 +824,6 @@ export const catalogStudioActions: ActionDefinition[] = [
 	studioCreateDesign,
 	studioApplyOps,
 	studioRender,
-	studioFromLegacy
+	studioFromLegacy,
+	studioDeleteDesign
 ];

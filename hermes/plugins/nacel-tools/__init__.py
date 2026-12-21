@@ -170,6 +170,11 @@ _TOOLS = [
          "posterId": {"type": "string"},
          "expectedVersion": {"type": "integer", "minimum": 1}},
       "required": ["posterId", "expectedVersion"], "additionalProperties": False}),
+    ("studio_delete_design", "Ajukan penghapusan permanen desain poster Studio beserta berkas render yatim (selalu R2, wajib menunggu persetujuan operator).",
+     {"type": "object", "properties": {
+         "posterId": {"type": "string"},
+         "expectedVersion": {"type": "integer", "minimum": 1}},
+      "required": ["posterId", "expectedVersion"], "additionalProperties": False}),
     ("submit_proposal",
      "Satu-satunya cara mengubah data. Parameter per aksi: "
      "contact.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?, organizationId?}; "

@@ -172,6 +172,12 @@ const schemas = {
 			expectedVersion: z.number().int().min(1)
 		})
 		.strict(),
+	studio_delete_design: z
+		.object({
+			posterId: z.uuid(),
+			expectedVersion: z.number().int().min(1)
+		})
+		.strict(),
 	submit_proposal: z
 		.object({
 			actionType: z.string().trim().min(1).max(60),
@@ -890,6 +896,8 @@ export async function runTool(
 			return submit(db, context, { actionType: 'studio.apply_ops', params: input });
 		case 'studio_render':
 			return submit(db, context, { actionType: 'studio.render', params: input });
+		case 'studio_delete_design':
+			return submit(db, context, { actionType: 'studio.delete_design', params: input });
 		case 'submit_proposal':
 			return submit(db, context, input);
 	}

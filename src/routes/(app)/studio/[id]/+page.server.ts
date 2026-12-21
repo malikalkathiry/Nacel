@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { getPoster, listPosterUploads, listPriceableProducts } from '#lib/server/catalog/read.js';
 import { handleUserForm, runUserAction } from '#lib/server/gateway/form.js';
 import { submitProposal } from '#lib/server/gateway/service.js';
-import { handlePosterForm } from '#lib/server/studio/submit.js';
+import { handlePosterDeleteAction, handlePosterForm } from '#lib/server/studio/submit.js';
 import { validateStudioScene } from '#lib/studio/scene.js';
 import { findTemplate, uploadLimits } from '#lib/studio/templates.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -182,5 +182,6 @@ export const actions: Actions = {
 			return fail(422, { message: outcome.proposal.error ?? 'Gagal menyalin ke editor kanvas.' });
 		}
 		return fail(409, { message: 'Penyalinan menunggu persetujuan.' });
-	}
+	},
+	hapus: (event) => handlePosterDeleteAction(event, event.params.id)
 };
