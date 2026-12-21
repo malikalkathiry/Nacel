@@ -1,0 +1,1179 @@
+{
+	"minItems": 1,
+	"maxItems": 32,
+	"type": "array",
+	"items": {
+		"oneOf": [
+			{
+				"type": "object",
+				"properties": {
+					"op": {
+						"type": "string",
+						"const": "set_canvas"
+					},
+					"width": {
+						"type": "integer",
+						"minimum": 512,
+						"maximum": 2160
+					},
+					"height": {
+						"type": "integer",
+						"minimum": 512,
+						"maximum": 2160
+					}
+				},
+				"required": ["op", "width", "height"],
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"properties": {
+					"op": {
+						"type": "string",
+						"const": "set_background"
+					},
+					"color": {
+						"type": "string",
+						"pattern": "^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$"
+					}
+				},
+				"required": ["op", "color"],
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"properties": {
+					"op": {
+						"type": "string",
+						"const": "add_layer"
+					},
+					"layer": {
+						"oneOf": [
+							{
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+									},
+									"name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 80
+									},
+									"x": {
+										"type": "number",
+										"minimum": -4320,
+										"maximum": 4320
+									},
+									"y": {
+										"type": "number",
+										"minimum": -4320,
+										"maximum": 4320
+									},
+									"width": {
+										"type": "number",
+										"minimum": 1,
+										"maximum": 4320
+									},
+									"height": {
+										"type": "number",
+										"minimum": 1,
+										"maximum": 4320
+									},
+									"rotation": {
+										"default": 0,
+										"type": "number",
+										"minimum": -360,
+										"maximum": 360
+									},
+									"opacity": {
+										"default": 1,
+										"type": "number",
+										"minimum": 0,
+										"maximum": 1
+									},
+									"locked": {
+										"default": false,
+										"type": "boolean"
+									},
+									"visible": {
+										"default": true,
+										"type": "boolean"
+									},
+									"type": {
+										"type": "string",
+										"const": "text"
+									},
+									"text": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 2000
+									},
+									"fontFamily": {
+										"type": "string",
+										"enum": [
+											"Inter",
+											"Plus Jakarta Sans",
+											"Montserrat",
+											"Poppins",
+											"Bebas Neue",
+											"Playfair Display",
+											"Lora",
+											"Caveat",
+											"Pacifico",
+											"JetBrains Mono"
+										]
+									},
+									"fontSize": {
+										"type": "number",
+										"minimum": 8,
+										"maximum": 400
+									},
+									"fontWeight": {
+										"default": 400,
+										"anyOf": [
+											{
+												"type": "number",
+												"const": 400
+											},
+											{
+												"type": "number",
+												"const": 500
+											},
+											{
+												"type": "number",
+												"const": 600
+											},
+											{
+												"type": "number",
+												"const": 700
+											},
+											{
+												"type": "number",
+												"const": 800
+											}
+										]
+									},
+									"fill": {
+										"type": "string",
+										"pattern": "^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$"
+									},
+									"align": {
+										"default": "left",
+										"type": "string",
+										"enum": ["left", "center", "right"]
+									},
+									"lineHeight": {
+										"default": 1.2,
+										"type": "number",
+										"minimum": 0.8,
+										"maximum": 3
+									},
+									"letterSpacing": {
+										"default": 0,
+										"type": "number",
+										"minimum": -10,
+										"maximum": 100
+									},
+									"productId": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+									}
+								},
+								"required": [
+									"id",
+									"x",
+									"y",
+									"width",
+									"height",
+									"type",
+									"text",
+									"fontFamily",
+									"fontSize",
+									"fill"
+								],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+									},
+									"name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 80
+									},
+									"x": {
+										"type": "number",
+										"minimum": -4320,
+										"maximum": 4320
+									},
+									"y": {
+										"type": "number",
+										"minimum": -4320,
+										"maximum": 4320
+									},
+									"width": {
+										"type": "number",
+										"minimum": 1,
+										"maximum": 4320
+									},
+									"height": {
+										"type": "number",
+										"minimum": 1,
+										"maximum": 4320
+									},
+									"rotation": {
+										"default": 0,
+										"type": "number",
+										"minimum": -360,
+										"maximum": 360
+									},
+									"opacity": {
+										"default": 1,
+										"type": "number",
+										"minimum": 0,
+										"maximum": 1
+									},
+									"locked": {
+										"default": false,
+										"type": "boolean"
+									},
+									"visible": {
+										"default": true,
+										"type": "boolean"
+									},
+									"type": {
+										"type": "string",
+										"const": "image"
+									},
+									"fileId": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+									},
+									"fit": {
+										"default": "cover",
+										"type": "string",
+										"enum": ["cover", "contain"]
+									},
+									"cornerRadius": {
+										"default": 0,
+										"type": "number",
+										"minimum": 0,
+										"maximum": 500
+									}
+								},
+								"required": ["id", "x", "y", "width", "height", "type", "fileId"],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+									},
+									"name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 80
+									},
+									"x": {
+										"type": "number",
+										"minimum": -4320,
+										"maximum": 4320
+									},
+									"y": {
+										"type": "number",
+										"minimum": -4320,
+										"maximum": 4320
+									},
+									"width": {
+										"type": "number",
+										"minimum": 1,
+										"maximum": 4320
+									},
+									"height": {
+										"type": "number",
+										"minimum": 1,
+										"maximum": 4320
+									},
+									"rotation": {
+										"default": 0,
+										"type": "number",
+										"minimum": -360,
+										"maximum": 360
+									},
+									"opacity": {
+										"default": 1,
+										"type": "number",
+										"minimum": 0,
+										"maximum": 1
+									},
+									"locked": {
+										"default": false,
+										"type": "boolean"
+									},
+									"visible": {
+										"default": true,
+										"type": "boolean"
+									},
+									"type": {
+										"type": "string",
+										"const": "shape"
+									},
+									"shape": {
+										"type": "string",
+										"enum": [
+											"rect",
+											"ellipse",
+											"line",
+											"polygon",
+											"badge_promo",
+											"badge_diskon",
+											"badge_baru",
+											"badge_halal",
+											"arrow_right",
+											"star",
+											"price_box"
+										]
+									},
+									"fill": {
+										"type": "string",
+										"pattern": "^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$"
+									},
+									"stroke": {
+										"default": null,
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"strokeWidth": {
+										"default": 0,
+										"type": "number",
+										"minimum": 0,
+										"maximum": 100
+									},
+									"cornerRadius": {
+										"default": 0,
+										"type": "number",
+										"minimum": 0,
+										"maximum": 500
+									},
+									"sides": {
+										"type": "integer",
+										"minimum": 3,
+										"maximum": 12
+									},
+									"label": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 2000
+									},
+									"labelFontFamily": {
+										"type": "string",
+										"enum": [
+											"Inter",
+											"Plus Jakarta Sans",
+											"Montserrat",
+											"Poppins",
+											"Bebas Neue",
+											"Playfair Display",
+											"Lora",
+											"Caveat",
+											"Pacifico",
+											"JetBrains Mono"
+										]
+									},
+									"labelFontSize": {
+										"type": "number",
+										"minimum": 8,
+										"maximum": 400
+									},
+									"labelColor": {
+										"type": "string",
+										"pattern": "^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$"
+									}
+								},
+								"required": ["id", "x", "y", "width", "height", "type", "shape", "fill"],
+								"additionalProperties": false
+							}
+						]
+					},
+					"index": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 100
+					}
+				},
+				"required": ["op", "layer"],
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"properties": {
+					"op": {
+						"type": "string",
+						"const": "update_layer"
+					},
+					"layerId": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					},
+					"patch": {
+						"type": "object",
+						"properties": {
+							"name": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 80
+							},
+							"x": {
+								"type": "number",
+								"minimum": -4320,
+								"maximum": 4320
+							},
+							"y": {
+								"type": "number",
+								"minimum": -4320,
+								"maximum": 4320
+							},
+							"width": {
+								"type": "number",
+								"minimum": 1,
+								"maximum": 4320
+							},
+							"height": {
+								"type": "number",
+								"minimum": 1,
+								"maximum": 4320
+							},
+							"rotation": {
+								"type": "number",
+								"minimum": -360,
+								"maximum": 360
+							},
+							"opacity": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 1
+							},
+							"locked": {
+								"type": "boolean"
+							},
+							"visible": {
+								"type": "boolean"
+							},
+							"text": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 2000
+							},
+							"fontFamily": {
+								"type": "string",
+								"enum": [
+									"Inter",
+									"Plus Jakarta Sans",
+									"Montserrat",
+									"Poppins",
+									"Bebas Neue",
+									"Playfair Display",
+									"Lora",
+									"Caveat",
+									"Pacifico",
+									"JetBrains Mono"
+								]
+							},
+							"fontSize": {
+								"type": "number",
+								"minimum": 8,
+								"maximum": 400
+							},
+							"fontWeight": {
+								"anyOf": [
+									{
+										"type": "number",
+										"const": 400
+									},
+									{
+										"type": "number",
+										"const": 500
+									},
+									{
+										"type": "number",
+										"const": 600
+									},
+									{
+										"type": "number",
+										"const": 700
+									},
+									{
+										"type": "number",
+										"const": 800
+									}
+								]
+							},
+							"fill": {
+								"type": "string",
+								"pattern": "^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$"
+							},
+							"align": {
+								"type": "string",
+								"enum": ["left", "center", "right"]
+							},
+							"lineHeight": {
+								"type": "number",
+								"minimum": 0.8,
+								"maximum": 3
+							},
+							"letterSpacing": {
+								"type": "number",
+								"minimum": -10,
+								"maximum": 100
+							},
+							"productId": {
+								"anyOf": [
+									{
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"fileId": {
+								"type": "string",
+								"format": "uuid",
+								"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+							},
+							"fit": {
+								"type": "string",
+								"enum": ["cover", "contain"]
+							},
+							"cornerRadius": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 500
+							},
+							"shape": {
+								"type": "string",
+								"enum": [
+									"rect",
+									"ellipse",
+									"line",
+									"polygon",
+									"badge_promo",
+									"badge_diskon",
+									"badge_baru",
+									"badge_halal",
+									"arrow_right",
+									"star",
+									"price_box"
+								]
+							},
+							"stroke": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"strokeWidth": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 100
+							},
+							"sides": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": 3,
+										"maximum": 12
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"label": {
+								"anyOf": [
+									{
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 2000
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"labelFontFamily": {
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"Inter",
+											"Plus Jakarta Sans",
+											"Montserrat",
+											"Poppins",
+											"Bebas Neue",
+											"Playfair Display",
+											"Lora",
+											"Caveat",
+											"Pacifico",
+											"JetBrains Mono"
+										]
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"labelFontSize": {
+								"anyOf": [
+									{
+										"type": "number",
+										"minimum": 8,
+										"maximum": 400
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"labelColor": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$"
+									},
+									{
+										"type": "null"
+									}
+								]
+							}
+						},
+						"additionalProperties": false
+					}
+				},
+				"required": ["op", "layerId", "patch"],
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"properties": {
+					"op": {
+						"type": "string",
+						"const": "move_layer"
+					},
+					"layerId": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					},
+					"x": {
+						"type": "number",
+						"minimum": -4320,
+						"maximum": 4320
+					},
+					"y": {
+						"type": "number",
+						"minimum": -4320,
+						"maximum": 4320
+					},
+					"width": {
+						"type": "number",
+						"minimum": 1,
+						"maximum": 4320
+					},
+					"height": {
+						"type": "number",
+						"minimum": 1,
+						"maximum": 4320
+					},
+					"rotation": {
+						"type": "number",
+						"minimum": -360,
+						"maximum": 360
+					}
+				},
+				"required": ["op", "layerId", "x", "y"],
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"properties": {
+					"op": {
+						"type": "string",
+						"const": "delete_layer"
+					},
+					"layerId": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					}
+				},
+				"required": ["op", "layerId"],
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"properties": {
+					"op": {
+						"type": "string",
+						"const": "reorder_layer"
+					},
+					"layerId": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					},
+					"toIndex": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 99
+					}
+				},
+				"required": ["op", "layerId", "toIndex"],
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"properties": {
+					"op": {
+						"type": "string",
+						"const": "replace_scene"
+					},
+					"scene": {
+						"type": "object",
+						"properties": {
+							"schemaVersion": {
+								"type": "number",
+								"const": 1
+							},
+							"width": {
+								"type": "integer",
+								"minimum": 512,
+								"maximum": 2160
+							},
+							"height": {
+								"type": "integer",
+								"minimum": 512,
+								"maximum": 2160
+							},
+							"background": {
+								"type": "object",
+								"properties": {
+									"color": {
+										"type": "string",
+										"pattern": "^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$"
+									}
+								},
+								"required": ["color"],
+								"additionalProperties": false
+							},
+							"layers": {
+								"maxItems": 100,
+								"type": "array",
+								"items": {
+									"oneOf": [
+										{
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"format": "uuid",
+													"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 80
+												},
+												"x": {
+													"type": "number",
+													"minimum": -4320,
+													"maximum": 4320
+												},
+												"y": {
+													"type": "number",
+													"minimum": -4320,
+													"maximum": 4320
+												},
+												"width": {
+													"type": "number",
+													"minimum": 1,
+													"maximum": 4320
+												},
+												"height": {
+													"type": "number",
+													"minimum": 1,
+													"maximum": 4320
+												},
+												"rotation": {
+													"default": 0,
+													"type": "number",
+													"minimum": -360,
+													"maximum": 360
+												},
+												"opacity": {
+													"default": 1,
+													"type": "number",
+													"minimum": 0,
+													"maximum": 1
+												},
+												"locked": {
+													"default": false,
+													"type": "boolean"
+												},
+												"visible": {
+													"default": true,
+													"type": "boolean"
+												},
+												"type": {
+													"type": "string",
+													"const": "text"
+												},
+												"text": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 2000
+												},
+												"fontFamily": {
+													"type": "string",
+													"enum": [
+														"Inter",
+														"Plus Jakarta Sans",
+														"Montserrat",
+														"Poppins",
+														"Bebas Neue",
+														"Playfair Display",
+														"Lora",
+														"Caveat",
+														"Pacifico",
+														"JetBrains Mono"
+													]
+												},
+												"fontSize": {
+													"type": "number",
+													"minimum": 8,
+													"maximum": 400
+												},
+												"fontWeight": {
+													"default": 400,
+													"anyOf": [
+														{
+															"type": "number",
+															"const": 400
+														},
+														{
+															"type": "number",
+															"const": 500
+														},
+														{
+															"type": "number",
+															"const": 600
+														},
+														{
+															"type": "number",
+															"const": 700
+														},
+														{
+															"type": "number",
+															"const": 800
+														}
+													]
+												},
+												"fill": {
+													"type": "string",
+													"pattern": "^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$"
+												},
+												"align": {
+													"default": "left",
+													"type": "string",
+													"enum": ["left", "center", "right"]
+												},
+												"lineHeight": {
+													"default": 1.2,
+													"type": "number",
+													"minimum": 0.8,
+													"maximum": 3
+												},
+												"letterSpacing": {
+													"default": 0,
+													"type": "number",
+													"minimum": -10,
+													"maximum": 100
+												},
+												"productId": {
+													"type": "string",
+													"format": "uuid",
+													"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+												}
+											},
+											"required": [
+												"id",
+												"x",
+												"y",
+												"width",
+												"height",
+												"type",
+												"text",
+												"fontFamily",
+												"fontSize",
+												"fill"
+											],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"format": "uuid",
+													"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 80
+												},
+												"x": {
+													"type": "number",
+													"minimum": -4320,
+													"maximum": 4320
+												},
+												"y": {
+													"type": "number",
+													"minimum": -4320,
+													"maximum": 4320
+												},
+												"width": {
+													"type": "number",
+													"minimum": 1,
+													"maximum": 4320
+												},
+												"height": {
+													"type": "number",
+													"minimum": 1,
+													"maximum": 4320
+												},
+												"rotation": {
+													"default": 0,
+													"type": "number",
+													"minimum": -360,
+													"maximum": 360
+												},
+												"opacity": {
+													"default": 1,
+													"type": "number",
+													"minimum": 0,
+													"maximum": 1
+												},
+												"locked": {
+													"default": false,
+													"type": "boolean"
+												},
+												"visible": {
+													"default": true,
+													"type": "boolean"
+												},
+												"type": {
+													"type": "string",
+													"const": "image"
+												},
+												"fileId": {
+													"type": "string",
+													"format": "uuid",
+													"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+												},
+												"fit": {
+													"default": "cover",
+													"type": "string",
+													"enum": ["cover", "contain"]
+												},
+												"cornerRadius": {
+													"default": 0,
+													"type": "number",
+													"minimum": 0,
+													"maximum": 500
+												}
+											},
+											"required": ["id", "x", "y", "width", "height", "type", "fileId"],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"format": "uuid",
+													"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 80
+												},
+												"x": {
+													"type": "number",
+													"minimum": -4320,
+													"maximum": 4320
+												},
+												"y": {
+													"type": "number",
+													"minimum": -4320,
+													"maximum": 4320
+												},
+												"width": {
+													"type": "number",
+													"minimum": 1,
+													"maximum": 4320
+												},
+												"height": {
+													"type": "number",
+													"minimum": 1,
+													"maximum": 4320
+												},
+												"rotation": {
+													"default": 0,
+													"type": "number",
+													"minimum": -360,
+													"maximum": 360
+												},
+												"opacity": {
+													"default": 1,
+													"type": "number",
+													"minimum": 0,
+													"maximum": 1
+												},
+												"locked": {
+													"default": false,
+													"type": "boolean"
+												},
+												"visible": {
+													"default": true,
+													"type": "boolean"
+												},
+												"type": {
+													"type": "string",
+													"const": "shape"
+												},
+												"shape": {
+													"type": "string",
+													"enum": [
+														"rect",
+														"ellipse",
+														"line",
+														"polygon",
+														"badge_promo",
+														"badge_diskon",
+														"badge_baru",
+														"badge_halal",
+														"arrow_right",
+														"star",
+														"price_box"
+													]
+												},
+												"fill": {
+													"type": "string",
+													"pattern": "^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$"
+												},
+												"stroke": {
+													"default": null,
+													"anyOf": [
+														{
+															"type": "string",
+															"pattern": "^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$"
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"strokeWidth": {
+													"default": 0,
+													"type": "number",
+													"minimum": 0,
+													"maximum": 100
+												},
+												"cornerRadius": {
+													"default": 0,
+													"type": "number",
+													"minimum": 0,
+													"maximum": 500
+												},
+												"sides": {
+													"type": "integer",
+													"minimum": 3,
+													"maximum": 12
+												},
+												"label": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 2000
+												},
+												"labelFontFamily": {
+													"type": "string",
+													"enum": [
+														"Inter",
+														"Plus Jakarta Sans",
+														"Montserrat",
+														"Poppins",
+														"Bebas Neue",
+														"Playfair Display",
+														"Lora",
+														"Caveat",
+														"Pacifico",
+														"JetBrains Mono"
+													]
+												},
+												"labelFontSize": {
+													"type": "number",
+													"minimum": 8,
+													"maximum": 400
+												},
+												"labelColor": {
+													"type": "string",
+													"pattern": "^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$"
+												}
+											},
+											"required": ["id", "x", "y", "width", "height", "type", "shape", "fill"],
+											"additionalProperties": false
+										}
+									]
+								}
+							}
+						},
+						"required": ["schemaVersion", "width", "height", "background", "layers"],
+						"additionalProperties": false
+					}
+				},
+				"required": ["op", "scene"],
+				"additionalProperties": false
+			}
+		]
+	}
+}

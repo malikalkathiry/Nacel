@@ -317,6 +317,16 @@ export const studioOpsBatchSchema = z
 
 export type StudioOp = z.infer<typeof studioOpSchema>;
 
+export function buildStudioOpsJsonSchema(): Record<string, unknown> {
+	const raw = z.toJSONSchema(studioOpsBatchSchema, {
+		io: 'input',
+		unrepresentable: 'any'
+	}) as Record<string, unknown>;
+	const schema = { ...raw };
+	delete schema.$schema;
+	return schema;
+}
+
 export function createDefaultScene(
 	options: { width?: number; height?: number; backgroundColor?: string } = {}
 ): StudioScene {

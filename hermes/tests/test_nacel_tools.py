@@ -75,6 +75,27 @@ class NacelToolsTest(unittest.TestCase):
             self.assertNotIn("workspaceId", json.dumps(schema["parameters"]), name)
             self.assertNotIn("workspace_id", json.dumps(schema["parameters"]), name)
 
+    def test_studio_apply_ops_uses_exported_schema_and_examples(self):
+        schema_path = PLUGIN.parent / "studio_ops_schema.json"
+        exported = json.loads(schema_path.read_text(encoding="utf-8"))
+        _, schema, _ = self.ctx.tools["studio_apply_ops"]
+        ops_schema = schema["parameters"]["properties"]["ops"]
+        self.assertEqual(ops_schema, exported)
+        ops = {variant["properties"]["op"]["const"] for variant in ops_schema["items"]["oneOf"]}
+        self.assertEqual(ops, {
+            "set_canvas", "set_background", "add_layer", "update_layer",
+            "move_layer", "delete_layer", "reorder_layer", "replace_scene",
+        })
+        add_layer_variant = next(
+            variant for variant in ops_schema["items"]["oneOf"]
+            if variant["properties"]["op"]["const"] == "add_layer"
+        )
+        layer_types = {variant["properties"]["type"]["const"] for variant in add_layer_variant["properties"]["layer"]["oneOf"]}
+        self.assertEqual(layer_types, {"text", "image", "shape"})
+        self.assertIn("Contoh 1", schema["description"])
+        self.assertIn("Contoh 2", schema["description"])
+        self.assertIn("DISKON 50%", schema["description"])
+
     def test_forwards_with_session_token_and_tool_key(self):
         result = self.call("list_products", {"search": "kain"}, session_id=TOKEN)
         self.assertTrue(result["success"])

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { enqueueRun } from '../../src/lib/server/agent/enqueue.ts';
@@ -7,7 +9,7 @@ import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { products, proposals } from '../../src/lib/server/db/schema.ts';
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
 import { decideAndExecute, submitProposal } from '../../src/lib/server/gateway/service.ts';
-import type { StudioScene } from '../../src/lib/studio/scene.ts';
+import { buildStudioOpsJsonSchema, type StudioScene } from '../../src/lib/studio/scene.ts';
 import { useDatabase } from '../support/database.ts';
 
 const database = useDatabase();
@@ -361,5 +363,15 @@ describe('studio editor gateway ops dan alat agen', () => {
 		expect(sourceAfterRev?.status).toBe('disetujui');
 		expect(sourceAfterRev?.scene?.background.color).toBe('#F6F1E7');
 		expect(await t.run(verifyAuditChain)).toMatchObject({ valid: true });
+	});
+
+	it('menjaga skema JSON ops Hermes tetap identik dengan studioOpSchema sebagai sumber tunggal', () => {
+		const exported = JSON.parse(
+			readFileSync(
+				join(process.cwd(), 'hermes', 'plugins', 'nacel-tools', 'studio_ops_schema.json'),
+				'utf8'
+			)
+		) as Record<string, unknown>;
+		expect(exported).toEqual(buildStudioOpsJsonSchema());
 	});
 });
