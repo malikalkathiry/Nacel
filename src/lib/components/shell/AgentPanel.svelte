@@ -11,11 +11,14 @@
 	let chat = $state<ChatData | null>(null);
 	let loadFailed = $state(false);
 	let content = $state<HTMLElement | null>(null);
+	let threadId = $state<string | null>(null);
 	const desktop = new MediaQuery('min-width: 768px');
 
 	async function refresh() {
 		try {
-			const response = await fetch(resolve('/(app)/agen/panel'));
+			const response = await fetch(
+				`${resolve('/(app)/agen/panel')}${threadId ? `?thread=${threadId}` : ''}`
+			);
 			if (!response.ok) throw new Error('gagal');
 			chat = (await response.json()) as ChatData;
 			loadFailed = false;
@@ -39,7 +42,15 @@
 
 {#snippet body(portalTo: HTMLElement | null)}
 	{#if chat}
-		<AgentChat data={chat} {refresh} {portalTo} />
+		<AgentChat
+			data={chat}
+			{refresh}
+			{portalTo}
+			onSelectThread={(id: string | null) => {
+				threadId = id;
+				void refresh();
+			}}
+		/>
 	{:else if loadFailed}
 		<p class="rounded-lg border bg-muted px-4 py-3 text-sm" role="alert">
 			Chat agen tidak bisa dimuat. Tutup lalu buka lagi.

@@ -1,10 +1,14 @@
 <script lang="ts">
-	import { invalidate } from '$app/navigation';
+	import { goto, invalidate } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import AgentChat from '#lib/components/agent/AgentChat.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+
+	const selectThread = (id: string | null) =>
+		goto(id ? resolve(`/(app)/agen?thread=${id}`) : resolve('/(app)/agen'));
 </script>
 
 <svelte:head>
@@ -25,6 +29,7 @@
 	<AgentChat
 		{data}
 		refresh={() => invalidate('app:agen')}
+		onSelectThread={selectThread}
 		prefill={page.url.searchParams.get('pesan')?.slice(0, 500) ?? ''}
 	/>
 </div>

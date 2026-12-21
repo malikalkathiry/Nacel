@@ -26,10 +26,12 @@ const message = z.object({
 	threadId: z.uuid().optional()
 });
 
-export const load: PageServerLoad = ({ locals, depends }) => {
+export const load: PageServerLoad = ({ locals, depends, url }) => {
 	depends('app:agen');
 	const session = locals.session!;
-	return locals.withWorkspace((db) => chatState(db, session.userId));
+	return locals.withWorkspace((db) =>
+		chatState(db, session.userId, url.searchParams.get('thread'))
+	);
 };
 
 export const actions: Actions = {

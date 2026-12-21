@@ -1,29 +1,39 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
-import {
-	agentEvents,
-	agentMessages,
-	agentRuns,
-	agentThreads,
-	proposals,
-	workspaces
-} from '../db/schema.js';
+import { agentEvents, agentMessages, agentRuns, proposals, workspaces } from '../db/schema.js';
 import { circuitRemainingSeconds } from './enqueue.js';
 
 const activeStatuses = ['antre', 'berjalan'];
 const messageWindow = 50;
 const proposalWindow = 20;
 
-export async function chatState(db: Database, userId: string) {
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const threadListSize = 30;
+
+export async function chatState(db: Database, userId: string, requestedThreadId?: string | null) {
 	const [workspace] = await db.select({ agentPaused: workspaces.agentPaused }).from(workspaces);
 	const circuitSeconds = await circuitRemainingSeconds(db);
-	const [thread] = await db
-		.select({ id: agentThreads.id })
-		.from(agentThreads)
-		.where(eq(agentThreads.userId, userId))
-		.orderBy(desc(agentThreads.createdAt))
-		.limit(1);
-	const base = { agentPaused: workspace?.agentPaused ?? false, circuitSeconds };
+	const threads = (
+		await db.execute<{ id: string; title: string | null; created_at: Date }>(
+			sql`SELECT t.id, COALESCE(t.title, (
+					SELECT m.content FROM agent_messages m
+					WHERE m.thread_id = t.id AND m.role = 'user'
+					ORDER BY m.created_at LIMIT 1
+				)) AS title, t.created_at
+				FROM agent_threads t WHERE t.user_id = ${userId}::uuid
+				ORDER BY t.created_at DESC LIMIT ${threadListSize}`
+		)
+	).rows.map((row) => ({
+		id: row.id,
+		title: (row.title ?? '').slice(0, 80),
+		createdAt: row.created_at
+	}));
+	const wanted =
+		requestedThreadId && uuidPattern.test(requestedThreadId)
+			? threads.find((item) => item.id === requestedThreadId)
+			: undefined;
+	const thread = wanted ?? threads[0];
+	const base = { agentPaused: workspace?.agentPaused ?? false, circuitSeconds, threads };
 	if (!thread) {
 		return {
 			...base,

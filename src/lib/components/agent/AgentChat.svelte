@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
+	import History from '@lucide/svelte/icons/history';
 	import SquarePen from '@lucide/svelte/icons/square-pen';
 	import Send from '@lucide/svelte/icons/send';
 	import AttachmentPicker from './AttachmentPicker.svelte';
@@ -15,12 +16,14 @@
 		data,
 		refresh,
 		prefill = '',
-		portalTo = null
+		portalTo = null,
+		onSelectThread
 	}: {
 		data: ChatData;
 		refresh: () => Promise<void>;
 		prefill?: string;
 		portalTo?: HTMLElement | null;
+		onSelectThread?: (id: string | null) => void;
 	} = $props();
 	let scroller = $state<HTMLElement>();
 	let picker = $state<{ addFiles: (files: Iterable<File> | null) => void }>();
@@ -34,6 +37,7 @@
 	let decisionError = $state<string | null>(null);
 
 	let fresh = $state(false);
+	let listOpen = $state(false);
 	const runActive = $derived(data.run?.status === 'antre' || data.run?.status === 'berjalan');
 	const blocked = $derived(data.agentPaused || data.circuitSeconds > 0);
 
@@ -142,6 +146,7 @@
 			if (result.type === 'success') {
 				draft = '';
 				files = [];
+				if (fresh) onSelectThread?.(null);
 				fresh = false;
 			} else if (result.type === 'failure')
 				formError = (result.data?.message as string | undefined) ?? 'Pesan gagal dikirim.';
@@ -317,6 +322,31 @@
 		</Button>
 	{/if}
 
+	{#if listOpen}
+		<ul class="flex max-h-48 flex-col gap-1 overflow-y-auto rounded-xl border bg-card p-1">
+			{#each data.threads as item (item.id)}
+				<li>
+					<button
+						type="button"
+						aria-current={!fresh && item.id === data.threadId ? 'true' : undefined}
+						onclick={() => {
+							fresh = false;
+							listOpen = false;
+							onSelectThread?.(item.id);
+						}}
+						class="flex w-full flex-col rounded-lg px-3 py-2 text-left text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {!fresh &&
+						item.id === data.threadId
+							? 'bg-accent'
+							: ''}"
+					>
+						<span class="truncate">{item.title || 'Percakapan'}</span>
+						<span class="text-xs text-muted-foreground">{formatDateTime(item.createdAt)}</span>
+					</button>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+
 	<form onsubmit={send} class="flex flex-wrap items-end gap-2">
 		<AttachmentPicker
 			bind:this={picker}
@@ -327,6 +357,18 @@
 				formError = message;
 			}}
 		/>
+		<Button
+			type="button"
+			variant="outline"
+			size="icon"
+			class="size-12 shrink-0"
+			aria-expanded={listOpen}
+			disabled={data.threads.length === 0}
+			onclick={() => (listOpen = !listOpen)}
+		>
+			<History class="size-4" />
+			<span class="sr-only">Riwayat percakapan</span>
+		</Button>
 		<Button
 			type="button"
 			variant="outline"
