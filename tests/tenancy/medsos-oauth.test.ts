@@ -25,6 +25,7 @@ import {
 	listOAuthProviderStatuses,
 	OAuthFlowError,
 	refreshInstagramLongLivedToken,
+	refreshThreadsLongLivedToken,
 	resolvePublicOAuthEndpoint,
 	startSocialOAuth
 } from '../../src/lib/server/medsos/oauth.ts';
@@ -67,6 +68,8 @@ async function startFakeOAuthServer() {
 			igUser?: { id: string; user_id: string; username: string; account_type?: string };
 			igProfileShape?: 'array' | 'flat';
 			igPermissions?: string[];
+			threadsUser?: { id: string; username: string; name?: string };
+			rejectExchange?: boolean;
 			tiktokUser?: { open_id: string; display_name: string; username: string };
 		}
 	>();
@@ -107,6 +110,26 @@ async function startFakeOAuthServer() {
 					);
 					return;
 				}
+				if (record.platform === 'threads') {
+					if (
+						record.rejectExchange ||
+						body.get('client_id') !== 'threads-id-dummy' ||
+						body.get('client_secret') !== 'threads-secret-dummy' ||
+						body.has('code_verifier')
+					) {
+						res.writeHead(400, { 'Content-Type': 'application/json' });
+						res.end(JSON.stringify({ error: 'invalid_grant' }));
+						return;
+					}
+					res.writeHead(200, { 'Content-Type': 'application/json' });
+					res.end(
+						JSON.stringify({
+							access_token: record.accessToken,
+							user_id: Number(record.threadsUser?.id ?? '24681357')
+						})
+					);
+					return;
+				}
 				const expectedChallenge = createHash('sha256').update(verifier, 'utf8').digest('base64url');
 				if (record.codeChallenge !== expectedChallenge) {
 					res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -131,9 +154,13 @@ async function startFakeOAuthServer() {
 				const clientSecret = url.searchParams.get('client_secret');
 				const shortToken = url.searchParams.get('access_token');
 				const entry = [...issuedCodes.values()].find((v) => v.accessToken === shortToken);
+				const expected =
+					entry?.platform === 'threads'
+						? { grant: 'th_exchange_token', secret: 'threads-secret-dummy' }
+						: { grant: 'ig_exchange_token', secret: 'ig-secret-dummy' };
 				if (
-					grantType !== 'ig_exchange_token' ||
-					clientSecret !== 'ig-secret-dummy' ||
+					grantType !== expected.grant ||
+					clientSecret !== expected.secret ||
 					!entry ||
 					!entry.longAccessToken
 				) {
@@ -156,7 +183,9 @@ async function startFakeOAuthServer() {
 				const grantType = url.searchParams.get('grant_type');
 				const longToken = url.searchParams.get('access_token');
 				const entry = [...issuedCodes.values()].find((v) => v.longAccessToken === longToken);
-				if (grantType !== 'ig_refresh_token' || !entry) {
+				const expectedGrant =
+					entry?.platform === 'threads' ? 'th_refresh_token' : 'ig_refresh_token';
+				if (grantType !== expectedGrant || !entry) {
 					res.writeHead(400, { 'Content-Type': 'application/json' });
 					res.end(JSON.stringify({ error: 'invalid_token' }));
 					return;
@@ -164,7 +193,10 @@ async function startFakeOAuthServer() {
 				res.writeHead(200, { 'Content-Type': 'application/json' });
 				res.end(
 					JSON.stringify({
-						access_token: 'ig-refreshed-secret-9000',
+						access_token:
+							entry.platform === 'threads'
+								? 'threads-refreshed-secret-9001'
+								: 'ig-refreshed-secret-9000',
 						token_type: 'bearer',
 						expires_in: 5184000
 					})
@@ -172,10 +204,15 @@ async function startFakeOAuthServer() {
 				return;
 			}
 
-			if (req.method === 'GET' && url.pathname === '/me') {
+			if (req.method === 'GET' && (url.pathname === '/me' || url.pathname === '/v1.0/me')) {
 				const auth = req.headers.authorization ?? '';
 				const token = auth.replace(/^Bearer\s+/i, '');
 				const entry = [...issuedCodes.values()].find((v) => v.longAccessToken === token);
+				if (entry?.platform === 'threads' && entry.threadsUser) {
+					res.writeHead(200, { 'Content-Type': 'application/json' });
+					res.end(JSON.stringify(entry.threadsUser));
+					return;
+				}
 				if (!entry || !entry.igUser) {
 					res.writeHead(401, { 'Content-Type': 'application/json' });
 					res.end(JSON.stringify({ error: 'unauthorized' }));
@@ -310,7 +347,7 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 			{
 				platform: 'threads',
 				label: 'Threads',
-				oauthSupported: false,
+				oauthSupported: true,
 				configured: false,
 				sandbox: true
 			},
@@ -329,6 +366,7 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 		});
 		expect(partial.find((p) => p.platform === 'facebook')?.configured).toBe(true);
 		expect(partial.find((p) => p.platform === 'instagram')?.configured).toBe(false);
+		expect(partial.find((p) => p.platform === 'threads')?.configured).toBe(false);
 		expect(partial.find((p) => p.platform === 'tiktok')?.configured).toBe(false);
 
 		const a = await setupTenant('oauth-unconf');
@@ -1108,5 +1146,235 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 			});
 			expect(res.status).toBe(200);
 		}
+	});
+
+	it('menjalankan OAuth Threads dengan env terpisah, memvalidasi state/tenant/kode ditolak tanpa bocor rahasia, menyegarkan token, dan mendeteksi kedaluwarsa', async () => {
+		const a = await setupTenant('oauth-th-a');
+		const b = await setupTenant('oauth-th-b');
+		const fakeOAuth = await startFakeOAuthServer();
+		const ring = createSecretsKeyRing({ key: randomBytes(32).toString('base64'), version: 1 });
+		const redirectUri = 'https://app.nacel.test/medsos/oauth/callback';
+
+		expect(
+			getOAuthProviderConfig('threads', {
+				META_CLIENT_ID: 'meta-id',
+				META_CLIENT_SECRET: 'meta-secret',
+				INSTAGRAM_CLIENT_ID: 'ig-id',
+				INSTAGRAM_CLIENT_SECRET: 'ig-secret',
+				TIKTOK_CLIENT_ID: 'tt-id',
+				TIKTOK_CLIENT_SECRET: 'tt-secret'
+			})
+		).toBeNull();
+
+		const threadsDefault = getOAuthProviderConfig('threads', {
+			THREADS_CLIENT_ID: 'th-prod-id',
+			THREADS_CLIENT_SECRET: 'th-prod-secret'
+		});
+		expect(threadsDefault).toMatchObject({
+			authUrl: 'https://threads.com/oauth/authorize',
+			tokenUrl: 'https://graph.threads.com/oauth/access_token',
+			longLivedTokenUrl: 'https://graph.threads.com/access_token',
+			refreshTokenUrl: 'https://graph.threads.com/refresh_access_token',
+			profileUrl: 'https://graph.threads.com/v1.0/me?fields=id,username,name',
+			scopes: ['threads_basic'],
+			usePkce: false
+		});
+
+		const statusOnlyThreads = listOAuthProviderStatuses({
+			THREADS_CLIENT_ID: 'th-prod-id',
+			THREADS_CLIENT_SECRET: 'th-prod-secret'
+		});
+		expect(statusOnlyThreads.find((s) => s.platform === 'threads')?.configured).toBe(true);
+		expect(statusOnlyThreads.find((s) => s.platform === 'instagram')?.configured).toBe(false);
+		expect(statusOnlyThreads.find((s) => s.platform === 'facebook')?.configured).toBe(false);
+
+		const threadsEnv = {
+			THREADS_CLIENT_ID: 'threads-id-dummy',
+			THREADS_CLIENT_SECRET: 'threads-secret-dummy',
+			THREADS_OAUTH_BASE_URL: fakeOAuth.baseUrl
+		};
+
+		const started = await a.run((db) =>
+			startSocialOAuth(
+				db,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+				{ platform: 'threads', redirectUri },
+				{ env: threadsEnv, keyRing: ring }
+			)
+		);
+		const authUrl = new URL(started.authorizationUrl);
+		expect(authUrl.pathname).toBe('/oauth/authorize');
+		expect(authUrl.searchParams.get('client_id')).toBe('threads-id-dummy');
+		expect(authUrl.searchParams.get('scope')).toBe('threads_basic');
+		expect(authUrl.searchParams.get('code_challenge')).toBeNull();
+
+		const shortSecret = 'threads-short-secret-111';
+		const longSecret = 'threads-long-secret-222';
+		fakeOAuth.issueCode('code-threads-1', {
+			platform: 'threads',
+			redirectUri,
+			accessToken: shortSecret,
+			longAccessToken: longSecret,
+			refreshToken: '',
+			threadsUser: {
+				id: '24681357',
+				username: 'kopi.nusantara',
+				name: 'Kopi Nusantara Threads'
+			}
+		});
+
+		await expect(
+			completeSocialOAuthCallback(
+				a.run,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+				{ state: 'state-palsu', code: 'code-threads-1#_' },
+				{ env: threadsEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+			)
+		).rejects.toMatchObject({ code: 'state_tidak_valid' });
+
+		await expect(
+			completeSocialOAuthCallback(
+				b.run,
+				{ workspaceId: b.workspaceId, userId: b.userId, sessionId: b.sessionId },
+				{ state: started.state, code: 'code-threads-1#_' },
+				{ env: threadsEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+			)
+		).rejects.toMatchObject({ code: 'state_tidak_valid' });
+		expect(await b.run((db) => listSocialChannels(db))).toEqual([]);
+
+		const completed = await completeSocialOAuthCallback(
+			a.run,
+			{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+			{ state: started.state, code: 'code-threads-1#_' },
+			{ env: threadsEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+		);
+		expect(completed).toEqual({
+			channelId: expect.any(String) as string,
+			platform: 'threads',
+			status: 'aktif',
+			redirectCode: 'tersambung'
+		});
+
+		const replayStart = await a.run((db) =>
+			startSocialOAuth(
+				db,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+				{ platform: 'threads', redirectUri },
+				{ env: threadsEnv, keyRing: ring }
+			)
+		);
+		await expect(
+			completeSocialOAuthCallback(
+				a.run,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+				{ state: replayStart.state, code: 'code-threads-1' },
+				{ env: threadsEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+			)
+		).rejects.toMatchObject({ code: 'kode_ganda' });
+
+		const badCodeStart = await a.run((db) =>
+			startSocialOAuth(
+				db,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+				{ platform: 'threads', redirectUri },
+				{ env: threadsEnv, keyRing: ring }
+			)
+		);
+		fakeOAuth.issueCode('code-threads-bad', {
+			platform: 'threads',
+			redirectUri,
+			accessToken: 'never-issued',
+			refreshToken: '',
+			rejectExchange: true
+		});
+		let rejectErrMsg = '';
+		try {
+			await completeSocialOAuthCallback(
+				a.run,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+				{ state: badCodeStart.state, code: 'code-threads-bad' },
+				{ env: threadsEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+			);
+		} catch (err) {
+			rejectErrMsg = (err as Error).message;
+		}
+		expect(rejectErrMsg).toContain('menolak');
+		expect(rejectErrMsg).not.toContain('threads-secret-dummy');
+		expect(rejectErrMsg).not.toContain(shortSecret);
+		expect(rejectErrMsg).not.toContain(longSecret);
+
+		const [channel] = await a.run((db) => listSocialChannels(db));
+		expect(channel).toMatchObject({
+			id: completed.channelId,
+			platform: 'threads',
+			displayName: 'Kopi Nusantara Threads',
+			handle: '@kopi.nusantara',
+			pageName: null,
+			status: 'aktif',
+			externalAccountId: '24681357',
+			oauthScopes: 'threads_basic',
+			hasOAuthToken: true
+		});
+		expect(channel.tokenExpiresAt).not.toBeNull();
+
+		const storedThreadsSecret = await readSecretForWorker(
+			database.worker,
+			{ workspaceId: a.workspaceId, kind: medsosOAuthSecretKind(completed.channelId) },
+			ring
+		);
+		expect(JSON.parse(storedThreadsSecret!.plaintext)).toMatchObject({
+			platform: 'threads',
+			accessToken: longSecret
+		});
+
+		const refreshed = await refreshThreadsLongLivedToken(
+			getOAuthProviderConfig('threads', threadsEnv)!,
+			{ accessToken: longSecret },
+			true
+		);
+		expect(refreshed.accessToken).toBe('threads-refreshed-secret-9001');
+
+		const reconnectStart = await a.run((db) =>
+			startSocialOAuth(
+				db,
+				{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+				{ platform: 'threads', channelId: completed.channelId, redirectUri },
+				{ env: threadsEnv, keyRing: ring }
+			)
+		);
+		fakeOAuth.issueCode('code-threads-reconnect', {
+			platform: 'threads',
+			redirectUri,
+			accessToken: 'threads-short-reconnect',
+			longAccessToken: 'threads-long-reconnect',
+			refreshToken: '',
+			threadsUser: {
+				id: '24681357',
+				username: 'kopi.nusantara',
+				name: 'Kopi Nusantara Threads'
+			}
+		});
+		await completeSocialOAuthCallback(
+			a.run,
+			{ workspaceId: a.workspaceId, userId: a.userId, sessionId: a.sessionId },
+			{ state: reconnectStart.state, code: 'code-threads-reconnect' },
+			{ env: threadsEnv, keyRing: ring, allowInsecureLocalhostForTest: true }
+		);
+		expect(await a.run((db) => listSocialChannels(db))).toHaveLength(1);
+
+		await a.run((db) =>
+			db
+				.update(socialChannels)
+				.set({ tokenExpiresAt: sql`now() - interval '1 hour'` })
+				.where(eq(socialChannels.id, completed.channelId))
+		);
+		await koneksiLoad({
+			locals: { session: { ...a, id: a.sessionId }, withWorkspace: a.run },
+			url: new URL('http://localhost/koneksi')
+		} as never);
+		const [expiredChannel] = await a.run((db) => listSocialChannels(db));
+		expect(expiredChannel.status).toBe('perlu_sambung_ulang');
+		expect(expiredChannel.note).toContain('kedaluwarsa');
+		expect(await a.run((db) => verifyAuditChain(db))).toMatchObject({ valid: true });
 	});
 });
