@@ -2,8 +2,6 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
-	import AtSign from '@lucide/svelte/icons/at-sign';
-	import Camera from '@lucide/svelte/icons/camera';
 	import Landmark from '@lucide/svelte/icons/landmark';
 	import Mail from '@lucide/svelte/icons/mail';
 	import Megaphone from '@lucide/svelte/icons/megaphone';
@@ -11,10 +9,8 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Server from '@lucide/svelte/icons/server';
-	import Share2 from '@lucide/svelte/icons/share-2';
 	import ShieldAlert from '@lucide/svelte/icons/shield-alert';
 	import Store from '@lucide/svelte/icons/store';
-	import Video from '@lucide/svelte/icons/video';
 	import { cashAccountTypeLabels, cashAccountTypes } from '#lib/cash/ledger.js';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
@@ -22,6 +18,7 @@
 	import Select from '#lib/components/forms/Select.svelte';
 	import SocialBrowserDialog from '#lib/components/koneksi/SocialBrowserDialog.svelte';
 	import SocialConnectDialog from '#lib/components/koneksi/SocialConnectDialog.svelte';
+	import SocialPlatformIcon from '#lib/components/koneksi/SocialPlatformIcon.svelte';
 	import ChannelMonitoringSheet from '#lib/components/medsos/ChannelMonitoringSheet.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -92,13 +89,6 @@
 	const errorMessage = $derived(
 		form && 'message' in form ? form.message : (data.oauthError ?? undefined)
 	);
-
-	const platformIcons: Record<SocialPlatform, typeof Camera> = {
-		facebook: Share2,
-		instagram: Camera,
-		threads: AtSign,
-		tiktok: Video
-	};
 
 	const withKey = () => {
 		return ({ formData }: { formData: FormData }) => {
@@ -743,13 +733,12 @@
 
 				<div class="grid grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] gap-2">
 					{#each oauthCards as provider (provider.platform)}
-						{@const Icon = platformIcons[provider.platform]}
 						{@const counts = channelCountsByPlatform[provider.platform]}
 						<div class="flex flex-col justify-between gap-3 rounded-xl border bg-muted/30 p-3">
 							<div class="flex flex-wrap items-start justify-between gap-2">
 								<div class="flex min-w-0 items-center gap-2">
 									<span class="flex size-8 items-center justify-center rounded-lg border bg-card">
-										<Icon class="size-4" />
+										<SocialPlatformIcon platform={provider.platform} class="size-5" />
 									</span>
 									<span class="text-sm font-medium">{provider.label}</span>
 								</div>
