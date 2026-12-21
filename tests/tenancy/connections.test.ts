@@ -1,12 +1,18 @@
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
+import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
+import { applyMigrations } from '../../scripts/lib/migrations.ts';
 import { createHermesClient } from '../../worker/hermes.ts';
 import { startWorker } from '../../worker/index.ts';
 import { classifyWorkerHeartbeat } from '../../src/lib/connections/connectors.ts';
 import { listConnectionsOverview } from '../../src/lib/server/connections/read.ts';
-import { withWorkspace } from '../../src/lib/server/db/context.ts';
+import { createWorkspaceForUser, withWorkspace } from '../../src/lib/server/db/context.ts';
 import { cashAccounts, proposals, workspaceConnectors } from '../../src/lib/server/db/schema.ts';
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
 import {
@@ -14,6 +20,11 @@ import {
 	submitProposal,
 	type GatewayContext
 } from '../../src/lib/server/gateway/service.ts';
+import {
+	listSelectablePosters,
+	listSocialChannels,
+	listSocialPosts
+} from '../../src/lib/server/medsos/read.ts';
 import { actions } from '../../src/routes/(app)/koneksi/+page.server.ts';
 import { useDatabase } from '../support/database.ts';
 import { failureCode } from '../support/errors.ts';
@@ -312,5 +323,158 @@ describe('koneksi dan detak jantung worker', () => {
 		);
 		expect(propRow.status).toBe('digantikan');
 		expect(await a.run((db) => verifyAuditChain(db))).toMatchObject({ valid: true });
+	});
+
+	it('menghapus objek MCP lewat migrasi 0042 secara idempoten dan menolak jika tabel masih berisi baris', async () => {
+		const a = await setupTenant('drop-mcp-guard');
+		const dropSql = await readFile(
+			join(process.cwd(), 'migrations', '0042_drop_mcp_connectors.sql'),
+			'utf8'
+		);
+		const recreateSql = await readFile(
+			join(process.cwd(), 'migrations', '0039_mcp_connectors.sql'),
+			'utf8'
+		);
+
+		const stateRes = await database.migrator.query<{
+			table_name: string | null;
+			fn_count: string;
+		}>(
+			`SELECT
+				to_regclass('public.workspace_mcp_tokens')::text AS table_name,
+				(SELECT count(*)::text FROM pg_proc WHERE proname IN ('create_mcp_token', 'revoke_mcp_token', 'resolve_mcp_token')) AS fn_count`
+		);
+		expect(stateRes.rows[0]).toEqual({ table_name: null, fn_count: '0' });
+
+		const client = await database.migrator.connect();
+		try {
+			await client.query('BEGIN');
+			await client.query(dropSql);
+			await client.query(recreateSql);
+			await client.query('SAVEPOINT before_insert');
+			await client.query('SET LOCAL ROLE nacel_gate');
+			await client.query(
+				`INSERT INTO workspace_mcp_tokens (workspace_id, label, scope, token_prefix, token_hash, created_by, expires_at)
+				 VALUES ($1, 'Token Uji', 'read', 'nmcp_test01', $2, $3, now() + interval '1 day')`,
+				[a.workspaceId, 'a'.repeat(64), a.userId]
+			);
+			await client.query('RESET ROLE');
+
+			await client.query('SAVEPOINT before_guarded_drop');
+			await expect(client.query(dropSql)).rejects.toThrow(
+				'workspace_mcp_tokens masih berisi baris'
+			);
+			await client.query('ROLLBACK TO SAVEPOINT before_insert');
+			await client.query(dropSql);
+
+			const afterDrop = await client.query<{ table_name: string | null; fn_count: string }>(
+				`SELECT
+					to_regclass('public.workspace_mcp_tokens')::text AS table_name,
+					(SELECT count(*)::text FROM pg_proc WHERE proname IN ('create_mcp_token', 'revoke_mcp_token', 'resolve_mcp_token')) AS fn_count`
+			);
+			expect(afterDrop.rows[0]).toEqual({ table_name: null, fn_count: '0' });
+			await client.query('ROLLBACK');
+		} finally {
+			client.release();
+		}
+
+		expect(await a.run((db) => verifyAuditChain(db))).toMatchObject({ valid: true });
+	});
+
+	it('menjalankan kueri Koneksi dan Medsos kode baru pada DB sampai migrasi 0041 sebelum 0042 diterapkan lalu tetap lulus sesudah 0042', async () => {
+		const seqDb = `nacel_seq_${randomBytes(4).toString('hex')}`;
+		const migrationsDir = join(process.cwd(), 'migrations');
+		const swapDb = (rawUrl: string) => {
+			const parsed = new URL(rawUrl);
+			parsed.pathname = `/${seqDb}`;
+			return parsed.toString();
+		};
+
+		await database.admin.query(`CREATE DATABASE ${seqDb}`);
+		const seqAdmin = new pg.Client({ connectionString: swapDb(database.urls.admin) });
+		const seqMigrator = new pg.Client({ connectionString: swapDb(database.urls.migrator) });
+		const seqApp = new pg.Pool({ connectionString: swapDb(database.urls.app), max: 2 });
+
+		try {
+			await seqAdmin.connect();
+			await seqAdmin.query(await readFile(join(migrationsDir, '0000_roles.sql'), 'utf8'));
+
+			await seqMigrator.connect();
+			const firstPhase = await applyMigrations(seqMigrator, { to: '0041' });
+			expect(firstPhase).toContain('0041_social_channel_monitoring.sql');
+			expect(firstPhase).not.toContain('0042_drop_mcp_connectors.sql');
+
+			const pendingCheck = await seqMigrator.query<{ name: string }>(
+				`SELECT name FROM schema_migrations WHERE name = '0042_drop_mcp_connectors.sql'`
+			);
+			expect(pendingCheck.rows).toHaveLength(0);
+
+			const mcpBeforeDrop = await seqMigrator.query<{ table_name: string | null }>(
+				`SELECT to_regclass('public.workspace_mcp_tokens')::text AS table_name`
+			);
+			expect(mcpBeforeDrop.rows[0].table_name).toBe('workspace_mcp_tokens');
+
+			const userRes = await seqAdmin.query<{ id: string }>(
+				`INSERT INTO users (email) VALUES ($1) RETURNING id`,
+				[`seq-${randomBytes(4).toString('hex')}@example.invalid`]
+			);
+			const userId = userRes.rows[0].id;
+			const workspaceId = await createWorkspaceForUser(seqApp, userId, {
+				name: 'Usaha Urutan',
+				slug: `urutan-${randomBytes(4).toString('hex')}`
+			});
+
+			const runQueries = () =>
+				withWorkspace(seqApp, { workspaceId, userId }, async (db) => {
+					const [overview, channels, posts, posters] = await Promise.all([
+						listConnectionsOverview(db),
+						listSocialChannels(db),
+						listSocialPosts(db),
+						listSelectablePosters(db)
+					]);
+					return { overview, channels, posts, posters };
+				});
+
+			const beforeDropResult = await runQueries();
+			expect(beforeDropResult.overview.channels).toEqual([]);
+			expect(beforeDropResult.channels).toEqual([]);
+			expect(beforeDropResult.posts).toEqual([]);
+			expect(beforeDropResult.posters).toEqual([]);
+
+			const secondPhase = await applyMigrations(seqMigrator);
+			expect(secondPhase).toEqual(['0042_drop_mcp_connectors.sql']);
+
+			const mcpAfterDrop = await seqMigrator.query<{ table_name: string | null }>(
+				`SELECT to_regclass('public.workspace_mcp_tokens')::text AS table_name`
+			);
+			expect(mcpAfterDrop.rows[0].table_name).toBeNull();
+
+			const afterDropResult = await runQueries();
+			expect(afterDropResult.overview.channels).toEqual([]);
+			expect(afterDropResult.channels).toEqual([]);
+			expect(afterDropResult.posts).toEqual([]);
+			expect(afterDropResult.posters).toEqual([]);
+		} finally {
+			await seqApp.end().catch(() => {});
+			await seqMigrator.end().catch(() => {});
+			await seqAdmin.end().catch(() => {});
+			await database.admin.query(`DROP DATABASE IF EXISTS ${seqDb} WITH (FORCE)`).catch(() => {});
+		}
+	});
+
+	it('menolak nilai --to yang tidak valid pada scripts/migrate.ts dengan kode keluar non-nol dan pesan pemakaian', () => {
+		for (const badArgs of [
+			['up', '--to', 'abc'],
+			['up', '--to', '41'],
+			['up', '--to', ''],
+			['up', '--to']
+		]) {
+			const result = spawnSync('node', ['scripts/migrate.ts', ...badArgs], {
+				cwd: process.cwd(),
+				encoding: 'utf8'
+			});
+			expect(result.status).not.toBe(0);
+			expect(result.stderr).toContain('Pemakaian: node scripts/migrate.ts roles|up [--to NNNN]');
+		}
 	});
 });

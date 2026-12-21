@@ -14,7 +14,6 @@
 	import Share2 from '@lucide/svelte/icons/share-2';
 	import ShieldAlert from '@lucide/svelte/icons/shield-alert';
 	import Store from '@lucide/svelte/icons/store';
-	import Terminal from '@lucide/svelte/icons/terminal';
 	import Video from '@lucide/svelte/icons/video';
 	import { cashAccountTypeLabels, cashAccountTypes } from '#lib/cash/ledger.js';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
@@ -22,6 +21,7 @@
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
 	import SocialConnectDialog from '#lib/components/koneksi/SocialConnectDialog.svelte';
+	import ChannelMonitoringSheet from '#lib/components/medsos/ChannelMonitoringSheet.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -53,20 +53,32 @@
 
 	let connectOpen = $state(false);
 	let connectPlatform = $state<SocialPlatform>('instagram');
-	let connectMode = $state<'oauth' | 'mcp'>('oauth');
+
+	const activeProviderOrder: SocialPlatform[] = ['instagram', 'facebook', 'tiktok'];
+	const oauthCards = $derived(
+		activeProviderOrder
+			.map((platform) => data.oauthProviders.find((p) => p.platform === platform))
+			.filter((p): p is NonNullable<typeof p> => Boolean(p))
+	);
+	const channelCountsByPlatform = $derived(
+		Object.fromEntries(
+			activeProviderOrder.map((platform) => {
+				const list = data.channels.filter((c) => c.platform === platform);
+				return [
+					platform,
+					{
+						active: list.filter((c) => c.status === 'aktif').length,
+						reconnect: list.filter((c) => c.status === 'perlu_sambung_ulang').length
+					}
+				];
+			})
+		) as Record<SocialPlatform, { active: number; reconnect: number }>
+	);
 
 	const doneMessage = $derived(form && 'done' in form ? form.done : (data.oauthDone ?? undefined));
 	const errorMessage = $derived(
 		form && 'message' in form ? form.message : (data.oauthError ?? undefined)
 	);
-	const createdToken = $derived(form && 'createdToken' in form ? form.createdToken : null);
-	const createdTokenLabel = $derived(
-		form && 'createdTokenLabel' in form ? form.createdTokenLabel : null
-	);
-	const createdTokenScope = $derived(
-		form && 'createdTokenScope' in form ? form.createdTokenScope : null
-	);
-	const activeMcpTokens = $derived(data.mcpTokens.filter((t) => !t.revokedAt));
 
 	const platformIcons: Record<SocialPlatform, typeof Camera> = {
 		facebook: Share2,
@@ -84,9 +96,8 @@
 		};
 	};
 
-	function openConnectDialog(platform: SocialPlatform, mode: 'oauth' | 'mcp' = 'oauth') {
+	function openConnectDialog(platform: SocialPlatform) {
 		connectPlatform = platform;
-		connectMode = mode;
 		connectOpen = true;
 	}
 
@@ -280,15 +291,15 @@
 
 <ModulePage
 	title="Koneksi"
-	description="Satu pintu untuk rekening kas/bank, kanal media sosial OAuth, MCP webapp, dan impor marketplace."
+	description="Satu pintu untuk rekening kas/bank, kanal media sosial OAuth, dan impor marketplace."
 	emptyTitle="Belum ada koneksi"
 	emptyDescription="Koneksi yang kamu aktifkan akan tampil di sini."
 	icon={Plug}
 	hasData={true}
 >
 	{#snippet actions()}
-		<Button type="button" class="h-11" onclick={() => openConnectDialog('instagram', 'oauth')}>
-			<Plus class="size-4" /> Sambungkan kanal / MCP
+		<Button type="button" class="h-11" onclick={() => openConnectDialog('instagram')}>
+			<Plus class="size-4" /> Sambungkan medsos
 		</Button>
 	{/snippet}
 
@@ -693,43 +704,42 @@
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<div class="flex items-center gap-2">
 						<Megaphone class="size-5 text-muted-foreground" />
-						<h2 class="text-base font-semibold">Media sosial &amp; MCP</h2>
+						<h2 class="text-base font-semibold">Media sosial</h2>
 					</div>
 					<Button
 						type="button"
 						variant="outline"
 						class="h-11"
-						onclick={() => openConnectDialog('instagram', 'oauth')}
+						onclick={() => openConnectDialog('instagram')}
 					>
 						<Plus class="size-4" /> Sambungkan
 					</Button>
 				</div>
 				<Separator />
 
-				<div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-					{#each data.oauthProviders as provider (provider.platform)}
+				<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+					{#each oauthCards as provider (provider.platform)}
 						{@const Icon = platformIcons[provider.platform]}
-						{@const connectedCount = data.channels.filter(
-							(c) => c.platform === provider.platform && c.status === 'aktif'
-						).length}
-						<button
-							type="button"
-							class="flex min-h-20 flex-col items-start justify-between gap-2 rounded-xl border bg-muted/30 p-3 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-							onclick={() => openConnectDialog(provider.platform, 'oauth')}
-						>
-							<div class="flex w-full items-center justify-between">
-								<span class="flex size-8 items-center justify-center rounded-lg border bg-card">
-									<Icon class="size-4" />
-								</span>
-								{#if connectedCount > 0}
+						{@const counts = channelCountsByPlatform[provider.platform]}
+						<div class="flex flex-col justify-between gap-3 rounded-xl border bg-muted/30 p-3">
+							<div class="flex items-start justify-between gap-2">
+								<div class="flex items-center gap-2">
+									<span class="flex size-8 items-center justify-center rounded-lg border bg-card">
+										<Icon class="size-4" />
+									</span>
+									<span class="text-sm font-medium">{provider.label}</span>
+								</div>
+								{#if counts.active > 0}
 									<span
 										class="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
 									>
-										{connectedCount} aktif
+										Aktif ({counts.active})
 									</span>
-								{:else if !provider.oauthSupported}
-									<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-										Segera
+								{:else if counts.reconnect > 0}
+									<span
+										class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+									>
+										Perlu sambung ulang
 									</span>
 								{:else if provider.sandbox}
 									<span
@@ -739,29 +749,21 @@
 									</span>
 								{:else}
 									<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-										Siap OAuth
+										Belum tersambung
 									</span>
 								{/if}
 							</div>
-							<span class="text-sm font-medium">{provider.label}</span>
-						</button>
-					{/each}
-
-					<button
-						type="button"
-						class="flex min-h-20 flex-col items-start justify-between gap-2 rounded-xl border bg-muted/30 p-3 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-						onclick={() => openConnectDialog('instagram', 'mcp')}
-					>
-						<div class="flex w-full items-center justify-between">
-							<span class="flex size-8 items-center justify-center rounded-lg border bg-card">
-								<Terminal class="size-4" />
-							</span>
-							<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-								{activeMcpTokens.length} aktif
-							</span>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-11 w-full"
+								onclick={() => openConnectDialog(provider.platform)}
+							>
+								{counts.reconnect > 0 && counts.active === 0 ? 'Sambung ulang' : 'Sambungkan'}
+							</Button>
 						</div>
-						<span class="text-sm font-medium">MCP ke webapp</span>
-					</button>
+					{/each}
 				</div>
 
 				{#if data.channels.length > 0}
@@ -779,6 +781,12 @@
 										{#if ch.hasOAuthToken}
 											<p class="text-xs text-muted-foreground">OAuth tersimpan terenkripsi</p>
 										{/if}
+										<p class="text-xs text-muted-foreground">
+											Jadwal posting (R2): {ch.allowSchedulePosts ? 'Diizinkan' : 'Nonaktif'}
+											{#if ch.monitorWeeklyInsights || ch.monitorComments || ch.monitorMentions}
+												· Pantauan aktif
+											{/if}
+										</p>
 									</div>
 									<span
 										class="rounded-full px-2.5 py-0.5 text-xs font-medium {socialChannelStatusClasses[
@@ -839,6 +847,11 @@
 											</Button>
 										</form>
 									{/if}
+									<ChannelMonitoringSheet
+										channel={ch}
+										providers={data.oauthProviders}
+										onReconnect={openConnectDialog}
+									/>
 									<ActionSheet
 										label="Ubah status"
 										size="sm"
@@ -889,11 +902,7 @@
 <SocialConnectDialog
 	bind:open={connectOpen}
 	bind:selectedPlatform={connectPlatform}
-	bind:selectedMode={connectMode}
 	providers={data.oauthProviders}
-	mcpTokens={data.mcpTokens}
-	{createdToken}
-	{createdTokenLabel}
-	{createdTokenScope}
+	channels={data.channels}
 	errorMessage={errorMessage ?? null}
 />

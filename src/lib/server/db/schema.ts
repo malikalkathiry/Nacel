@@ -841,6 +841,10 @@ export const socialChannels = pgTable(
 		tokenExpiresAt: timestamp('token_expires_at', { withTimezone: true }),
 		oauthConnectedAt: timestamp('oauth_connected_at', { withTimezone: true }),
 		oauthScopes: text('oauth_scopes'),
+		monitorComments: boolean('monitor_comments').notNull().default(false),
+		monitorMentions: boolean('monitor_mentions').notNull().default(false),
+		monitorWeeklyInsights: boolean('monitor_weekly_insights').notNull().default(false),
+		allowSchedulePosts: boolean('allow_schedule_posts').notNull().default(true),
 		version: integer('version').notNull().default(1),
 		createdByType: text('created_by_type'),
 		createdById: uuid('created_by_id'),
@@ -916,24 +920,6 @@ export const socialOauthStates = pgTable(
 		redirectUri: text('redirect_uri').notNull(),
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		consumedAt: timestamp('consumed_at', { withTimezone: true }),
-		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
-	},
-	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
-);
-
-export const workspaceMcpTokens = pgTable(
-	'workspace_mcp_tokens',
-	{
-		id: uuid('id').notNull().defaultRandom(),
-		workspaceId: uuid('workspace_id').notNull(),
-		label: text('label').notNull(),
-		scope: text('scope').notNull(),
-		tokenPrefix: text('token_prefix').notNull(),
-		tokenHash: text('token_hash').notNull(),
-		createdBy: uuid('created_by').notNull(),
-		lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
-		revokedAt: timestamp('revoked_at', { withTimezone: true }),
-		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]

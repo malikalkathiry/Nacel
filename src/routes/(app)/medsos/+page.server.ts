@@ -6,7 +6,9 @@ import {
 	weekStartMonday,
 	type SocialPostStatus
 } from '#lib/medsos/posts.js';
+import { config } from '#lib/server/config.js';
 import { handleUserForm } from '#lib/server/gateway/form.js';
+import { listOAuthProviderStatuses } from '#lib/server/medsos/oauth.js';
 import {
 	listSelectablePosters,
 	listSocialChannels,
@@ -54,6 +56,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	return {
 		channels,
+		oauthProviders: listOAuthProviderStatuses(config.oauthEnv),
 		posts,
 		posters,
 		prefillPosterId,
@@ -90,5 +93,13 @@ export const actions: Actions = {
 				};
 			},
 			{ scheduledAt: 'scheduledLocal', channelIds: 'channelIds' }
-		)
+		),
+	updateMonitoring: (event) =>
+		handleUserForm(event, 'social_channel.update_monitoring', (_, data) => ({
+			channelId: typeof data.get('channelId') === 'string' ? data.get('channelId') : '',
+			monitorComments: data.get('monitorComments') === 'true',
+			monitorMentions: data.get('monitorMentions') === 'true',
+			monitorWeeklyInsights: data.get('monitorWeeklyInsights') === 'true',
+			allowSchedulePosts: data.get('allowSchedulePosts') === 'true'
+		}))
 };
