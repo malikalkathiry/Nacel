@@ -44,22 +44,24 @@
 		statusFilter = data.status;
 	});
 
+	const visibleChannels = $derived(
+		data.channels.filter((c) => c.connectionMode !== 'browser_eksperimen')
+	);
 	const attentionChannels = $derived(
-		data.channels.filter(
+		visibleChannels.filter(
 			(c) =>
 				c.status === 'perlu_sambung_ulang' ||
 				c.status === 'pilih_halaman' ||
 				c.status === 'perlu_verifikasi'
 		)
 	);
-	const observedSnapshots = $derived(data.channels.filter((c) => c.browserSnapshot !== null));
-	const activeChannelsCount = $derived(data.channels.filter((c) => c.status === 'aktif').length);
+	const activeChannelsCount = $derived(visibleChannels.filter((c) => c.status === 'aktif').length);
 	const monitoringEnabledCount = $derived(
-		data.channels.filter((c) => c.monitorComments || c.monitorMentions || c.monitorWeeklyInsights)
+		visibleChannels.filter((c) => c.monitorComments || c.monitorMentions || c.monitorWeeklyInsights)
 			.length
 	);
 	const schedulableChannelsCount = $derived(
-		data.channels.filter((c) => c.status === 'aktif' && c.allowSchedulePosts).length
+		visibleChannels.filter((c) => c.status === 'aktif' && c.allowSchedulePosts).length
 	);
 	const postStatusCounts = $derived({
 		draf: data.posts.filter((p) => p.status === 'draf').length,
@@ -176,10 +178,10 @@
 	<div class="grid gap-6 lg:grid-cols-[280px_1fr] lg:items-start">
 		<aside class="flex flex-col gap-2">
 			<h2 class="text-sm font-medium text-muted-foreground">
-				Kanal terhubung ({data.channels.length})
+				Kanal terhubung ({visibleChannels.length})
 			</h2>
 			<div class="flex gap-2 overflow-x-auto pb-1 lg:hidden">
-				{#each data.channels as ch (ch.id)}
+				{#each visibleChannels as ch (ch.id)}
 					<div
 						class="flex min-w-56 shrink-0 flex-col justify-between gap-2 rounded-xl border bg-card p-3"
 					>
@@ -190,15 +192,6 @@
 							</span>
 							{#if ch.pageName}
 								<span class="truncate text-xs text-muted-foreground">Page: {ch.pageName}</span>
-							{/if}
-							{#if ch.connectionMode === 'browser_eksperimen' && ch.companionStatusReason && ch.status !== 'perlu_verifikasi'}
-								<span class="text-xs text-muted-foreground">
-									Keadaan pendamping: {ch.companionStatusReason}
-								</span>
-							{:else if ch.connectionMode === 'browser_eksperimen' && ch.browserCheckpointReason && ch.status !== 'perlu_verifikasi'}
-								<span class="text-xs text-muted-foreground">
-									Keadaan pembaca: {ch.browserCheckpointReason}
-								</span>
 							{/if}
 							{#if ch.status === 'perlu_sambung_ulang' && ch.note}
 								<span class="text-xs text-amber-700 dark:text-amber-300">{ch.note}</span>
@@ -219,7 +212,7 @@
 			</div>
 
 			<ul class="hidden flex-col gap-2 lg:flex">
-				{#each data.channels as ch (ch.id)}
+				{#each visibleChannels as ch (ch.id)}
 					<li class="flex flex-col gap-2 rounded-xl border bg-card p-3">
 						<div class="flex items-start justify-between gap-2">
 							<div class="min-w-0">
@@ -229,15 +222,6 @@
 								</p>
 								{#if ch.pageName}
 									<p class="truncate text-xs text-muted-foreground">Page: {ch.pageName}</p>
-								{/if}
-								{#if ch.connectionMode === 'browser_eksperimen' && ch.companionStatusReason && ch.status !== 'perlu_verifikasi'}
-									<p class="text-xs text-muted-foreground">
-										Keadaan pendamping: {ch.companionStatusReason}
-									</p>
-								{:else if ch.connectionMode === 'browser_eksperimen' && ch.browserCheckpointReason && ch.status !== 'perlu_verifikasi'}
-									<p class="text-xs text-muted-foreground">
-										Keadaan pembaca: {ch.browserCheckpointReason}
-									</p>
 								{/if}
 								{#if ch.status === 'perlu_sambung_ulang' && ch.note}
 									<p class="text-xs text-amber-700 dark:text-amber-300">{ch.note}</p>
@@ -302,41 +286,15 @@
 					</div>
 				</div>
 				<div class="rounded-lg border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground">
-					{#if observedSnapshots.length > 0}
-						<ul class="flex flex-col gap-2">
-							{#each observedSnapshots as ch (ch.id)}
-								{@const snap = ch.browserSnapshot!}
-								<li class="rounded border bg-background p-2.5 text-foreground">
-									<div class="flex flex-wrap items-center justify-between gap-2">
-										<span class="font-medium">
-											{ch.displayName} ({socialPlatformLabels[ch.platform]})
-										</span>
-										<span class="text-[11px] text-muted-foreground">
-											Sumber: {snap.source === 'situs_tiruan'
-												? 'Situs tiruan'
-												: 'Browser perangkat (perlu perangkat aktif)'}
-										</span>
-									</div>
-									<p class="mt-1 text-xs text-muted-foreground">
-										Pengikut: {snap.followerCount ?? '-'} · Postingan: {snap.postCount ?? '-'} · Komentar:
-										{snap.comments.length} · Mention: {snap.mentions.length}
-									</p>
-								</li>
-							{/each}
-						</ul>
-					{:else if activeChannelsCount === 0}
-						Belum ada kanal aktif tersambung. Sambungkan akun resmi di Koneksi untuk mulai memantau
-						komentar, mention, dan insight mingguan.
+					{#if activeChannelsCount === 0}
+						Belum ada kanal aktif tersambung. Sambungkan akun resmi di Koneksi untuk mulai menjadwalkan
+						posting dan memantau engagement.
 					{:else if monitoringEnabledCount === 0}
-						Kanal tersambung belum memiliki izin pantauan tambahan (komentar, mention, atau insight
-						mingguan) yang aktif. Gunakan <span class="font-medium text-foreground">
-							Atur pantauan
-						</span>
-						pada kanal untuk melihat izin yang dibutuhkan.
+						Kanal tersambung siap dipakai untuk membuat draf dan menjadwalkan posting. Aktifkan izin
+						pantauan di <span class="font-medium text-foreground">Atur pantauan</span> jika ingin menarik
+						komentar atau insight.
 					{:else}
-						Pantauan izin aktif pada {monitoringEnabledCount} kanal; belum ada catatan komentar, mention,
-						atau insight yang ditarik dari platform (eksperimen browser belum terbukti terhadap Instagram
-						sungguhan).
+						{activeChannelsCount} kanal aktif siap untuk jadwal posting dan pantauan engagement.
 					{/if}
 				</div>
 			</section>
