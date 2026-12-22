@@ -57,7 +57,7 @@
 			submitLabel="Simpan draf PO"
 			oncancel={back}
 			onsuccess={saved}
-			class="flex flex-col gap-4 [&_input]:h-11 [&_select]:h-11"
+			class="flex flex-col gap-4 [&_[data-slot=select]]:h-11 [&_input]:h-11"
 		>
 			{#snippet fields()}
 				<Field label="Pemasok" id="po-pemasok">

@@ -565,6 +565,7 @@ describe('paritas registri aksi', () => {
 			'lead.convert',
 			'deal.create',
 			'deal.move_stage',
+			'whatsapp.send',
 			'product.create',
 			'product.set_price',
 			'product.archive',
@@ -581,6 +582,7 @@ describe('paritas registri aksi', () => {
 			'studio.canva_create',
 			'studio.canva_sync',
 			'studio.figma_import',
+			'studio.upload_poster',
 			'supplier.create',
 			'supplier_price.set',
 			'po.create_draft',
@@ -628,6 +630,7 @@ describe('paritas registri aksi', () => {
 			'connector.configure_bank_email',
 			'connector.connect_mailbox',
 			'connector.set_status',
+			'gmail.send',
 			'social_channel.create',
 			'social_channel.connect_oauth',
 			'social_channel.start_browser',
@@ -641,7 +644,8 @@ describe('paritas registri aksi', () => {
 			'social_post.create_draft',
 			'social_post.update_draft',
 			'social_post.schedule',
-			'social_post.cancel'
+			'social_post.cancel',
+			'social_post.publish'
 		];
 		expect(registeredActionTypes()).toEqual(expected);
 		for (const actionType of expected) {

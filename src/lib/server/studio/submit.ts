@@ -30,6 +30,24 @@ type PosterEvent = {
 	};
 };
 
+export async function storePosterUpload(
+	withWorkspace: WithWorkspace,
+	file: File
+): Promise<{ fileId: string } | { message: string }> {
+	if (file.size > uploadLimits.maxBytes) return { message: uploadErrors.NA301 };
+	const bytes = Buffer.from(await file.arrayBuffer());
+	try {
+		const result = await withWorkspace((db) =>
+			db.execute<{ id: string }>(
+				sql`SELECT store_poster_upload(${file.name}, ${file.type}, ${bytes}, ${uploadLimits.maxFilesPerWorkspace}) AS id`
+			)
+		);
+		return { fileId: result.rows[0].id };
+	} catch (error) {
+		return { message: uploadErrors[uploadCode(error)] ?? 'Foto gagal diunggah.' };
+	}
+}
+
 export async function handlePosterForm(
 	event: PosterEvent,
 	actionType: string,
@@ -46,23 +64,9 @@ export async function handlePosterForm(
 	let uploadedId = '';
 	const file = data.get('foto');
 	if (file instanceof File && file.size > 0) {
-		if (file.size > uploadLimits.maxBytes) {
-			return fail(400, { message: uploadErrors.NA301, fields: ['foto'] });
-		}
-		const bytes = Buffer.from(await file.arrayBuffer());
-		try {
-			const result = await withWorkspace((db) =>
-				db.execute<{ id: string }>(
-					sql`SELECT store_poster_upload(${file.name}, ${file.type}, ${bytes}, ${uploadLimits.maxFilesPerWorkspace}) AS id`
-				)
-			);
-			uploadedId = result.rows[0].id;
-		} catch (error) {
-			return fail(400, {
-				message: uploadErrors[uploadCode(error)] ?? 'Foto gagal diunggah.',
-				fields: ['foto']
-			});
-		}
+		const stored = await storePosterUpload(withWorkspace, file);
+		if ('message' in stored) return fail(400, { message: stored.message, fields: ['foto'] });
+		uploadedId = stored.fileId;
 	}
 
 	const slotValues: Record<string, unknown> = {};

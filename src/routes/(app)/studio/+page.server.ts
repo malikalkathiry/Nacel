@@ -26,9 +26,11 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 					? 'Canva'
 					: (poster.slotValues as Record<string, unknown> | null)?.source === 'figma'
 						? 'Figma'
-						: poster.sceneWidth
-							? `Kanvas ${poster.sceneWidth}×${poster.sceneHeight}`
-							: (findTemplate(poster.templateKey)?.name ?? poster.templateKey),
+						: (poster.slotValues as Record<string, unknown> | null)?.source === 'upload'
+							? 'Unggahan'
+							: poster.sceneWidth
+								? `Kanvas ${poster.sceneWidth}×${poster.sceneHeight}`
+								: (findTemplate(poster.templateKey)?.name ?? poster.templateKey),
 			aspect:
 				poster.sceneWidth && poster.sceneHeight
 					? `${poster.sceneWidth} / ${poster.sceneHeight}`

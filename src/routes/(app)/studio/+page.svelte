@@ -7,6 +7,7 @@
 	import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical';
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import Plus from '@lucide/svelte/icons/plus';
+	import Upload from '@lucide/svelte/icons/upload';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import PosterDeleteDialog from '#lib/components/studio/PosterDeleteDialog.svelte';
@@ -175,6 +176,9 @@
 />
 
 {#snippet create()}
+	<Button variant="outline" href="{resolve('/(app)/studio/baru')}#unggah" class="h-11">
+		<Upload class="size-4" /> Unggah poster
+	</Button>
 	<Button href={resolve('/(app)/studio/baru')} class="h-11">
 		<Plus class="size-4" /> Poster baru
 	</Button>

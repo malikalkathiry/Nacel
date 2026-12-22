@@ -62,7 +62,7 @@
 				open = false;
 			}}
 			footerClass="mt-auto flex flex-col-reverse gap-2 pb-5 sm:flex-row sm:justify-end"
-			class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 [&_input]:h-11 [&_select]:h-11"
+			class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 [&_[data-slot=select]]:h-11 [&_input]:h-11"
 		></ActionForm>
 	</Dialog.Content>
 </Dialog.Root>

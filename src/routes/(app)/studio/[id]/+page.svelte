@@ -70,9 +70,11 @@
 				</span>
 			</div>
 			<div class="flex flex-wrap items-center gap-2">
-				<form method="POST" action="?/salinKanvas">
-					<Button type="submit" variant="outline" class="h-11">Salin ke editor kanvas</Button>
-				</form>
+				{#if !poster.slotValues?.source}
+					<form method="POST" action="?/salinKanvas">
+						<Button type="submit" variant="outline" class="h-11">Salin ke editor kanvas</Button>
+					</form>
+				{/if}
 				{#if poster.status === 'siap'}
 					<ActionSheet
 						label="Setujui poster"
@@ -191,7 +193,22 @@
 				{/if}
 			</div>
 
-			{#if poster.slotValues?.source === 'canva' || poster.slotValues?.source === 'figma'}
+			{#if poster.slotValues?.source === 'upload'}
+				<section class="flex flex-col gap-3 rounded-xl border bg-card p-4">
+					<h2 class="text-sm font-medium">Poster unggahan</h2>
+					<p class="text-sm text-muted-foreground">
+						Poster ini kamu unggah sendiri. Setujui supaya bisa dipakai di Medsos. Untuk mengganti
+						gambarnya, unggah poster baru.
+					</p>
+					<Button
+						variant="outline"
+						href="{resolve('/(app)/studio/baru')}#unggah"
+						class="h-11 w-fit"
+					>
+						Unggah poster lain
+					</Button>
+				</section>
+			{:else if poster.slotValues?.source === 'canva' || poster.slotValues?.source === 'figma'}
 				<section class="flex flex-col gap-3 rounded-xl border bg-card p-4">
 					<h2 class="flex items-center gap-2 text-sm font-medium">
 						{#if poster.slotValues?.source === 'figma'}
@@ -249,7 +266,7 @@
 						submitLabel="Simpan dan render ulang"
 						oncancel={() => goto(resolve('/(app)/studio'))}
 						onsuccess={() => invalidate('studio:detail')}
-						class="flex flex-col gap-4 [&_input:not([type=checkbox])]:h-11 [&_select]:h-11"
+						class="flex flex-col gap-4 [&_[data-slot=select]]:h-11 [&_input:not([type=checkbox])]:h-11"
 					>
 						{#snippet fields()}
 							<input type="hidden" name="templateKey" value={template.key} />

@@ -72,7 +72,7 @@
 			submitLabel="Simpan pesanan"
 			oncancel={back}
 			onsuccess={saved}
-			class="flex flex-col gap-4 [&_input]:h-11 [&_input]:text-base md:[&_input]:text-sm [&_select]:h-11 [&_select]:text-base md:[&_select]:text-sm"
+			class="flex flex-col gap-4 [&_[data-slot=select]]:h-11 [&_[data-slot=select]]:text-base md:[&_[data-slot=select]]:text-sm [&_input]:h-11 [&_input]:text-base md:[&_input]:text-sm"
 		>
 			{#snippet fields()}
 				<div class="grid gap-3 md:grid-cols-2">

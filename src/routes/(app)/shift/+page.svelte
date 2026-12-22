@@ -282,7 +282,7 @@
 						submitLabel="Tambah shift"
 						oncancel={() => (sheetOpen = false)}
 						onsuccess={() => {}}
-						class="flex flex-col gap-4 border-t pt-4 [&_input]:h-11 [&_select]:h-11"
+						class="flex flex-col gap-4 border-t pt-4 [&_[data-slot=select]]:h-11 [&_input]:h-11"
 					>
 						{#snippet fields()}
 							<input type="hidden" name="staffId" value={selected?.staffId} />

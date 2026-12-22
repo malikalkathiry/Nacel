@@ -232,6 +232,7 @@ _TOOLS = [
      "studio.canva_create {title, width?, height?} (buat desain KOSONG di akun Canva terhubung; isinya diisi pemilik di Canva, lalu studio.canva_sync mengambil PNG-nya); "
      "studio.canva_sync {posterId} (ambil ulang PNG terbaru dari desain Canva poster itu); "
      "studio.figma_import {title, fileKey, nodeId} (impor gambar frame PNG dari akun Figma terhubung ke Studio); "
+     "studio.upload_poster {title, fileId} (jadikan gambar galeri, misalnya poster jadi yang dilampirkan pemilik di chat, sebagai poster Studio berstatus siap); "
      "studio.render {posterId, expectedVersion}; "
      "stock.adjust {productId, qtyDelta (angka desimal sebagai string, boleh negatif, bukan nol), reason: penyesuaian|rusak, note?, locationId?, batch?, expiresOn? (YYYY-MM-DD)}; "
      "stock_location.create {name, parentId?}; "

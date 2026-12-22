@@ -60,7 +60,7 @@
 		submitLabel="Buka editor kanvas"
 		oncancel={back}
 		onsuccess={() => undefined}
-		class="flex flex-col gap-4 rounded-xl border bg-card p-4 [&_input]:h-11 [&_select]:h-11"
+		class="flex flex-col gap-4 rounded-xl border bg-card p-4 [&_[data-slot=select]]:h-11 [&_input]:h-11"
 	>
 		{#snippet fields()}
 			<Field label="Nama poster" id="canvas-title">
@@ -160,6 +160,49 @@
 		{/snippet}
 	</ActionForm>
 
+	<section id="unggah" class="flex scroll-mt-4 flex-col gap-3 rounded-xl border bg-card p-4">
+		<div class="flex flex-col gap-1">
+			<h2 class="text-base font-medium">Unggah poster jadi</h2>
+			<p class="text-sm text-muted-foreground">
+				Sudah membuat poster sendiri di aplikasi lain? Unggah gambarnya ke Studio, lalu setujui
+				supaya bisa dipakai di Medsos.
+			</p>
+		</div>
+		<ActionForm
+			action="?/unggah"
+			submitLabel="Unggah poster"
+			oncancel={back}
+			onsuccess={() => undefined}
+			class="flex flex-col gap-4 [&_input]:h-11"
+		>
+			{#snippet fields()}
+				<Field label="Nama poster" id="upload-title">
+					<Input
+						id="upload-title"
+						name="title"
+						required
+						maxlength={120}
+						placeholder="Misalnya: Promo Lebaran"
+					/>
+				</Field>
+				<Field
+					label="Gambar poster"
+					id="upload-file"
+					hint="PNG, JPG, atau WebP, paling besar 2 MB."
+				>
+					<Input
+						id="upload-file"
+						name="poster"
+						type="file"
+						accept="image/png,image/jpeg,image/webp"
+						required
+						class="cursor-pointer py-2"
+					/>
+				</Field>
+			{/snippet}
+		</ActionForm>
+	</section>
+
 	{#if data.products.length > 0}
 		<details class="rounded-xl border bg-card p-4">
 			<summary class="cursor-pointer text-sm font-medium">
@@ -171,7 +214,7 @@
 					submitLabel="Buat poster template"
 					oncancel={back}
 					onsuccess={savedLegacy}
-					class="flex flex-col gap-4 [&_input]:h-11 [&_select]:h-11"
+					class="flex flex-col gap-4 [&_[data-slot=select]]:h-11 [&_input]:h-11"
 				>
 					{#snippet fields()}
 						<input type="hidden" name="templateKey" value={legacyTemplateKey} />

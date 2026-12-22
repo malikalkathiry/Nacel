@@ -2,7 +2,6 @@
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import ClipboardCheck from '@lucide/svelte/icons/clipboard-check';
-	import Pause from '@lucide/svelte/icons/pause';
 	import Play from '@lucide/svelte/icons/play';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { actorLabels, formatDateTime, riskLabels, statusLabels } from '#lib/format.js';
@@ -33,26 +32,14 @@
 				Usulan agen yang menunggu keputusanmu. Agen tidak pernah memindahkan uang.
 			</p>
 		</div>
-		<form
-			method="POST"
-			action="?/pause"
-			use:enhance={submit}
-			class="flex max-w-xs flex-col items-start gap-1 sm:items-end"
-		>
-			<input type="hidden" name="paused" value={data.agentPaused ? 'false' : 'true'} />
-			<Button type="submit" variant="outline" disabled={busy}>
-				{#if data.agentPaused}
+		{#if data.agentPaused}
+			<form method="POST" action="?/pause" use:enhance={submit}>
+				<input type="hidden" name="paused" value="false" />
+				<Button type="submit" variant="outline" disabled={busy}>
 					<Play class="size-4" /> Lanjutkan agen
-				{:else}
-					<Pause class="size-4" /> Jeda agen
-				{/if}
-			</Button>
-			{#if !data.agentPaused}
-				<p class="text-xs text-muted-foreground sm:text-right">
-					Jeda menghentikan agen dan membatalkan usulan yang masih menunggu.
-				</p>
-			{/if}
-		</form>
+				</Button>
+			</form>
+		{/if}
 	</header>
 
 	{#if data.agentPaused}

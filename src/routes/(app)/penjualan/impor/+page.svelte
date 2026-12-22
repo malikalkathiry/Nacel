@@ -149,7 +149,7 @@
 					submitLabel={`Buat pratinjau (${rowCount} baris)`}
 					oncancel={resetUpload}
 					onsuccess={resetUpload}
-					class="flex flex-col gap-4 [&_select]:h-11 [&_select]:text-base md:[&_select]:text-sm"
+					class="flex flex-col gap-4 [&_[data-slot=select]]:h-11 [&_[data-slot=select]]:text-base md:[&_[data-slot=select]]:text-sm"
 				>
 					{#snippet fields()}
 						<input type="hidden" name="channel" value={channel} />

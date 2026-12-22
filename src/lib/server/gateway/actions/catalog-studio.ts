@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -807,6 +806,11 @@ const studioFromLegacy = define({
 		if (row.scene) {
 			throw new ActionError('Poster ini sudah memakai format scene kanvas.');
 		}
+		if (typeof row.slotValues.source === 'string') {
+			throw new ActionError(
+				'Poster dari Canva, Figma, atau unggahan tidak bisa disalin ke editor kanvas.'
+			);
+		}
 		const template = findTemplate(row.templateKey);
 		if (!template) throw new ActionError('Template poster lama tidak dikenal.');
 
@@ -1072,18 +1076,10 @@ async function fetchImage(urlOrBase64: string): Promise<FetchedImage> {
 	return { bytes, mime };
 }
 
-async function saveRenderFile(
-	db: Database,
-	workspaceId: string,
-	image: FetchedImage,
-	name: string
-): Promise<string> {
-	const sha256 = createHash('sha256').update(image.bytes).digest('hex');
-	const inserted = await db.execute<{ id: string }>(sql`
-		INSERT INTO poster_files (workspace_id, kind, mime, name, size_bytes, sha256, bytes)
-		VALUES (${workspaceId}::uuid, 'render', ${image.mime}, ${name}, ${image.bytes.byteLength}, ${sha256}, ${image.bytes})
-		RETURNING id
-	`);
+async function saveRenderFile(db: Database, image: FetchedImage, name: string): Promise<string> {
+	const inserted = await db.execute<{ id: string }>(
+		sql`SELECT store_poster_render(${name}, ${image.mime}, ${image.bytes}) AS id`
+	);
 	return inserted.rows[0].id;
 }
 
@@ -1135,7 +1131,7 @@ async function exportCanvaPng(
 			arguments: { export_id: jobId }
 		});
 		const imgUrl = findImageOutput(poll.data);
-		if (imgUrl) return saveRenderFile(db, workspaceId, await fetchImage(imgUrl), `${title}.png`);
+		if (imgUrl) return saveRenderFile(db, await fetchImage(imgUrl), `${title}.png`);
 	}
 	return null;
 }
@@ -1384,12 +1380,7 @@ const studioFigmaImport = define({
 		if (!res.ok) throw serviceFailure('Figma', slug, res);
 		const imgUrl = findImageOutput(res.data);
 		if (!imgUrl) throw new ActionError('Figma tidak mengembalikan gambar frame itu.');
-		const renderFileId = await saveRenderFile(
-			db,
-			context.workspaceId,
-			await fetchImage(imgUrl),
-			`${params.title}.png`
-		);
+		const renderFileId = await saveRenderFile(db, await fetchImage(imgUrl), `${params.title}.png`);
 		const [row] = await db
 			.insert(posters)
 			.values({
@@ -1401,6 +1392,48 @@ const studioFigmaImport = define({
 					figmaFileKey: params.fileKey,
 					figmaNodeId: params.nodeId
 				},
+				renderFileId,
+				status: 'siap',
+				...provenance(context)
+			})
+			.returning({ id: posters.id, title: posters.title, status: posters.status });
+		return {
+			entityType: 'poster',
+			entityId: row.id,
+			before: null,
+			after: { posterId: row.id, title: row.title, status: row.status, renderFileId }
+		};
+	}
+});
+
+const studioUploadPoster = define({
+	type: 'studio.upload_poster',
+	risk: 'R1',
+	schema: z.object({ title: text(120), fileId: z.uuid() }).strict(),
+	describe: (params) => ({
+		summary: `Unggah poster jadi "${params.title}"`,
+		impacts: ['Gambar poster buatanmu sendiri disimpan ke Studio, siap disetujui.']
+	}),
+	execute: async (db, params, context) => {
+		const fileRes = await db.execute<{ bytes: Buffer; mime: string; name: string }>(sql`
+			SELECT bytes, mime, name FROM poster_files
+			WHERE workspace_id = ${context.workspaceId}::uuid AND id = ${params.fileId}::uuid AND kind = 'upload'
+			LIMIT 1
+		`);
+		const file = fileRes.rows[0];
+		if (!file) throw new ActionError('Gambar poster tidak ditemukan. Unggah ulang gambarnya.');
+		const renderFileId = await saveRenderFile(
+			db,
+			{ bytes: file.bytes, mime: file.mime },
+			file.name
+		);
+		const [row] = await db
+			.insert(posters)
+			.values({
+				workspaceId: context.workspaceId,
+				title: params.title,
+				templateKey: 'promo-feed',
+				slotValues: { source: 'upload' },
 				renderFileId,
 				status: 'siap',
 				...provenance(context)
@@ -1431,5 +1464,6 @@ export const catalogStudioActions: ActionDefinition[] = [
 	studioPhotoroomProcess,
 	studioCanvaCreate,
 	studioCanvaSync,
-	studioFigmaImport
+	studioFigmaImport,
+	studioUploadPoster
 ];

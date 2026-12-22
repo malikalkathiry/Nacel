@@ -5,10 +5,15 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { dashboardPeriods } from '#lib/dashboard.js';
 	import { formatRupiah } from '#lib/format.js';
+	import { HoverHighlight } from '#lib/hover-highlight.svelte.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 	const summary = $derived(data.summary);
+	const periodHighlight = new HoverHighlight();
+	const cardHighlight = new HoverHighlight();
+	const glide =
+		'pointer-events-none absolute top-0 left-0 transition-[transform,width,height,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none';
 
 	const cards = $derived([
 		{
@@ -108,13 +113,25 @@
 		</Button>
 	{/snippet}
 	<div class="flex flex-wrap items-center justify-between gap-3">
-		<nav class="flex flex-wrap items-center gap-2" aria-label="Periode ringkasan">
+		<nav
+			bind:this={periodHighlight.container}
+			onmouseleave={periodHighlight.hide}
+			class="relative flex flex-wrap items-center gap-2"
+			aria-label="Periode ringkasan"
+		>
+			<div
+				aria-hidden="true"
+				class="{glide} rounded-lg bg-accent"
+				style={periodHighlight.style()}
+			></div>
 			<span class="text-sm text-muted-foreground">Periode</span>
 			{#each dashboardPeriods as period (period)}
 				<a
 					href="{resolve('/(app)')}?hari={period}"
+					onmouseenter={periodHighlight.move}
+					onfocus={periodHighlight.move}
 					aria-current={period === data.days ? 'true' : undefined}
-					class="inline-flex h-11 min-w-16 items-center justify-center rounded-lg border px-4 text-sm font-medium aria-[current=true]:bg-primary aria-[current=true]:text-primary-foreground"
+					class="relative z-10 inline-flex h-11 min-w-16 items-center justify-center rounded-lg border px-4 text-sm font-medium transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] aria-[current=true]:bg-primary aria-[current=true]:text-primary-foreground"
 				>
 					{period} hari
 				</a>
@@ -133,16 +150,30 @@
 		</a>
 	</div>
 
-	<ul class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+	<ul
+		bind:this={cardHighlight.container}
+		onmouseleave={cardHighlight.hide}
+		class="relative grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+	>
 		{#each cards as card (card.title)}
 			<li>
 				<a
 					href={card.href}
-					class="flex h-full min-h-11 flex-col justify-between gap-3 rounded-xl border bg-card p-5 transition-colors hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					onmouseenter={cardHighlight.move}
+					onfocus={cardHighlight.move}
+					class="group flex h-full min-h-11 flex-col justify-between gap-3 rounded-xl border bg-card p-5 transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 				>
 					<div class="flex items-center justify-between gap-2">
-						<span class="text-sm font-medium text-foreground">{card.title}</span>
-						<span class="text-xs text-muted-foreground">Buka &rsaquo;</span>
+						<span
+							class="text-sm font-medium text-foreground transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5"
+						>
+							{card.title}
+						</span>
+						<span
+							class="text-xs text-muted-foreground transition-[color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5 group-hover:text-primary"
+						>
+							Buka &rsaquo;
+						</span>
 					</div>
 					<div class="flex items-baseline gap-2">
 						<span class="text-2xl font-semibold tracking-tight tabular-nums">{card.value}</span>
@@ -159,6 +190,11 @@
 				</a>
 			</li>
 		{/each}
+		<li
+			aria-hidden="true"
+			class="{glide} rounded-xl bg-primary/[0.06] ring-1 ring-primary/35"
+			style={cardHighlight.style()}
+		></li>
 	</ul>
 
 	<section
