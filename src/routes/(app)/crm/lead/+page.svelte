@@ -1,6 +1,5 @@
 <script lang="ts">
 	import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
-	import MessageCircle from '@lucide/svelte/icons/message-circle';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Target from '@lucide/svelte/icons/target';
 	import UserCheck from '@lucide/svelte/icons/user-check';
@@ -8,6 +7,7 @@
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
+	import DesignServiceIcon from '#lib/components/koneksi/DesignServiceIcon.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -63,14 +63,14 @@
 							{#if lead.phoneE164}
 								{@const waDigits = lead.phoneE164.replace(/\D/g, '')}
 								<Button
-									type="button"
+									href={`https://wa.me/${waDigits}`}
+									target="_blank"
+									rel="noopener noreferrer"
 									variant="ghost"
 									size="sm"
 									class="h-11"
-									onclick={() =>
-										window.open(`https://wa.me/${waDigits}`, '_blank', 'noopener,noreferrer')}
 								>
-									<MessageCircle class="size-4" />
+									<DesignServiceIcon service="whatsapp" class="size-4" />
 									Chat WA
 								</Button>
 							{/if}

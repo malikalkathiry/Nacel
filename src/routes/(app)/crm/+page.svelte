@@ -2,11 +2,11 @@
 	import { resolve } from '$app/paths';
 	import Archive from '@lucide/svelte/icons/archive';
 	import ArchiveRestore from '@lucide/svelte/icons/archive-arrow-up';
-	import MessageCircle from '@lucide/svelte/icons/message-circle';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
 	import Users from '@lucide/svelte/icons/users';
+	import DesignServiceIcon from '#lib/components/koneksi/DesignServiceIcon.svelte';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
@@ -101,14 +101,14 @@
 							{#if contact.phoneE164}
 								{@const waDigits = contact.phoneE164.replace(/\D/g, '')}
 								<Button
-									type="button"
+									href={`https://wa.me/${waDigits}`}
+									target="_blank"
+									rel="noopener noreferrer"
 									variant="ghost"
 									size="sm"
 									class="h-11"
-									onclick={() =>
-										window.open(`https://wa.me/${waDigits}`, '_blank', 'noopener,noreferrer')}
 								>
-									<MessageCircle class="size-4" />
+									<DesignServiceIcon service="whatsapp" class="size-4" />
 									Chat WA
 								</Button>
 							{/if}

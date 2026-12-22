@@ -1,7 +1,9 @@
 <!-- Logo Figma: gilbarbara/logos lewat @iconify-json/logos 1.2.21 (CC0-1.0). Logo Canva: devicons/devicon 2.18.0 icons/canva/canva-original.svg (MIT, (c) 2015 konpa), ditambah lingkaran putih di belakang agar huruf tetap putih di mode gelap. -->
 <script lang="ts">
-	let { service, class: className = 'size-5' }: { service: 'canva' | 'figma'; class?: string } =
-		$props();
+	let {
+		service,
+		class: className = 'size-5'
+	}: { service: 'canva' | 'figma' | 'whatsapp'; class?: string } = $props();
 </script>
 
 {#if service === 'canva'}
@@ -28,6 +30,14 @@
 		<path
 			fill="#1abcfe"
 			d="M256 192c0 35.328-28.672 64-64 64s-64-28.672-64-64s28.672-64 64-64s64 28.672 64 64"
+		/>
+	</svg>
+{:else if service === 'whatsapp'}
+	<svg viewBox="0 0 24 24" class={className} aria-hidden="true">
+		<circle cx="12" cy="12" r="11" fill="#25D366" />
+		<path
+			fill="#fff"
+			d="M16.92 14.37c-.27-.14-1.59-.78-1.84-.87-.25-.09-.43-.14-.61.14-.18.27-.7.87-.86 1.05-.16.18-.31.2-.58.07-.27-.14-1.13-.42-2.16-1.33-.8-.71-1.34-1.59-1.5-1.86-.16-.27-.02-.41.12-.55.12-.12.27-.31.4-.47.14-.16.18-.27.27-.45.09-.18.04-.34-.02-.47-.07-.14-.61-1.46-.83-2-.22-.53-.44-.46-.61-.47h-.52c-.18 0-.47.07-.72.34-.25.27-.95.92-.95 2.25s.97 2.61 1.1 2.79c.14.18 1.91 2.91 4.62 4.08.65.28 1.15.45 1.54.57.65.21 1.24.18 1.7.11.52-.08 1.59-.65 1.82-1.28.22-.63.22-1.17.16-1.28-.07-.11-.25-.18-.52-.31Z"
 		/>
 	</svg>
 {/if}

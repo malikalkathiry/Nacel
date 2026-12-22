@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import Landmark from '@lucide/svelte/icons/landmark';
 	import Mail from '@lucide/svelte/icons/mail';
 	import Megaphone from '@lucide/svelte/icons/megaphone';
-	import MessageCircle from '@lucide/svelte/icons/message-circle';
 	import Plug from '@lucide/svelte/icons/plug';
 	import Plus from '@lucide/svelte/icons/plus';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -27,14 +27,12 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import {
-		connectorStatusClasses,
-		connectorStatusLabels,
 		hermesStateClasses,
 		hermesStateLabels,
 		workerStateClasses,
 		workerStateLabels
 	} from '#lib/connections/connectors.js';
-	import { dateLabel, formatDateTime, formatElapsed } from '#lib/format.js';
+	import { formatDateTime, formatElapsed } from '#lib/format.js';
 	import {
 		socialChannelSettableStatuses,
 		socialChannelStatusClasses,
@@ -46,10 +44,6 @@
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
-	let selectedAccountId = $derived(data.cashAccounts[0]?.id ?? '');
-	let senderFilterInput = $state('');
-	let mailboxHintInput = $state('');
-	let effectiveFromInput = $derived(data.today);
 
 	let connectOpen = $state(false);
 	let connectPlatform = $state<SocialPlatform>('instagram');
@@ -85,15 +79,6 @@
 		form && 'message' in form ? form.message : (data.oauthError ?? undefined)
 	);
 
-	const withKey = () => {
-		return ({ formData }: { formData: FormData }) => {
-			formData.set('idempotencyKey', crypto.randomUUID());
-			return async ({ update }: { update: () => Promise<void> }) => {
-				await update();
-			};
-		};
-	};
-
 	function openConnectDialog(platform: SocialPlatform) {
 		connectPlatform = platform;
 		connectOpen = true;
@@ -102,120 +87,28 @@
 	function isOAuthChannel(platform: SocialPlatform) {
 		return (socialOAuthPlatforms as readonly string[]).includes(platform);
 	}
-</script>
 
-{#snippet emailRuleFields(
-	accountVal: string,
-	senderVal: string,
-	mailboxVal: string,
-	dateVal: string,
-	lockAccount = false
-)}
-	{#if data.cashAccounts.length === 0}
-		<p class="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
-			Belum ada rekening aktif. Gunakan tombol <span class="font-medium">Tambah rekening</span> di bagian
-			Bank &amp; mutasi terlebih dulu.
-		</p>
-	{:else}
-		<Field label="Rekening kas atau bank" id="conn-account">
-			{#if lockAccount}
-				<input type="hidden" name="cashAccountId" value={accountVal} />
-				<Select id="conn-account" name="cashAccountIdDisabled" value={accountVal} disabled>
-					{#each data.cashAccounts as acc (acc.id)}
-						<option value={acc.id}>
-							{acc.name}{acc.accountNumberLast4 ? ` · ${acc.accountNumberLast4}` : ''}
-						</option>
-					{/each}
-				</Select>
-			{:else}
-				<Select id="conn-account" name="cashAccountId" bind:value={selectedAccountId} required>
-					{#each data.cashAccounts as acc (acc.id)}
-						<option value={acc.id}>
-							{acc.name}{acc.accountNumberLast4 ? ` · ${acc.accountNumberLast4}` : ''}
-						</option>
-					{/each}
-				</Select>
-			{/if}
-		</Field>
-		<Field
-			label="Pengirim resmi yang diizinkan"
-			id="conn-sender"
-			hint="Alamat email atau domain pengirim resmi dari bank, misalnya @bca.co.id atau notifikasi@bca.co.id"
-		>
-			{#if lockAccount}
-				<Input
-					id="conn-sender"
-					name="senderFilter"
-					value={senderVal}
-					placeholder="@bca.co.id"
-					class="h-11 text-base md:text-sm"
-					required
-				/>
-			{:else}
-				<Input
-					id="conn-sender"
-					name="senderFilter"
-					bind:value={senderFilterInput}
-					placeholder="@bca.co.id"
-					class="h-11 text-base md:text-sm"
-					required
-				/>
-			{/if}
-		</Field>
-		<Field
-			label="Alamat tujuan / label kotak masuk (opsional)"
-			id="conn-mailbox"
-			hint="Hanya label non-rahasia, bukan kata sandi atau token."
-		>
-			{#if lockAccount}
-				<Input
-					id="conn-mailbox"
-					name="mailboxHint"
-					value={mailboxVal}
-					placeholder="Mutasi BCA Toko"
-					class="h-11 text-base md:text-sm"
-				/>
-			{:else}
-				<Input
-					id="conn-mailbox"
-					name="mailboxHint"
-					bind:value={mailboxHintInput}
-					placeholder="Mutasi BCA Toko"
-					class="h-11 text-base md:text-sm"
-				/>
-			{/if}
-		</Field>
-		<Field label="Mulai tanggal" id="conn-effective">
-			{#if lockAccount}
-				<Input
-					id="conn-effective"
-					type="date"
-					name="effectiveFrom"
-					value={dateVal}
-					class="h-11 text-base md:text-sm"
-					required
-				/>
-			{:else}
-				<Input
-					id="conn-effective"
-					type="date"
-					name="effectiveFrom"
-					bind:value={effectiveFromInput}
-					class="h-11 text-base md:text-sm"
-					required
-				/>
-			{/if}
-		</Field>
-		<div class="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
-			<p class="font-medium text-foreground">Batasan pembaca email mutasi</p>
-			<ul class="mt-1 list-disc space-y-1 pl-4">
-				<li>Hanya membaca notifikasi masuk; tidak pernah mengirim email atau memindahkan uang.</li>
-				<li>Transaksi yang terbaca selalu masuk ke Draf Belum dikategorikan.</li>
-				<li>Isi email tidak pernah diperlakukan sebagai perintah agen.</li>
-			</ul>
-		</div>
-	{/if}
-{/snippet}
+	let highlightedSection = $state('');
+
+	$effect(() => {
+		const id = page.url.hash.replace(/^#/, '');
+		if (!id) return;
+		highlightedSection = id;
+		const el = document.getElementById(id);
+		if (el) {
+			el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+		}
+		const timer = window.setTimeout(() => {
+			if (highlightedSection === id) highlightedSection = '';
+		}, 2600);
+		return () => window.clearTimeout(timer);
+	});
+
+	const sectionClass = (id: string) =>
+		`flex flex-col gap-3 rounded-xl border bg-card p-5 transition-all duration-500 ${
+			highlightedSection === id ? 'ring-2 ring-primary ring-offset-2 ring-offset-background' : ''
+		}`;
+</script>
 
 {#snippet addAccountButton(variant: 'default' | 'outline' = 'outline')}
 	<ActionSheet
@@ -275,12 +168,6 @@
 	icon={Plug}
 	hasData={true}
 >
-	{#snippet actions()}
-		<Button type="button" class="h-11" onclick={() => openConnectDialog('instagram')}>
-			<Plus class="size-4" /> Sambungkan medsos
-		</Button>
-	{/snippet}
-
 	<div class="flex flex-col gap-4">
 		<div
 			class="flex items-start gap-3 rounded-xl border bg-muted/40 p-4 text-sm text-muted-foreground"
@@ -372,51 +259,48 @@
 				</div>
 			</section>
 
-			<section id="bank-mutasi" class="flex flex-col gap-3 rounded-xl border bg-card p-5">
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<div class="flex items-center gap-2">
-						<Landmark class="size-5 text-muted-foreground" />
-						<h2 class="text-base font-semibold">Bank &amp; mutasi</h2>
-					</div>
-					{@render addAccountButton(data.cashAccounts.length === 0 ? 'default' : 'outline')}
+			<section id="bank-mutasi" class={sectionClass('bank-mutasi')}>
+				<div class="flex items-center gap-2">
+					<Landmark class="size-5 text-muted-foreground" />
+					<h2 class="text-base font-semibold">Bank &amp; mutasi</h2>
 				</div>
 				<Separator />
 				<div class="flex flex-col gap-3 text-sm">
 					{#if data.cashAccounts.length === 0}
-						<p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-							Belum ada rekening kas atau bank. Tambahkan rekening langsung di sini sebelum mengatur
-							mutasi email atau mencatat transaksi Kas.
-						</p>
+						<div
+							class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed p-3"
+						>
+							<p class="text-xs text-muted-foreground">
+								Belum ada rekening kas atau bank. Tambahkan rekening untuk mencatat transaksi Kas.
+							</p>
+							{@render addAccountButton('default')}
+						</div>
 					{:else}
 						<div class="flex flex-wrap items-center justify-between gap-2">
-							<span class="text-xs font-medium text-muted-foreground">
-								{data.cashAccounts.length} rekening aktif
-							</span>
-							<a href={resolve('/(app)/kas')} class="text-xs underline underline-offset-4">
-								Lihat saldo &amp; transaksi di Kas
-							</a>
+							<div class="flex flex-wrap items-center gap-1.5">
+								<span class="text-xs font-medium text-muted-foreground">
+									{data.cashAccounts.length} rekening:
+								</span>
+								{#each data.cashAccounts as acc (acc.id)}
+									<span class="rounded-lg border bg-muted/40 px-2.5 py-1 text-xs">
+										{acc.name}{acc.accountNumberLast4 ? ` · ${acc.accountNumberLast4}` : ''}
+									</span>
+								{/each}
+							</div>
+							<div class="flex flex-wrap items-center gap-3">
+								{@render addAccountButton('outline')}
+								<a href={resolve('/(app)/kas')} class="text-xs underline underline-offset-4">
+									Buka Kas
+								</a>
+							</div>
 						</div>
-						<ul class="flex flex-wrap gap-1.5">
-							{#each data.cashAccounts as acc (acc.id)}
-								<li class="rounded-lg border bg-muted/40 px-2.5 py-1 text-xs">
-									{acc.name}{acc.accountNumberLast4 ? ` · ${acc.accountNumberLast4}` : ''}
-								</li>
-							{/each}
-						</ul>
 					{/if}
 
 					<Separator />
 
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<div class="flex flex-col gap-0.5">
-							<div class="flex items-center gap-2">
-								<span class="font-medium">Impor e-statement CSV/TSV</span>
-								<span
-									class="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
-								>
-									Aktif
-								</span>
-							</div>
+							<span class="font-medium">Impor e-statement CSV/TSV</span>
 							<span class="text-xs text-muted-foreground">
 								{#if data.latestCashImport}
 									Terakhir: {data.latestCashImport.fileName} ({data.latestCashImport.importedCount}
@@ -438,7 +322,7 @@
 						<div class="flex flex-col gap-0.5">
 							<div class="flex items-center gap-2">
 								<Mail class="size-4 text-muted-foreground" />
-								<span class="font-medium">Email notifikasi mutasi bank (hanya baca)</span>
+								<span class="font-medium">Gmail (Baca &amp; kirim email)</span>
 								{#if data.gmailConnected}
 									<span
 										class="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
@@ -449,14 +333,14 @@
 									<span
 										class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
 									>
-										Gmail siap disambungkan
+										Siap disambungkan
 									</span>
 								{/if}
 							</div>
 							<span class="text-xs text-muted-foreground">
 								{data.gmailConnected
 									? 'Akun Gmail tersambung melalui Composio.'
-									: 'Sambungkan akun Gmail untuk membaca notifikasi mutasi bank.'}
+									: 'Sambungkan akun Gmail untuk membaca mutasi atau mengirim email lewat agen.'}
 							</span>
 						</div>
 						<div class="flex flex-wrap items-center gap-2">
@@ -487,29 +371,12 @@
 							{/if}
 						</div>
 					</div>
-
-					<Separator />
-
-					<div class="flex flex-wrap items-center justify-between gap-2">
-						<div class="flex flex-col gap-0.5">
-							<span class="font-medium">API resmi bank / payment gateway</span>
-							<span class="text-xs text-muted-foreground">
-								Belum tersedia di v1. Pengiriman atau mutasi keluar tidak bisa dilakukan otomatis
-								oleh agen.
-							</span>
-						</div>
-						<span
-							class="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground"
-						>
-							Belum tersedia
-						</span>
-					</div>
 				</div>
 			</section>
 
-			<section id="whatsapp-crm" class="flex flex-col gap-3 rounded-xl border bg-card p-5">
+			<section id="whatsapp-crm" class={sectionClass('whatsapp-crm')}>
 				<div class="flex items-center gap-2">
-					<MessageCircle class="size-5 text-muted-foreground" />
+					<DesignServiceIcon service="whatsapp" class="size-5 shrink-0" />
 					<h2 class="text-base font-semibold">WhatsApp Bisnis (CRM &amp; Lead)</h2>
 				</div>
 				<div class="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -572,7 +439,7 @@
 				</div>
 			</section>
 
-			<section id="desain-studio" class="flex flex-col gap-3 rounded-xl border bg-card p-5">
+			<section id="desain-studio" class={sectionClass('desain-studio')}>
 				<div class="flex items-center gap-2">
 					<ImagePlus class="size-5 text-muted-foreground" />
 					<h2 class="text-base font-semibold">Desain Studio (Canva, Figma &amp; PhotoRoom)</h2>
@@ -770,7 +637,7 @@
 				</div>
 			</section>
 
-			<section id="media-sosial" class="flex flex-col gap-3 rounded-xl border bg-card p-5">
+			<section id="media-sosial" class={sectionClass('media-sosial')}>
 				<div class="flex items-center gap-2">
 					<Megaphone class="size-5 text-muted-foreground" />
 					<h2 class="text-base font-semibold">Media sosial</h2>
