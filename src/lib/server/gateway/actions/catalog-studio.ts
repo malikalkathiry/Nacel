@@ -137,6 +137,68 @@ const productArchive = define({
 	}
 });
 
+const catalogArchiveProducts = define({
+	type: 'catalog.archive_products',
+	risk: 'R1',
+	schema: z
+		.object({
+			productIds: z.array(z.uuid()).min(1).max(100)
+		})
+		.strict(),
+	baseTargets: (params) =>
+		[...new Set(params.productIds)].map((id) => ({ table: 'products' as const, id })),
+	describe: async (params, db) => {
+		const ids = [...new Set(params.productIds)];
+		const rows = await db
+			.select({ name: products.name })
+			.from(products)
+			.where(inArray(products.id, ids));
+		const preview = rows
+			.slice(0, 5)
+			.map((r) => r.name)
+			.join(', ');
+		return {
+			summary: `Arsipkan ${ids.length} produk`,
+			impacts: [
+				preview
+					? `Produk (${rows.length}): ${preview}${rows.length > 5 ? ', …' : ''}.`
+					: 'Produk disembunyikan dari daftar aktif; riwayat transaksi lama tetap aman.'
+			]
+		};
+	},
+	execute: async (db, params, context) => {
+		const ids = [...new Set(params.productIds)];
+		const active = await db
+			.select({ id: products.id })
+			.from(products)
+			.where(
+				and(
+					eq(products.workspaceId, context.workspaceId),
+					inArray(products.id, ids),
+					sql`${products.archivedAt} IS NULL`
+				)
+			);
+		if (active.length === 0) {
+			throw new ActionError('Tidak ada produk aktif yang ditemukan untuk diarsipkan.');
+		}
+		const activeIds = active.map((r) => r.id);
+		await db
+			.update(products)
+			.set({
+				archivedAt: sql`now()`,
+				version: sql`${products.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(and(eq(products.workspaceId, context.workspaceId), inArray(products.id, activeIds)));
+		return {
+			entityType: 'product',
+			entityId: activeIds[0],
+			before: { archivedCount: 0 },
+			after: { archivedCount: activeIds.length }
+		};
+	}
+});
+
 const slotValues = z.record(z.string(), z.unknown());
 
 function slotSchema<Shape extends { templateKey: string; slotValues: Record<string, unknown> }>(
@@ -865,6 +927,7 @@ export const catalogStudioActions: ActionDefinition[] = [
 	productCreate,
 	productSetPrice,
 	productArchive,
+	catalogArchiveProducts,
 	posterCreateDraft,
 	posterUpdateSlots,
 	posterApprove,

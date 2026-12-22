@@ -244,6 +244,32 @@
 
 	const isActionable = (proposal: ChatData['proposals'][number]) =>
 		proposal.status === 'menunggu' && new Date(proposal.expiresAt).getTime() > Date.now();
+
+	const actionableProposals = $derived(fresh ? [] : data.proposals.filter(isActionable));
+
+	async function decideAll() {
+		if (actionableProposals.length === 0) return;
+		deciding = true;
+		decisionError = null;
+		try {
+			for (const proposal of actionableProposals) {
+				const body = new FormData();
+				body.set('proposalId', proposal.id);
+				body.set('payloadHash', proposal.payloadHash);
+				body.set('decision', 'setuju');
+				const result = await postAction(`${resolve('/(app)/persetujuan')}?/decide`, body);
+				if (result.type === 'failure') {
+					decisionError = (result.data?.message as string | undefined) ?? 'Keputusan gagal.';
+					break;
+				}
+			}
+			await Promise.all([refresh(), invalidateAll()]);
+		} catch {
+			decisionError = 'Keputusan gagal. Periksa koneksi lalu coba lagi.';
+		} finally {
+			deciding = false;
+		}
+	}
 </script>
 
 <div class="flex h-full min-h-0 flex-col gap-4">
@@ -459,6 +485,19 @@
 		<Button type="button" variant="outline" size="sm" class="self-center" onclick={jumpToLatest}>
 			<ArrowDown class="size-4" /> Ke pesan terbaru
 		</Button>
+	{/if}
+
+	{#if actionableProposals.length >= 2}
+		<div
+			class="flex shrink-0 items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2 text-sm"
+		>
+			<span class="text-muted-foreground">
+				{actionableProposals.length} usulan menunggu persetujuan
+			</span>
+			<Button type="button" size="sm" disabled={deciding} onclick={decideAll}>
+				Setujui semua ({actionableProposals.length})
+			</Button>
+		</div>
 	{/if}
 
 	{#if listOpen}
