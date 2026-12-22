@@ -32,6 +32,7 @@
 	let items = $state<Item[]>([]);
 	let labelId = $state<string>();
 	let open = $state(false);
+	let ready = $state(false);
 
 	const current = $derived(value ?? '');
 	const selected = $derived(items.find((item) => item.value === current));
@@ -52,6 +53,7 @@
 			}
 		};
 		read();
+		ready = true;
 		const observer = new MutationObserver(read);
 		observer.observe(select, {
 			childList: true,
@@ -79,9 +81,11 @@
 		bind:value
 		{id}
 		{disabled}
-		tabindex="-1"
-		aria-hidden="true"
-		class="pointer-events-none absolute inset-0 size-full opacity-0"
+		tabindex={ready ? -1 : undefined}
+		aria-hidden={ready ? 'true' : undefined}
+		class={ready
+			? 'pointer-events-none absolute inset-0 size-full opacity-0'
+			: 'absolute inset-0 size-full rounded-md border border-input bg-card px-2 text-foreground shadow-xs dark:bg-input/30'}
 		onfocus={() => trigger?.focus()}
 		{...rest}
 	>
@@ -99,7 +103,10 @@
 			bind:ref={trigger}
 			aria-label={ariaLabel}
 			aria-labelledby={ariaLabel ? undefined : labelId}
-			class="flex size-full items-center justify-between gap-2 rounded-md border border-input bg-card px-2.5 text-left text-foreground shadow-xs transition-[color,box-shadow,border-color] outline-none group-has-[select[aria-invalid=true]]/select:border-destructive group-has-[select[aria-invalid=true]]/select:ring-3 group-has-[select[aria-invalid=true]]/select:ring-destructive/20 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:border-ring dark:bg-input/30"
+			class={cn(
+				'flex size-full items-center justify-between gap-2 rounded-md border border-input bg-card px-2.5 text-left text-foreground shadow-xs transition-[color,box-shadow,border-color] outline-none group-has-[select[aria-invalid=true]]/select:border-destructive group-has-[select[aria-invalid=true]]/select:ring-3 group-has-[select[aria-invalid=true]]/select:ring-destructive/20 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:border-ring dark:bg-input/30',
+				!ready && 'invisible'
+			)}
 		>
 			<span class={cn('truncate', (!selected || selected.disabled) && 'text-muted-foreground')}>
 				{selected?.label ?? ''}

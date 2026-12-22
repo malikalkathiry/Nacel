@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
-import { salesOrders, socialPosts } from '../../src/lib/server/db/schema.ts';
+import { contacts, leads, salesOrders, socialPosts } from '../../src/lib/server/db/schema.ts';
 import { dashboardSummary } from '../../src/lib/server/dashboard/read.ts';
 import { useDatabase } from '../support/database.ts';
 
@@ -59,6 +59,14 @@ describe('dashboard summary', () => {
 				caption: 'Diskon akhir tahun',
 				status: 'draf'
 			});
+			const [contact] = await db
+				.insert(contacts)
+				.values({ workspaceId: first.workspaceId, name: 'Rina' })
+				.returning({ id: contacts.id });
+			await db.insert(leads).values([
+				{ workspaceId: first.workspaceId, name: 'Rina', convertedContactId: contact.id },
+				{ workspaceId: first.workspaceId, name: 'Doni', status: 'dihubungi' }
+			]);
 		});
 
 		const own = await withWorkspace(database.app, first, (db) => dashboardSummary(db, today, 30));
@@ -66,7 +74,9 @@ describe('dashboard summary', () => {
 			salesOrderCount: 1,
 			salesTotalIdr: 150000,
 			salesOpenCount: 1,
-			draftPostCount: 1
+			draftPostCount: 1,
+			contactCount: 1,
+			openLeadCount: 1
 		});
 		expect(own.salesByDay.at(-1)).toEqual({ date: today, totalIdr: 150000 });
 		const week = await withWorkspace(database.app, first, (db) => dashboardSummary(db, today, 7));

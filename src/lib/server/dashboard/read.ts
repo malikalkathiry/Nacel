@@ -88,10 +88,7 @@ export async function dashboardSummary(
 			.from(socialPosts)
 			.where(inArray(socialPosts.status, ['draf', 'terjadwal']))
 			.groupBy(socialPosts.status),
-		db
-			.select({ channels: count() })
-			.from(socialChannels)
-			.where(eq(socialChannels.status, 'aktif')),
+		db.select({ channels: count() }).from(socialChannels).where(eq(socialChannels.status, 'aktif')),
 		db
 			.select({
 				minStock: products.minStock,
@@ -100,17 +97,17 @@ export async function dashboardSummary(
 			.from(products)
 			.leftJoin(
 				stockLevels,
-				and(eq(stockLevels.workspaceId, products.workspaceId), eq(stockLevels.productId, products.id))
+				and(
+					eq(stockLevels.workspaceId, products.workspaceId),
+					eq(stockLevels.productId, products.id)
+				)
 			)
 			.where(isNull(products.archivedAt)),
 		db
 			.select({ pos: count() })
 			.from(purchaseOrders)
 			.where(inArray(purchaseOrders.status, ['draf', 'dipesan', 'sebagian_diterima'])),
-		db
-			.select({ staff: count() })
-			.from(staffMembers)
-			.where(isNull(staffMembers.archivedAt)),
+		db.select({ staff: count() }).from(staffMembers).where(isNull(staffMembers.archivedAt)),
 		db
 			.select({ shifts: count() })
 			.from(shiftAssignments)
@@ -119,14 +116,16 @@ export async function dashboardSummary(
 			.select({ shifts: count() })
 			.from(shiftAssignments)
 			.where(eq(shiftAssignments.status, 'draf')),
-		db
-			.select({ contacts: count() })
-			.from(contacts)
-			.where(isNull(contacts.archivedAt)),
+		db.select({ contacts: count() }).from(contacts).where(isNull(contacts.archivedAt)),
 		db
 			.select({ leads: count() })
 			.from(leads)
-			.where(inArray(leads.status, ['baru', 'dihubungi', 'tertarik'])),
+			.where(
+				and(
+					inArray(leads.status, ['baru', 'dihubungi', 'tertarik']),
+					isNull(leads.convertedContactId)
+				)
+			),
 		db
 			.select({ deals: count() })
 			.from(deals)

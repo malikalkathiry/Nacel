@@ -79,6 +79,13 @@
 		form && 'message' in form ? form.message : (data.oauthError ?? undefined)
 	);
 
+	const connectLabel = (configured: boolean, counts: { active: number; reconnect: number }) =>
+		!configured
+			? 'Belum disiapkan'
+			: counts.reconnect > 0 && counts.active === 0
+				? 'Sambung ulang'
+				: 'Sambungkan';
+
 	function openConnectDialog(platform: SocialPlatform) {
 		connectPlatform = platform;
 		connectOpen = true;
@@ -696,13 +703,10 @@
 								size="sm"
 								class="h-11 w-full"
 								disabled={!provider.configured}
+								aria-label={`${connectLabel(provider.configured, counts)} ${provider.label}`}
 								onclick={() => openConnectDialog(provider.platform)}
 							>
-								{!provider.configured
-									? 'Belum disiapkan'
-									: counts.reconnect > 0 && counts.active === 0
-										? 'Sambung ulang'
-										: 'Sambungkan'}
+								{connectLabel(provider.configured, counts)}
 							</Button>
 						</div>
 					{/each}
