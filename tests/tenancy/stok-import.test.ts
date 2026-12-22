@@ -147,6 +147,19 @@ describe('impor CSV stok produk & pemasok (ledger, R1/R2, idempotensi, RLS)', ()
 			});
 		}
 
+		const noSkuRows = {
+			duplicateMode: 'skip',
+			rows: [
+				{ rowNo: 1, name: 'teh baru ', unit: 'kotak' },
+				{ rowNo: 2, name: 'Gula Tanpa SKU', unit: 'kg' }
+			]
+		};
+		await a.submit(a.user, 'catalog.import_products', noSkuRows);
+		await a.submit(a.user, 'catalog.import_products', noSkuRows);
+		const names = (await a.run(listProducts)).map((p) => p.name.toLowerCase());
+		expect(names.filter((name) => name === 'teh baru')).toHaveLength(1);
+		expect(names.filter((name) => name === 'gula tanpa sku')).toHaveLength(1);
+
 		const fd = new FormData();
 		fd.set('idempotencyKey', crypto.randomUUID());
 		fd.set(

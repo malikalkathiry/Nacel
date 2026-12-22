@@ -1,6 +1,6 @@
 import { handleCatalogImportAction } from '#lib/server/catalog/import-action.js';
 import { listProducts, listSupplierPrices, listSuppliers } from '#lib/server/catalog/read.js';
-import { handleUserForm, normalizePhone } from '#lib/server/gateway/form.js';
+import { handleUserForm, normalizePhone, parseRupiah } from '#lib/server/gateway/form.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => ({
@@ -16,7 +16,7 @@ export const actions: Actions = {
 			'supplier_price.set',
 			({ unitPriceIdr, ...rest }) => ({
 				...rest,
-				unitPriceIdr: Number(unitPriceIdr.replace(/\D/g, ''))
+				unitPriceIdr: parseRupiah(unitPriceIdr ?? '')
 			}),
 			{ unitPriceIdr: 'unitPriceIdr' }
 		),

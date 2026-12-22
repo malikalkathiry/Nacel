@@ -69,6 +69,9 @@ const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 export async function listContacts(db: Database, search = '', archived = false) {
 	const term = search.trim();
 	const pattern = `%${escapeLike(term)}%`;
+	const phoneTerm = /^[\d\s\-().+]{4,}$/.test(term)
+		? term.replace(/[\s\-().]/g, '').replace(/^0/, '+62')
+		: '';
 	return db
 		.select({
 			id: contacts.id,
@@ -98,6 +101,7 @@ export async function listContacts(db: Database, search = '', archived = false) 
 							ilike(contacts.name, pattern),
 							ilike(contacts.businessName, pattern),
 							ilike(contacts.phoneE164, pattern),
+							phoneTerm ? ilike(contacts.phoneE164, `%${escapeLike(phoneTerm)}%`) : undefined,
 							ilike(contacts.email, pattern)
 						)
 					: undefined

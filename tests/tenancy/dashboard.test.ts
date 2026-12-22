@@ -51,6 +51,16 @@ describe('dashboard summary', () => {
 					buyerName: 'Sari',
 					totalIdr: 900000,
 					status: 'dibatalkan'
+				},
+				{
+					workspaceId: first.workspaceId,
+					seq: 3,
+					number: 'SO-3',
+					channel: 'toko',
+					buyerName: 'Besok',
+					totalIdr: 70000,
+					status: 'menunggu',
+					orderedOn: sql`(${today}::date + 1)`
 				}
 			]);
 			await db.insert(socialPosts).values({
@@ -73,7 +83,7 @@ describe('dashboard summary', () => {
 		expect(own).toMatchObject({
 			salesOrderCount: 1,
 			salesTotalIdr: 150000,
-			salesOpenCount: 1,
+			salesOpenCount: 2,
 			draftPostCount: 1,
 			contactCount: 1,
 			openLeadCount: 1

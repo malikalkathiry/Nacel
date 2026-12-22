@@ -474,4 +474,36 @@ describe('impor laporan penjualan', () => {
 		expect(batchA.importedOrders + batchB.importedOrders).toBe(3);
 		expect(batchA.skippedRows + batchB.skippedRows).toBe(1);
 	});
+
+	it('tidak mengimpor baris yang galat di pratinjau walau tanggalnya tersimpan kosong', async () => {
+		const { t } = await setup('imp-tanggal-galat');
+		await t.submit(importActions.create, [
+			['channel', 'tokopedia'],
+			['fileName', 'tanggal.csv'],
+			[
+				'csvText',
+				[
+					'No,Tanggal,Pembeli,SKU,Jumlah,Harga',
+					'TKP-OK,2026-12-20,Ani,KAOS-01,1,50000',
+					'TKP-BAD,23/12/2026,Budi,KAOS-01,1,50000'
+				].join('\n')
+			],
+			['colExternalRef', 'No'],
+			['colOrderedOn', 'Tanggal'],
+			['colBuyerName', 'Pembeli'],
+			['colSku', 'SKU'],
+			['colQty', 'Jumlah'],
+			['colUnitPriceIdr', 'Harga']
+		]);
+		const [batch] = await t.run(listSalesImportBatches);
+		const committed = await t.submit(importActions.commit, [
+			['batchId', batch.id],
+			['mode', 'menunggu']
+		]);
+		expect(committed.done).toContain('tanggal.csv');
+		const orders = await t.run(listSalesOrders);
+		expect(orders.map((o) => o.externalRef)).toEqual(['TKP-OK']);
+		const detail = (await t.run((db) => getSalesImportBatch(db, batch.id)))!;
+		expect(detail.rows.find((r) => r.externalRef === 'TKP-BAD')?.rowStatus).toBe('galat');
+	});
 });

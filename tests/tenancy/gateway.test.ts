@@ -252,7 +252,10 @@ describe('aksi R2 dan persetujuan', () => {
 			'failed'
 		);
 		expect(outcome.proposal.status).toBe('gagal');
-		expect(outcome.proposal.error).toBe('Aksi gagal dijalankan');
+		expect(outcome.proposal.error).toBe(
+			'SKU ini sudah dipakai produk lain. Pakai SKU yang berbeda.'
+		);
+		expect(outcome.proposal.error).not.toMatch(/products_sku_key|duplicate key/);
 		expect(await t.run((db) => db.select().from(products))).toHaveLength(1);
 		expect((await t.audit()).filter((event) => event.eventType === 'gagal')).toHaveLength(1);
 		expect(await t.chain()).toMatchObject({ valid: true });

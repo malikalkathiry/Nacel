@@ -63,6 +63,15 @@ describe('impor CSV katalog (parser, pemetaan, dan pencegahan formula injection)
 		const badRows = parseProductImportRows(bad, suggestProductColumnMapping(bad.headers));
 		expect(badRows[0].status).toBe('galat');
 		expect(badRows[1].status).toBe('galat');
+
+		const noSku = parseDelimitedText('Nama Produk\nGula Aren\nTeh Melati\n');
+		const noSkuRows = parseProductImportRows(
+			noSku,
+			suggestProductColumnMapping(noSku.headers),
+			new Set(),
+			new Set(['gula aren'])
+		);
+		expect(noSkuRows.map((row) => row.status)).toEqual(['duplikat', 'siap']);
 	});
 
 	it('mengenali header dan menormalisasi telepon pada impor CSV pemasok', () => {

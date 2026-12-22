@@ -81,6 +81,22 @@ const versionTables = {
 	social_posts: socialPosts
 };
 
+const duplicateMessages: Record<string, string> = {
+	products_sku_key: 'SKU ini sudah dipakai produk lain. Pakai SKU yang berbeda.',
+	stock_locations_name_key: 'Nama lokasi ini sudah ada. Pakai nama yang berbeda.',
+	suppliers_name_key: 'Nama pemasok ini sudah ada. Pakai nama yang berbeda.'
+};
+
+function failureMessage(error: unknown) {
+	if (error instanceof ActionError) return error.message;
+	const pg = (error as { cause?: unknown })?.cause ?? error;
+	const { code, constraint } = (pg ?? {}) as { code?: string; constraint?: string };
+	if (code !== '23505') return 'Aksi gagal dijalankan';
+	return (
+		duplicateMessages[constraint ?? ''] ?? 'Data dengan isi yang sama sudah ada. Ubah isiannya.'
+	);
+}
+
 function reject(code: RejectionCode, message: string, fields?: string[]): GatewayOutcome {
 	return { kind: 'rejected', code, message, ...(fields ? { fields } : {}) };
 }
@@ -488,7 +504,7 @@ export async function executeProposal(
 		return { kind: 'executed', proposal: toView(updated) };
 	} catch (error) {
 		await db.execute(sql`ROLLBACK TO SAVEPOINT gateway_action`);
-		const message = error instanceof ActionError ? error.message : 'Aksi gagal dijalankan';
+		const message = failureMessage(error);
 		const updated = await transition(db, row, {
 			status: 'gagal',
 			executedAt: sql`now()`,

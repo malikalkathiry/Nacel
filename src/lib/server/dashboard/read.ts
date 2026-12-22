@@ -1,4 +1,4 @@
-import { and, count, eq, gte, inArray, isNull, notInArray, ne, sql, sum } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, isNull, lte, notInArray, ne, sql, sum } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
 import {
 	contacts,
@@ -68,14 +68,26 @@ export async function dashboardSummary(
 		db
 			.select({ orders: count(), total: sum(salesOrders.totalIdr) })
 			.from(salesOrders)
-			.where(and(gte(salesOrders.orderedOn, since), ne(salesOrders.status, 'dibatalkan'))),
+			.where(
+				and(
+					gte(salesOrders.orderedOn, since),
+					lte(salesOrders.orderedOn, sql`${today}::date`),
+					ne(salesOrders.status, 'dibatalkan')
+				)
+			),
 		db
 			.select({
 				date: sql<string>`${salesOrders.orderedOn}::text`,
 				total: sum(salesOrders.totalIdr)
 			})
 			.from(salesOrders)
-			.where(and(gte(salesOrders.orderedOn, since), ne(salesOrders.status, 'dibatalkan')))
+			.where(
+				and(
+					gte(salesOrders.orderedOn, since),
+					lte(salesOrders.orderedOn, sql`${today}::date`),
+					ne(salesOrders.status, 'dibatalkan')
+				)
+			)
 			.groupBy(salesOrders.orderedOn),
 		db
 			.select({ orders: count() })

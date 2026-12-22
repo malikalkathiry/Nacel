@@ -1,6 +1,6 @@
 import { handleCatalogImportAction } from '#lib/server/catalog/import-action.js';
 import { listLocations, listProducts, listStockBuckets } from '#lib/server/catalog/read.js';
-import { handleUserForm } from '#lib/server/gateway/form.js';
+import { handleUserForm, parseRupiah } from '#lib/server/gateway/form.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => ({
@@ -16,7 +16,7 @@ export const actions: Actions = {
 			'product.create',
 			({ sellPriceIdr, ...rest }) => ({
 				...rest,
-				...(sellPriceIdr ? { sellPriceIdr: Number(sellPriceIdr.replace(/\D/g, '')) } : {})
+				...(sellPriceIdr ? { sellPriceIdr: parseRupiah(sellPriceIdr) } : {})
 			}),
 			{ sellPriceIdr: 'sellPriceIdr' }
 		),
@@ -26,7 +26,7 @@ export const actions: Actions = {
 			'product.set_price',
 			({ productId, sellPriceIdr }) => ({
 				productId,
-				sellPriceIdr: Number((sellPriceIdr ?? '').replace(/\D/g, ''))
+				sellPriceIdr: parseRupiah(sellPriceIdr ?? '')
 			}),
 			{ sellPriceIdr: 'sellPriceIdr' }
 		),

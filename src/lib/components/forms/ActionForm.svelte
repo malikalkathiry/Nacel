@@ -83,6 +83,7 @@
 				message = problems.length
 					? `Belum tersimpan. ${problems.join(' ')}`
 					: (data?.message ?? 'Gagal menyimpan.');
+				form?.querySelector<HTMLElement>('[aria-invalid="true"]:not([tabindex="-1"])')?.focus();
 				return;
 			}
 			await update();

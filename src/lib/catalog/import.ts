@@ -188,7 +188,8 @@ function cellValue(
 export function parseProductImportRows(
 	table: ParsedTable,
 	mapping: ProductColumnMapping,
-	existingSkus: Set<string> = new Set()
+	existingSkus: Set<string> = new Set(),
+	existingNames: Set<string> = new Set()
 ): PreviewImportRow<ParsedProductImportRow>[] {
 	const seenSkus = new Set<string>();
 	return table.rows.map((cells, idx) => {
@@ -343,12 +344,18 @@ export function parseProductImportRows(
 			seenSkus.add(skuKey);
 		}
 
-		const isExisting = sku ? existingSkus.has(sku.toLowerCase()) : false;
+		const isExisting = sku
+			? existingSkus.has(sku.toLowerCase())
+			: existingNames.has(nameCell.value.trim().toLowerCase());
 		return {
 			rowNo,
 			status: isExisting ? 'duplikat' : 'siap',
 			label,
-			error: isExisting ? `SKU "${sku}" sudah ada di katalog.` : null,
+			error: isExisting
+				? sku
+					? `SKU "${sku}" sudah ada di katalog.`
+					: `Produk "${nameCell.value}" sudah ada di katalog.`
+				: null,
 			data: {
 				rowNo,
 				sku,

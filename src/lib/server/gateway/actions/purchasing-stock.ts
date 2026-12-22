@@ -442,7 +442,7 @@ const stockAdjust = define({
 				sku: products.sku,
 				unit: products.unit,
 				archivedAt: products.archivedAt,
-				onHand: sql<string>`COALESCE((SELECT sum(sm.qty_delta) FROM stock_movements sm WHERE sm.product_id = ${products.id}), 0)`
+				onHand: sql<string>`COALESCE((SELECT sum(sm.qty_delta) FROM stock_movements sm WHERE sm.product_id = products.id), 0)`
 			})
 			.from(products)
 			.where(eq(products.id, params.productId));
@@ -637,8 +637,11 @@ const catalogImportProducts = define({
 		]);
 
 		const skuMap = new Map<string, { id: string; archivedAt: Date | null }>();
+		const nameMap = new Map<string, { id: string; archivedAt: Date | null }>();
+		const nameKey = (name: string) => name.trim().toLowerCase();
 		for (const p of existingProducts) {
 			if (p.sku) skuMap.set(p.sku.toLowerCase(), { id: p.id, archivedAt: p.archivedAt });
+			if (!p.archivedAt) nameMap.set(nameKey(p.name), { id: p.id, archivedAt: null });
 		}
 		const locMap = new Map<string, string>();
 		for (const loc of existingLocations) {
@@ -659,7 +662,7 @@ const catalogImportProducts = define({
 
 		for (const row of params.rows) {
 			const skuKey = row.sku ? row.sku.toLowerCase() : null;
-			const existing = skuKey ? skuMap.get(skuKey) : undefined;
+			const existing = skuKey ? skuMap.get(skuKey) : nameMap.get(nameKey(row.name));
 			let locationId: string | null = null;
 			if (row.locationName) {
 				locationId = locMap.get(row.locationName.trim().toLowerCase()) ?? null;
@@ -692,7 +695,7 @@ const catalogImportProducts = define({
 					rowNo: row.rowNo,
 					label: row.name,
 					status: 'dilewati',
-					reason: `SKU "${row.sku}" sudah ada.`
+					reason: row.sku ? `SKU "${row.sku}" sudah ada.` : `Produk "${row.name}" sudah ada.`
 				});
 				continue;
 			}
@@ -743,6 +746,7 @@ const catalogImportProducts = define({
 						.returning({ id: products.id });
 					targetId = created.id;
 					if (skuKey) skuMap.set(skuKey, { id: targetId, archivedAt: null });
+					else nameMap.set(nameKey(row.name), { id: targetId, archivedAt: null });
 					if (firstEntityId === context.workspaceId) firstEntityId = targetId;
 					imported += 1;
 					rowResults.push({ rowNo: row.rowNo, label: row.name, status: 'diimpor' });

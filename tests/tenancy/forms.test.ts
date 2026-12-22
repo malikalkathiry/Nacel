@@ -171,6 +171,20 @@ describe('form Stok', () => {
 		expect(tooMuch.status).toBe(422);
 		[product] = await t.run(listProducts);
 		expect(Number(product.quantityOnHand)).toBe(10);
+
+		for (const sellPriceIdr of ['abc', '-5000', '12.500,50']) {
+			const badPrice = await t.submit(stokActions.createProduct, {
+				name: 'Harga Salah',
+				sellPriceIdr
+			});
+			expect(badPrice).toMatchObject({ status: 400, data: { fields: ['sellPriceIdr'] } });
+		}
+		await t.submit(stokActions.createProduct, { name: 'Kain Satin', sku: 'KS-1' });
+		const twinSku = await t.submit(stokActions.createProduct, { name: 'Kain Lain', sku: 'KS-1' });
+		expect(twinSku).toMatchObject({
+			status: 422,
+			data: { message: 'SKU ini sudah dipakai produk lain. Pakai SKU yang berbeda.' }
+		});
 		expect(await t.run(verifyAuditChain)).toMatchObject({ valid: true });
 	});
 
@@ -217,5 +231,6 @@ describe('form CRM', () => {
 		const invalid = await a.submit(crmActions.createContact, { name: 'Salah', phone: 'abc' });
 		expect(invalid.status).toBe(400);
 		expect(invalid.data).toMatchObject({ fields: ['phone'] });
+		expect(await a.run((db) => listContacts(db, '0812 3456'))).toHaveLength(1);
 	});
 });

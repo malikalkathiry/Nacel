@@ -37,11 +37,13 @@
 		mode,
 		action,
 		existingKeys = [],
+		existingNames = [],
 		variant = 'outline'
 	}: {
 		mode: 'products' | 'suppliers';
 		action: string;
 		existingKeys: string[];
+		existingNames?: string[];
 		variant?: 'default' | 'outline';
 	} = $props();
 
@@ -80,6 +82,7 @@
 	});
 
 	const existingSet = $derived(new Set(existingKeys.map((k) => k.trim().toLowerCase())));
+	const existingNameSet = $derived(new Set(existingNames.map((k) => k.trim().toLowerCase())));
 	const parsedTable = $derived(
 		csvText.trim() ? parseDelimitedText(csvText) : { headers: [], rows: [], delimiter: ',' }
 	);
@@ -88,7 +91,7 @@
 	const previewRows = $derived.by(() => {
 		if (parsedTable.headers.length === 0 || parsedTable.rows.length === 0 || tooManyRows) return [];
 		return mode === 'products'
-			? parseProductImportRows(parsedTable, productMap, existingSet)
+			? parseProductImportRows(parsedTable, productMap, existingSet, existingNameSet)
 			: parseSupplierImportRows(parsedTable, supplierMap, existingSet);
 	});
 

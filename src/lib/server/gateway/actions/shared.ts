@@ -18,7 +18,9 @@ export const signedQuantity = z
 export const phoneE164 = z.string().regex(/^\+[1-9]\d{6,14}$/);
 
 export function invalidFields(error: z.ZodError) {
-	return [...new Set(error.issues.map((issue) => String(issue.path[0] ?? '')).filter(Boolean))];
+	const fieldOf = ({ path }: z.core.$ZodIssue) =>
+		typeof path[1] === 'number' && typeof path[2] === 'string' ? path[2] : String(path[0] ?? '');
+	return [...new Set(error.issues.map(fieldOf).filter(Boolean))];
 }
 
 export function provenance(context: ActionContext) {

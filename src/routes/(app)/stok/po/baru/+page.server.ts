@@ -1,5 +1,5 @@
 import { listProducts, listSupplierPrices, listSuppliers } from '#lib/server/catalog/read.js';
-import { handleUserForm } from '#lib/server/gateway/form.js';
+import { handleUserForm, parseRupiah } from '#lib/server/gateway/form.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => ({
@@ -26,7 +26,7 @@ export const actions: Actions = {
 						.map((productId, index) => ({
 							productId,
 							qty: quantities[index].trim().replace(',', '.'),
-							unitPriceIdr: Number(prices[index].replace(/\D/g, ''))
+							unitPriceIdr: parseRupiah(prices[index] ?? '')
 						}))
 						.filter((line) => line.productId)
 				};

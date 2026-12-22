@@ -608,7 +608,7 @@
 			<Field
 				label="Unggah gambar sendiri (opsional)"
 				id="post-media"
-				hint="PNG, JPG, atau WebP (maks. 4 MB). Otomatis tersimpan ke Studio & siap dijadwalkan."
+				hint="PNG, JPG, atau WebP (maks. 2 MB). Otomatis tersimpan ke Studio & siap dijadwalkan."
 			>
 				<Input
 					id="post-media"

@@ -1130,10 +1130,17 @@ const salesImportCommit = define({
 		>(
 			classified.rows.map((r) => [r.rowNo, { rowStatus: r.rowStatus, errorReason: r.errorReason }])
 		);
+		for (const row of storedRows) {
+			if (row.rowStatus === 'galat')
+				finalStatusByNo.set(row.rowNo, { rowStatus: 'galat', errorReason: row.errorReason });
+		}
+		const readyGroups = classified.groups.filter((group) =>
+			group.rowNos.every((rowNo) => rowByNo.get(rowNo)?.rowStatus !== 'galat')
+		);
 
 		const affectedProductIds = new Set<string>();
 		if (params.mode === 'terkirim_potong_stok') {
-			for (const group of classified.groups) {
+			for (const group of readyGroups) {
 				for (const line of group.lines) affectedProductIds.add(line.productId);
 			}
 			const sortedProductIds = [...affectedProductIds].sort();
@@ -1188,7 +1195,7 @@ const salesImportCommit = define({
 			verifiedIdentities.map((row) => [normalizeChannelHandle(row.handle), row.contactId])
 		);
 
-		for (const group of classified.groups) {
+		for (const group of readyGroups) {
 			const totalIdr = await orderTotal(db, group.lines);
 			const orderNumber = `SO-${String(nextSeq).padStart(4, '0')}`;
 			const matchedContactId =

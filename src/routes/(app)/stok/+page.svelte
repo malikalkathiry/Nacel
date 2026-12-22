@@ -38,6 +38,7 @@
 	const locationPaths = $derived(locationPathsOf(data.locations));
 	const visible = $derived(data.products.filter(matches));
 	const existingSkus = $derived(data.products.map((p) => p.sku ?? '').filter(Boolean));
+	const existingNames = $derived(data.products.map((p) => p.name));
 	const formatDate = (value: string) =>
 		new Date(`${value}T00:00:00`).toLocaleDateString('id-ID', { dateStyle: 'medium' });
 </script>
@@ -53,13 +54,23 @@
 	hasData={true}
 >
 	{#snippet actions()}
-		<StokCsvImportDialog mode="products" action="?/importProducts" existingKeys={existingSkus} />
+		<StokCsvImportDialog
+			mode="products"
+			action="?/importProducts"
+			existingKeys={existingSkus}
+			{existingNames}
+		/>
 		{@render addLocation()}
 		{@render addProduct()}
 	{/snippet}
 	{#snippet emptyAction()}
 		<div class="flex flex-wrap gap-2">
-			<StokCsvImportDialog mode="products" action="?/importProducts" existingKeys={existingSkus} />
+			<StokCsvImportDialog
+				mode="products"
+				action="?/importProducts"
+				existingKeys={existingSkus}
+				{existingNames}
+			/>
 			{@render addProduct()}
 		</div>
 	{/snippet}

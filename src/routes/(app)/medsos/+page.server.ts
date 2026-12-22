@@ -8,10 +8,11 @@ import {
 	weekStartMonday,
 	type SocialPostStatus
 } from '#lib/medsos/posts.js';
-import { uploadLimits } from '#lib/studio/templates.js';
 import { config } from '#lib/server/config.js';
 import { posters } from '#lib/server/db/schema.js';
-import { handleUserForm } from '#lib/server/gateway/form.js';
+import { formParams, handleUserForm } from '#lib/server/gateway/form.js';
+import { findAction } from '#lib/server/gateway/registry.js';
+import { storePosterUpload } from '#lib/server/studio/submit.js';
 import { expireExpiredOAuthChannels, listOAuthProviderStatuses } from '#lib/server/medsos/oauth.js';
 import {
 	listSelectablePosters,
@@ -88,14 +89,36 @@ export const actions: Actions = {
 		const mediaFile = formData.get('mediaFile');
 		let uploadedPosterId: string | null = null;
 
+		const aliases = { scheduledAt: 'scheduledLocal', channelIds: 'channelIds' };
+		const draftParams = (
+			{ title, caption, posterId, scheduledLocal }: Record<string, string>,
+			data: FormData,
+			uploadedId: string | null
+		) => {
+			const channelIds = data
+				.getAll('channelIds')
+				.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+			const scheduledAt = parseJakartaDatetimeLocal(scheduledLocal);
+			const effectivePosterId = uploadedId ?? (posterId || null);
+			return {
+				title,
+				caption,
+				channelIds,
+				...(effectivePosterId ? { posterId: effectivePosterId } : {}),
+				...(scheduledAt ? { scheduledAt } : {})
+			};
+		};
+
 		if (mediaFile instanceof File && mediaFile.size > 0) {
-			if (!['image/png', 'image/jpeg', 'image/webp'].includes(mediaFile.type)) {
-				return fail(400, { message: 'Gambar harus berformat PNG, JPG, atau WebP.' });
+			const precheck = findAction('social_post.create_draft')!.parse(
+				draftParams(formParams(formData), formData, crypto.randomUUID())
+			);
+			if (!precheck.success) {
+				const fields = precheck.fields.map((name) => aliases[name as keyof typeof aliases] ?? name);
+				return fail(400, { message: 'Isian belum sesuai.', fields });
 			}
-			if (mediaFile.size > 4 * 1024 * 1024) {
-				return fail(400, { message: 'Ukuran gambar maksimal 4 MB.' });
-			}
-			const bytes = Buffer.from(await mediaFile.arrayBuffer());
+			const stored = await storePosterUpload(event.locals.withWorkspace, mediaFile);
+			if ('message' in stored) return fail(400, { message: stored.message, fields: ['mediaFile'] });
 			const rawTitle = formData.get('title');
 			const title =
 				typeof rawTitle === 'string' && rawTitle.trim().length > 0
@@ -103,19 +126,15 @@ export const actions: Actions = {
 					: mediaFile.name.slice(0, 120) || 'Gambar Medsos';
 
 			uploadedPosterId = await event.locals.withWorkspace(async (db) => {
-				const res = await db.execute<{ id: string }>(
-					sql`SELECT store_poster_upload(${mediaFile.name.slice(0, 120)}, ${mediaFile.type}, ${bytes}, ${uploadLimits.maxFilesPerWorkspace}) AS id`
-				);
-				const fileId = res.rows[0].id;
 				const [created] = await db
 					.insert(posters)
 					.values({
 						workspaceId: event.locals.session!.workspaceId,
 						title,
 						templateKey: 'canvas-v1',
-						slotValues: { source: 'upload', fileId },
+						slotValues: { source: 'upload', fileId: stored.fileId },
 						status: 'disetujui',
-						renderFileId: fileId,
+						renderFileId: stored.fileId,
 						approvedBy: event.locals.session!.userId,
 						approvedAt: sql`now()`,
 						createdByType: 'user',
@@ -129,21 +148,8 @@ export const actions: Actions = {
 		return handleUserForm(
 			event,
 			'social_post.create_draft',
-			({ title, caption, posterId, scheduledLocal }, data) => {
-				const channelIds = data
-					.getAll('channelIds')
-					.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
-				const scheduledAt = parseJakartaDatetimeLocal(scheduledLocal);
-				const effectivePosterId = uploadedPosterId ?? (posterId || null);
-				return {
-					title,
-					caption,
-					channelIds,
-					...(effectivePosterId ? { posterId: effectivePosterId } : {}),
-					...(scheduledAt ? { scheduledAt } : {})
-				};
-			},
-			{ scheduledAt: 'scheduledLocal', channelIds: 'channelIds' }
+			(fields, data) => draftParams(fields, data, uploadedPosterId),
+			aliases
 		);
 	},
 	updateMonitoring: (event) =>
