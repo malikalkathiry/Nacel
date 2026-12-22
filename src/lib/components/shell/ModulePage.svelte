@@ -2,6 +2,7 @@
 	import type { Component, Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 
 	let {
@@ -12,6 +13,7 @@
 		icon: Icon,
 		agentRequest,
 		hasData = false,
+		done,
 		actions,
 		emptyAction,
 		children
@@ -23,6 +25,7 @@
 		icon: Component<{ class?: string }>;
 		agentRequest?: { label: string; prompt: string };
 		hasData?: boolean;
+		done?: string;
 		actions?: Snippet;
 		emptyAction?: Snippet;
 		children?: Snippet;
@@ -43,6 +46,8 @@
 			<div class="flex flex-wrap gap-2">{@render actions()}</div>
 		{/if}
 	</header>
+
+	<SavedNotice {done} />
 
 	{#if hasData}
 		{@render children?.()}

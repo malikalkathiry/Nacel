@@ -3,7 +3,6 @@
 	import { page } from '$app/state';
 	import ClipboardList from '@lucide/svelte/icons/clipboard-list';
 	import Plus from '@lucide/svelte/icons/plus';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { formatRupiah, poStatusClasses, poStatusLabels } from '#lib/format.js';
@@ -23,6 +22,7 @@
 </script>
 
 <ModulePage
+	done={page.state.dibuat ? 'draf PO baru' : undefined}
 	title="Pesanan pembelian"
 	description="Draf, pesan, dan terima barang dari pemasok."
 	emptyTitle="Belum ada pesanan pembelian"
@@ -38,7 +38,6 @@
 		{@render create()}
 	{/snippet}
 
-	<SavedNotice done={page.state.dibuat ? 'draf PO baru' : undefined} />
 	{#if data.orders.length > 0}
 		<div class="mb-3 flex flex-wrap gap-2" role="group" aria-label="Saring pesanan">
 			{#each filters as [value, label] (value)}

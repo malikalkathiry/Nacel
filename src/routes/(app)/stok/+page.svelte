@@ -5,7 +5,6 @@
 	import Field from '#lib/components/forms/Field.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import Select from '#lib/components/forms/Select.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import StokCsvImportDialog from '#lib/components/stok/StokCsvImportDialog.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -44,6 +43,7 @@
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Stok & pembelian"
 	description="Produk, stok, pemasok, dan pesanan pembelian."
 	emptyTitle="Belum ada produk"
@@ -64,7 +64,6 @@
 		</div>
 	{/snippet}
 
-	<SavedNotice done={form?.done} />
 	{#if data.products.length > 0}
 		<div class="mb-3 flex flex-wrap gap-2" role="group" aria-label="Saring stok">
 			{#each filters as [value, label] (value)}

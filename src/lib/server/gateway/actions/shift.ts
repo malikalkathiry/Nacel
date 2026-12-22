@@ -2,7 +2,9 @@ import { and, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	clock,
+	clockLabel,
 	clockPattern,
+	dateLabel,
 	datePattern,
 	isRealDate,
 	monthBounds,
@@ -168,7 +170,7 @@ const shiftTypeCreate = define({
 			message: 'Jam selesai harus berbeda dari jam mulai'
 		}),
 	describe: (params) => ({
-		summary: `Tambah jenis shift "${params.name}" ${params.startTime}-${params.endTime}`,
+		summary: `Tambah jenis shift "${params.name}" ${clockLabel(params.startTime)}–${clockLabel(params.endTime)}`,
 		impacts: ['Membuat satu jenis shift baru. Bisa diarsipkan lagi.']
 	}),
 	execute: async (db, params, context) => {
@@ -310,7 +312,7 @@ const shiftAssign = define({
 			.from(shiftTypes)
 			.where(eq(shiftTypes.id, params.shiftTypeId));
 		return {
-			summary: `Jadwalkan ${member?.name ?? ''} shift ${type?.name ?? ''} pada ${params.workDate}`,
+			summary: `Jadwalkan ${member?.name ?? ''} shift ${type?.name ?? ''} pada ${dateLabel(params.workDate)}`,
 			impacts: ['Membuat satu shift berstatus draf. Draf bisa dihapus sebelum roster dirilis.']
 		};
 	},
@@ -358,7 +360,7 @@ const shiftAssign = define({
 		const clash = neighbours.find((existing) => shiftsOverlap(candidate, existing));
 		if (clash)
 			throw new ActionError(
-				`Staf sudah punya shift ${clock(clash.startTime)}-${clock(clash.endTime)} pada ${clash.workDate} yang bertabrakan`
+				`Staf sudah punya shift ${clockLabel(clash.startTime)}–${clockLabel(clash.endTime)} pada ${dateLabel(clash.workDate)} yang bertabrakan. Hapus shift itu dulu atau pilih tanggal lain.`
 			);
 		const [row] = await db
 			.insert(shiftAssignments)
@@ -396,7 +398,7 @@ const shiftRemove = define({
 			)
 			.where(eq(shiftAssignments.id, params.shiftId));
 		return {
-			summary: `Hapus shift ${row?.name ?? ''} pada ${row?.workDate ?? ''}`,
+			summary: `Hapus shift ${row?.name ?? ''} pada ${row?.workDate ? dateLabel(row.workDate) : ''}`,
 			impacts: ['Menghapus satu shift draf. Shift yang sudah dirilis tidak bisa dihapus.']
 		};
 	},

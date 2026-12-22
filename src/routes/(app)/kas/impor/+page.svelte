@@ -16,7 +16,6 @@
 	import ActionForm from '#lib/components/forms/ActionForm.svelte';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -94,6 +93,7 @@
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Impor mutasi rekening"
 	description="Unggah CSV/TSV mutasi bank atau kas, petakan kolom, dan simpan ke Belum dikategorikan."
 	emptyTitle="Belum ada impor mutasi"
@@ -119,8 +119,6 @@
 			<Button href={resolve('/(app)/kas')} class="h-11">Buat rekening kas dulu</Button>
 		{/if}
 	{/snippet}
-
-	<SavedNotice done={form?.done} />
 
 	{#if showUpload}
 		<section class="flex flex-col gap-4 rounded-xl border bg-card p-4">

@@ -4,7 +4,6 @@
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import StokCsvImportDialog from '#lib/components/stok/StokCsvImportDialog.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -19,6 +18,7 @@
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Pemasok"
 	description="Tempat kamu membeli barang. Pemasok dipakai saat membuat pesanan pembelian."
 	emptyTitle="Belum ada pemasok"
@@ -46,7 +46,6 @@
 		</div>
 	{/snippet}
 
-	<SavedNotice done={form?.done} />
 	<div class="hidden overflow-x-auto rounded-xl border bg-card md:block">
 		<table class="w-full text-left text-sm">
 			<thead class="border-b bg-muted/40 text-xs text-muted-foreground">

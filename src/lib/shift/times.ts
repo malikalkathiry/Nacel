@@ -2,6 +2,8 @@ export const clockPattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const clock = (value: string) => value.slice(0, 5);
 
+export const clockLabel = (value: string) => clock(value).replace(':', '.');
+
 export const crossesMidnight = (start: string, end: string) => clock(end) < clock(start);
 
 export function clockMinutes(value: string) {

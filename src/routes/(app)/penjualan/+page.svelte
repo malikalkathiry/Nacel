@@ -7,7 +7,6 @@
 	import Search from '@lucide/svelte/icons/search';
 	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
 	import Upload from '@lucide/svelte/icons/upload';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -60,6 +59,7 @@
 </script>
 
 <ModulePage
+	done={page.state.dibuat ? 'pesanan baru' : undefined}
 	title="Penjualan & pesanan"
 	description="Kelola pesanan lintas kanal dan kirim barang."
 	emptyTitle="Belum ada pesanan"
@@ -73,8 +73,6 @@
 	{#snippet emptyAction()}
 		{@render create()}
 	{/snippet}
-
-	<SavedNotice done={page.state.dibuat ? 'pesanan baru' : undefined} />
 
 	<form method="GET" class="flex flex-col gap-3" role="search" onsubmit={onSearchSubmit}>
 		<input type="hidden" name="status" value={statusFilter} />

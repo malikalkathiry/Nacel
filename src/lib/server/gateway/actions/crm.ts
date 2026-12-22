@@ -282,6 +282,47 @@ const contactArchive = define({
 	}
 });
 
+const contactRestore = define({
+	type: 'contact.restore',
+	risk: 'R1',
+	schema: z.object({ contactId: z.uuid(), version: z.number().int().min(1) }).strict(),
+	baseTargets: (params) => [{ table: 'contacts', id: params.contactId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ name: contacts.name })
+			.from(contacts)
+			.where(eq(contacts.id, params.contactId));
+		return {
+			summary: `Kembalikan kontak "${row?.name ?? ''}" dari arsip`,
+			impacts: ['Kontak muncul lagi di daftar dan bisa dipilih di deal dan pesanan.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [before] = await db
+			.select({ version: contacts.version, archivedAt: contacts.archivedAt })
+			.from(contacts)
+			.where(and(eq(contacts.workspaceId, context.workspaceId), eq(contacts.id, params.contactId)))
+			.for('update');
+		if (!before || !before.archivedAt) throw new ActionError('Kontak diarsipkan tidak ditemukan');
+		if (before.version !== params.version)
+			throw new ActionError('Kontak sudah berubah. Muat ulang lalu coba lagi.');
+		await db
+			.update(contacts)
+			.set({
+				archivedAt: null,
+				version: sql`${contacts.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(and(eq(contacts.workspaceId, context.workspaceId), eq(contacts.id, params.contactId)));
+		return {
+			entityType: 'contact',
+			entityId: params.contactId,
+			before: { version: before.version, archived: true },
+			after: { version: before.version + 1, archived: false }
+		};
+	}
+});
+
 const leadCreate = define({
 	type: 'lead.create',
 	risk: 'R1',
@@ -542,6 +583,7 @@ export const crmActions: ActionDefinition[] = [
 	contactCreate,
 	contactUpdate,
 	contactArchive,
+	contactRestore,
 	organizationUpdate,
 	organizationArchive,
 	leadCreate,

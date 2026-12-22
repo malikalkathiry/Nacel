@@ -7,7 +7,6 @@
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import PosterDeleteDialog from '#lib/components/studio/PosterDeleteDialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -35,6 +34,7 @@
 </script>
 
 <ModulePage
+	done={page.state.dibuat ? 'draf poster baru' : undefined}
 	title="Studio poster"
 	description="Poster promosi dari template. Harga selalu diambil dari harga jual produk."
 	emptyTitle="Belum ada poster"
@@ -49,7 +49,6 @@
 		{@render create()}
 	{/snippet}
 
-	<SavedNotice done={page.state.dibuat ? 'draf poster baru' : undefined} />
 	{#if deletedTitle || page.state.dihapus}
 		<p class="rounded-lg border bg-muted px-4 py-3 text-sm" role="status">
 			{deletedTitle ? `Desain "${deletedTitle}" dihapus.` : 'Desain poster dihapus.'}

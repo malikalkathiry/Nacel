@@ -33,15 +33,35 @@
 			.forEach((field) => field.removeAttribute('aria-invalid'));
 	};
 
+	const formatHint = (field: HTMLElement) => {
+		if (field instanceof HTMLInputElement) {
+			if (field.type === 'tel') return 'diawali 08 atau +62, misalnya 0812 3456 7890';
+			if (field.type === 'email') return 'contohnya nama@toko.com';
+			if (field.inputMode === 'numeric' && field.name.endsWith('Idr'))
+				return 'tulis angka saja, misalnya 1.500.000';
+			if (field.inputMode === 'numeric') return 'tulis angka bulat saja';
+			if (field.inputMode === 'decimal') return 'tulis angka saja, misalnya 2 atau 2,5';
+		}
+		return field.id
+			? form?.querySelector(`#${CSS.escape(field.id)}-hint`)?.textContent?.trim()
+			: '';
+	};
+
 	const markInvalid = (names: string[]) => {
-		const labels: string[] = [];
+		const problems: string[] = [];
 		for (const name of names) {
 			const fieldsFound = form?.querySelectorAll<HTMLElement>(`[name="${name}"]`) ?? [];
 			for (const field of fieldsFound) field.setAttribute('aria-invalid', 'true');
-			const label = form?.querySelector(`label[for="${fieldsFound[0]?.id}"]`)?.textContent?.trim();
-			if (label) labels.push(label);
+			const first = fieldsFound[0];
+			const label = form
+				?.querySelector(`label[for="${first?.id}"]`)
+				?.textContent?.replace(/\s*\(opsional\)\s*$/, '')
+				.trim();
+			if (!label || !first) continue;
+			const hint = formatHint(first)?.replace(/\.$/, '');
+			problems.push(hint ? `${label}: ${hint}.` : `${label} belum sesuai.`);
 		}
-		return labels;
+		return problems;
 	};
 
 	const submit: SubmitFunction = ({ formData }) => {
@@ -59,9 +79,9 @@
 			pendingKey = null;
 			if (result.type === 'failure') {
 				const data = result.data as { message?: string; fields?: string[] } | undefined;
-				const labels = markInvalid(data?.fields ?? []);
-				message = labels.length
-					? `${data?.message ?? 'Isian tidak valid.'} Periksa: ${labels.join(', ')}.`
+				const problems = markInvalid(data?.fields ?? []);
+				message = problems.length
+					? `Belum tersimpan. ${problems.join(' ')}`
 					: (data?.message ?? 'Gagal menyimpan.');
 				return;
 			}

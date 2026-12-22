@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import Archive from '@lucide/svelte/icons/archive';
+	import ArchiveRestore from '@lucide/svelte/icons/archive-arrow-up';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
@@ -7,7 +9,6 @@
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -18,13 +19,14 @@
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Kontak"
 	description="Orang dan usaha yang membeli atau akan membeli darimu."
 	emptyTitle="Belum ada kontak"
 	emptyDescription="Tambahkan kontak pertamamu, atau minta agen mencatatnya."
 	agentRequest={{ label: 'Minta agen mencatat kontak', prompt: 'Catat kontak baru: ' }}
 	icon={Users}
-	hasData={data.contacts.length > 0 || data.query !== ''}
+	hasData={data.contacts.length > 0 || data.query !== '' || data.archived || data.archivedCount > 0}
 >
 	{#snippet actions()}
 		{@render addContact()}
@@ -33,9 +35,8 @@
 		{@render addContact()}
 	{/snippet}
 
-	<SavedNotice done={form?.done} />
-
 	<form method="GET" class="flex gap-2" role="search">
+		{#if data.archived}<input type="hidden" name="arsip" value="1" />{/if}
 		<Input
 			name="q"
 			type="search"
@@ -52,10 +53,36 @@
 	</form>
 
 	<section class="flex flex-col gap-2">
-		<h2 class="text-sm font-medium text-muted-foreground">Kontak ({data.contacts.length})</h2>
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<h2 class="text-sm font-medium text-muted-foreground">
+				{data.archived ? 'Kontak diarsipkan' : 'Kontak'} ({data.contacts.length})
+			</h2>
+			{#if data.archived}
+				<Button variant="ghost" size="sm" class="h-11" href={resolve('/(app)/crm')}>
+					Kembali ke kontak aktif
+				</Button>
+			{:else if data.archivedCount > 0}
+				<Button variant="ghost" size="sm" class="h-11" href={`${resolve('/(app)/crm')}?arsip=1`}>
+					Lihat arsip ({data.archivedCount})
+				</Button>
+			{/if}
+		</div>
 		{#if data.contacts.length === 0}
 			<p class="rounded-xl border border-dashed bg-card px-4 py-6 text-sm text-muted-foreground">
-				Tidak ada kontak yang cocok dengan "{data.query}".
+				{#if data.query}
+					Tidak ada kontak yang cocok dengan "{data.query}".
+					<Button
+						variant="link"
+						class="h-11 px-1"
+						href={`${resolve('/(app)/crm')}${data.archived ? '?arsip=1' : ''}`}
+					>
+						Hapus pencarian
+					</Button>
+				{:else if data.archived}
+					Tidak ada kontak yang diarsipkan.
+				{:else}
+					Semua kontak sudah diarsipkan. Buka arsip untuk mengembalikannya.
+				{/if}
 			</p>
 		{:else}
 			<ul class="flex flex-col divide-y rounded-xl border bg-card">
@@ -70,8 +97,12 @@
 							</span>
 						</div>
 						<div class="flex gap-1">
-							{@render editContact(contact)}
-							{@render archiveContact(contact)}
+							{#if data.archived}
+								{@render restoreContact(contact)}
+							{:else}
+								{@render editContact(contact)}
+								{@render archiveContact(contact)}
+							{/if}
 						</div>
 					</li>
 				{/each}
@@ -220,6 +251,24 @@
 		description="Kontak disembunyikan dari daftar. Datanya tetap tersimpan dan tercatat di Audit."
 		action="?/archiveContact"
 		submitLabel="Arsipkan kontak"
+	>
+		{#snippet fields()}
+			<input type="hidden" name="contactId" value={contact.id} />
+			<input type="hidden" name="version" value={contact.version} />
+		{/snippet}
+	</ActionSheet>
+{/snippet}
+
+{#snippet restoreContact(contact: (typeof data.contacts)[number])}
+	<ActionSheet
+		label="Kembalikan"
+		icon={ArchiveRestore}
+		variant="ghost"
+		size="sm"
+		title={`Kembalikan ${contact.name}?`}
+		description="Kontak muncul lagi di daftar dan bisa dipilih di deal dan pesanan. Tercatat di Audit."
+		action="?/restoreContact"
+		submitLabel="Kembalikan kontak"
 	>
 		{#snippet fields()}
 			<input type="hidden" name="contactId" value={contact.id} />

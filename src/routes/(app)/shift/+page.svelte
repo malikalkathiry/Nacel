@@ -9,16 +9,34 @@
 	import ActionForm from '#lib/components/forms/ActionForm.svelte';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
-	import { clock, crossesMidnight, dateLabel, monthBounds, monthLabel } from '#lib/shift/times.js';
+	import {
+		clockLabel,
+		crossesMidnight,
+		dateLabel,
+		monthBounds,
+		monthLabel
+	} from '#lib/shift/times.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	let rosterScroller = $state<HTMLDivElement>();
+
+	let scrolledMonth = '';
+
+	$effect(() => {
+		if (!rosterScroller || scrolledMonth === data.month) return;
+		scrolledMonth = data.month;
+		const today = rosterScroller.querySelector<HTMLElement>('th[aria-current="date"]');
+		const staffColumn = rosterScroller.querySelector<HTMLElement>('thead th');
+		rosterScroller.scrollLeft =
+			today && staffColumn ? today.offsetLeft - staffColumn.offsetWidth : 0;
+	});
 
 	type Shift = (typeof data.shifts)[number];
 
@@ -75,6 +93,7 @@
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Roster"
 	description="Jadwal shift per bulan. Shift berstatus draf bisa diubah sampai roster dirilis."
 	emptyTitle="Belum ada staf"
@@ -86,8 +105,6 @@
 		{@render assignAction()}
 		{@render releaseAction()}
 	{/snippet}
-
-	<SavedNotice done={form?.done} />
 
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<div class="flex items-center gap-1">
@@ -126,7 +143,7 @@
 		</p>
 	</div>
 
-	<div class="overflow-x-auto rounded-xl border bg-card">
+	<div class="overflow-x-auto rounded-xl border bg-card" bind:this={rosterScroller}>
 		<table class="w-max min-w-full border-collapse text-sm">
 			<caption class="sr-only">Roster {monthLabel(data.month)}</caption>
 			<thead>
@@ -141,7 +158,7 @@
 						<th
 							scope="col"
 							aria-current={day.date === data.today ? 'date' : undefined}
-							class="min-w-28 border-b px-2 py-2 text-center font-medium {day.date === data.today
+							class="min-w-20 border-b px-2 py-2 text-center font-medium {day.date === data.today
 								? 'bg-muted'
 								: ''}"
 						>
@@ -184,7 +201,7 @@
 										>
 											<span class="block font-medium">{shift.shiftTypeName}</span>
 											<span class="block">
-												{clock(shift.startTime)}–{clock(shift.endTime)}{crossesMidnight(
+												{clockLabel(shift.startTime)}–{clockLabel(shift.endTime)}{crossesMidnight(
 													shift.startTime,
 													shift.endTime
 												)
@@ -230,7 +247,7 @@
 								<div class="flex flex-col">
 									<span class="font-medium">{shift.shiftTypeName}</span>
 									<span class="text-xs text-muted-foreground">
-										{clock(shift.startTime)}–{clock(shift.endTime)}{crossesMidnight(
+										{clockLabel(shift.startTime)}–{clockLabel(shift.endTime)}{crossesMidnight(
 											shift.startTime,
 											shift.endTime
 										)
@@ -274,7 +291,9 @@
 								<Select id="jenis-sel" name="shiftTypeId" required>
 									{#each data.shiftTypes as shiftType (shiftType.id)}
 										<option value={shiftType.id}>
-											{shiftType.name} · {clock(shiftType.startTime)}–{clock(shiftType.endTime)}
+											{shiftType.name} · {clockLabel(shiftType.startTime)}–{clockLabel(
+												shiftType.endTime
+											)}
 										</option>
 									{/each}
 								</Select>
@@ -301,7 +320,9 @@
 				<Field label="Staf" id="staf-tambah">
 					<Select id="staf-tambah" name="staffId" required>
 						{#each data.activeStaff as member (member.id)}
-							<option value={member.id}>{member.name}</option>
+							<option value={member.id}>
+								{member.roleTitle ? `${member.name} · ${member.roleTitle}` : member.name}
+							</option>
 						{/each}
 					</Select>
 				</Field>
@@ -309,7 +330,7 @@
 					<Select id="jenis-tambah" name="shiftTypeId" required>
 						{#each data.shiftTypes as shiftType (shiftType.id)}
 							<option value={shiftType.id}>
-								{shiftType.name} · {clock(shiftType.startTime)}–{clock(shiftType.endTime)}
+								{shiftType.name} · {clockLabel(shiftType.startTime)}–{clockLabel(shiftType.endTime)}
 							</option>
 						{/each}
 					</Select>

@@ -13,7 +13,6 @@
 	} from '#lib/cash/ledger.js';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -52,6 +51,7 @@
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Rekonsiliasi manual"
 	description="Cocokkan transaksi Terbit dengan saldo akhir e-statement hingga selisih tepat Rp0."
 	emptyTitle={data.accounts.length === 0 ? 'Belum ada rekening kas' : 'Belum ada sesi rekonsiliasi'}
@@ -84,8 +84,6 @@
 			<Button href={resolve('/(app)/kas')} class="h-11">Buat rekening kas dulu</Button>
 		{/if}
 	{/snippet}
-
-	<SavedNotice done={form?.done} />
 
 	{#if data.accounts.length > 0}
 		<div class="flex flex-wrap items-center gap-3">

@@ -5,16 +5,16 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { clock, crossesMidnight } from '#lib/shift/times.js';
+	import { clock, clockLabel, crossesMidnight } from '#lib/shift/times.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Jenis shift"
 	description="Pola jam kerja yang dipakai di Roster, misalnya Pagi atau Malam."
 	emptyTitle="Belum ada jenis shift"
@@ -29,15 +29,13 @@
 		{@render addShiftType()}
 	{/snippet}
 
-	<SavedNotice done={form?.done} />
-
 	<ul class="flex flex-col divide-y rounded-xl border bg-card">
 		{#each data.shiftTypes as shiftType (shiftType.id)}
 			<li class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
 				<div class="flex min-w-0 flex-col gap-0.5">
 					<span class="font-medium">{shiftType.name}</span>
 					<span class="text-xs text-muted-foreground">
-						{clock(shiftType.startTime)}–{clock(shiftType.endTime)}{crossesMidnight(
+						{clockLabel(shiftType.startTime)}–{clockLabel(shiftType.endTime)}{crossesMidnight(
 							shiftType.startTime,
 							shiftType.endTime
 						)

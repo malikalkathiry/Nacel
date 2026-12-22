@@ -5,7 +5,6 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
@@ -15,6 +14,7 @@
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Organisasi"
 	description="Toko atau perusahaan pelanggan yang mengelompokkan kontak."
 	emptyTitle="Belum ada organisasi"
@@ -28,8 +28,6 @@
 	{#snippet emptyAction()}
 		{@render addOrganization()}
 	{/snippet}
-
-	<SavedNotice done={form?.done} />
 
 	<ul class="flex flex-col divide-y rounded-xl border bg-card">
 		{#each data.organizations as organization (organization.id)}

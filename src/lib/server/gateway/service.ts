@@ -215,7 +215,7 @@ export async function submitProposal(
 	}
 
 	const parsed = definition.parse(input.params);
-	if (!parsed.success) return reject('invalid_params', 'Isi aksi tidak valid.', parsed.fields);
+	if (!parsed.success) return reject('invalid_params', 'Isian belum sesuai.', parsed.fields);
 
 	const targets = definition.resolveBaseTargets
 		? await definition.resolveBaseTargets(parsed.data, db)

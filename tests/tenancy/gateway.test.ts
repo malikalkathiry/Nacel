@@ -557,6 +557,7 @@ describe('paritas registri aksi', () => {
 			'contact.create',
 			'contact.update',
 			'contact.archive',
+			'contact.restore',
 			'organization.update',
 			'organization.archive',
 			'lead.create',

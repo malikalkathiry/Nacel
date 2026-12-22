@@ -14,6 +14,6 @@
 	<Label for={id}>{label}</Label>
 	{@render children()}
 	{#if hint}
-		<p class="text-xs text-muted-foreground">{hint}</p>
+		<p id={`${id}-hint`} class="text-xs text-muted-foreground">{hint}</p>
 	{/if}
 </div>

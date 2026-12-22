@@ -7,7 +7,6 @@
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
@@ -26,6 +25,7 @@
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Lead"
 	description="Calon pelanggan yang belum menjadi kontak. Jadikan kontak setelah mereka tertarik."
 	emptyTitle="Belum ada lead"
@@ -40,8 +40,6 @@
 	{#snippet emptyAction()}
 		{@render addLead()}
 	{/snippet}
-
-	<SavedNotice done={form?.done} />
 
 	{#each groups as group (group.status)}
 		<section class="flex flex-col gap-2">

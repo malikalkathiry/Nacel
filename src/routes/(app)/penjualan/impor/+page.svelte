@@ -5,7 +5,6 @@
 	import ActionForm from '#lib/components/forms/ActionForm.svelte';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -88,6 +87,7 @@
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Impor laporan penjualan"
 	description="Unggah CSV/TSV laporan Seller Center, petakan kolom, lalu simpan jadi pesanan."
 	emptyTitle="Belum ada impor laporan"
@@ -107,8 +107,6 @@
 			Unggah CSV/TSV
 		</Button>
 	{/snippet}
-
-	<SavedNotice done={form?.done} />
 
 	{#if showUpload}
 		<section class="flex flex-col gap-4 rounded-xl border bg-card p-4">

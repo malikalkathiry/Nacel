@@ -20,7 +20,6 @@
 	} from '#lib/cash/ledger.js';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -82,6 +81,7 @@
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Kas & bank"
 	description="Rekening kas dan bank, uang masuk, uang keluar, dan pencocokan manual."
 	emptyTitle="Belum ada rekening kas"
@@ -107,8 +107,6 @@
 			Atur rekening di Koneksi
 		</Button>
 	{/snippet}
-
-	<SavedNotice done={form?.done} />
 
 	<section aria-label="Daftar rekening" class="flex gap-3 overflow-x-auto pb-1">
 		{#each data.accounts as acc (acc.id)}

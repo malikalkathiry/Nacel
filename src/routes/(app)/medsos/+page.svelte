@@ -12,7 +12,6 @@
 	import Search from '@lucide/svelte/icons/search';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
 	import ChannelMonitoringSheet from '#lib/components/medsos/ChannelMonitoringSheet.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
@@ -116,6 +115,7 @@
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Medsos & engagement"
 	description="Susun jadwal posting dan kanal media sosial. Nacel tidak memposting ke medsos secara otomatis."
 	emptyTitle="Belum ada kanal medsos"
@@ -142,8 +142,6 @@
 			Atur kanal di Koneksi
 		</Button>
 	{/snippet}
-
-	<SavedNotice done={form?.done} />
 
 	{#if attentionChannels.length > 0}
 		<div

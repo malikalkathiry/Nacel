@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import {
+	countArchivedContacts,
 	listContacts,
 	listDeals,
 	listLeads,
@@ -126,6 +127,38 @@ describe('kontak: arsipkan', () => {
 			name: 'Hantu'
 		});
 		expect(edit.status).toBe(422);
+		expect(await t.run(verifyAuditChain)).toMatchObject({ valid: true });
+	});
+
+	it('menampilkan kontak diarsipkan dan mengembalikannya ke daftar', async () => {
+		const { t, contact } = await withContact('crm-pulih');
+		const other = await tenant('crm-pulih-lain');
+		await t.submit(crmActions.archiveContact, {
+			contactId: contact.id,
+			version: String(contact.version)
+		});
+		const [archived] = await t.run((db) => listContacts(db, '', true));
+		expect(archived).toMatchObject({ id: contact.id, version: contact.version + 1 });
+		expect(await t.run(countArchivedContacts)).toBe(1);
+		const foreign = await other.submit(crmActions.restoreContact, {
+			contactId: contact.id,
+			version: String(archived.version)
+		});
+		expect(foreign.status).toBe(409);
+		const restored = await t.submit(crmActions.restoreContact, {
+			contactId: contact.id,
+			version: String(archived.version)
+		});
+		expect(restored.done).toContain('Sari');
+		expect(await t.run(listContacts)).toMatchObject([
+			{ id: contact.id, version: contact.version + 2 }
+		]);
+		expect(await t.run(countArchivedContacts)).toBe(0);
+		const again = await t.submit(crmActions.restoreContact, {
+			contactId: contact.id,
+			version: String(contact.version + 2)
+		});
+		expect(again.status).toBe(422);
 		expect(await t.run(verifyAuditChain)).toMatchObject({ valid: true });
 	});
 });

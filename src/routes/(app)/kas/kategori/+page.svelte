@@ -8,7 +8,6 @@
 	import { cashCategoryKindLabels, cashCategoryKinds } from '#lib/cash/ledger.js';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -26,6 +25,7 @@
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Kategori kas"
 	description="Kelompok pemasukan dan pengeluaran untuk pencatatan kas."
 	emptyTitle="Belum ada kategori"
@@ -39,8 +39,6 @@
 	{#snippet emptyAction()}
 		{@render addCategory()}
 	{/snippet}
-
-	<SavedNotice done={form?.done} />
 
 	<div class="flex flex-wrap gap-2" role="group" aria-label="Saring jenis kategori">
 		<Button

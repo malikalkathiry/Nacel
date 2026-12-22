@@ -6,7 +6,6 @@
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { formatRupiah } from '#lib/format.js';
@@ -29,6 +28,7 @@
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Deal"
 	description="Peluang penjualan yang sedang berjalan, dikelompokkan per tahap."
 	emptyTitle="Belum ada deal"
@@ -43,8 +43,6 @@
 	{#snippet emptyAction()}
 		{@render addDeal()}
 	{/snippet}
-
-	<SavedNotice done={form?.done} />
 
 	{#each groups as group (group.stage)}
 		<section class="flex flex-col gap-2">

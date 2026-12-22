@@ -7,7 +7,6 @@
 	import Search from '@lucide/svelte/icons/search';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -46,6 +45,7 @@
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Identitas kanal"
 	description="Tautkan username kanal yang lengkap (tanpa tanda bintang) ke kontak pelanggan."
 	emptyTitle="Belum ada identitas kanal"
@@ -59,8 +59,6 @@
 	{#snippet emptyAction()}
 		{@render linkAction()}
 	{/snippet}
-
-	<SavedNotice done={form?.done} />
 
 	<form
 		method="GET"

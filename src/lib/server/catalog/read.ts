@@ -66,7 +66,7 @@ export async function listOrganizations(db: Database) {
 
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 
-export async function listContacts(db: Database, search = '') {
+export async function listContacts(db: Database, search = '', archived = false) {
 	const term = search.trim();
 	const pattern = `%${escapeLike(term)}%`;
 	return db
@@ -92,7 +92,7 @@ export async function listContacts(db: Database, search = '') {
 		)
 		.where(
 			and(
-				isNull(contacts.archivedAt),
+				archived ? isNotNull(contacts.archivedAt) : isNull(contacts.archivedAt),
 				term
 					? or(
 							ilike(contacts.name, pattern),
@@ -104,6 +104,14 @@ export async function listContacts(db: Database, search = '') {
 			)
 		)
 		.orderBy(asc(contacts.name));
+}
+
+export async function countArchivedContacts(db: Database) {
+	const [row] = await db
+		.select({ count: sql<number>`count(*)::int` })
+		.from(contacts)
+		.where(isNotNull(contacts.archivedAt));
+	return row?.count ?? 0;
 }
 
 export async function listLeads(db: Database) {

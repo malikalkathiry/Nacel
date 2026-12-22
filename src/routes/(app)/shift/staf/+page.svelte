@@ -5,16 +5,24 @@
 	import UserRound from '@lucide/svelte/icons/user-round';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
-	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	let newStaffName = $state('');
+	const sameNameExists = $derived(
+		newStaffName.trim() !== '' &&
+			data.staff.some(
+				(member) => member.name.trim().toLowerCase() === newStaffName.trim().toLowerCase()
+			)
+	);
 </script>
 
 <ModulePage
+	done={form?.done}
 	title="Staf"
 	description="Orang yang bekerja di usahamu dan diberi shift. Staf bukan pengguna aplikasi."
 	emptyTitle="Belum ada staf"
@@ -28,8 +36,6 @@
 	{#snippet emptyAction()}
 		{@render addStaff()}
 	{/snippet}
-
-	<SavedNotice done={form?.done} />
 
 	<ul class="flex flex-col divide-y rounded-xl border bg-card">
 		{#each data.staff as member (member.id)}
@@ -59,8 +65,23 @@
 		submitLabel="Simpan staf"
 	>
 		{#snippet fields()}
-			<Field label="Nama staf" id="nama-staf">
-				<Input id="nama-staf" name="name" required maxlength={120} />
+			<Field
+				label="Nama staf"
+				id="nama-staf"
+				hint={sameNameExists
+					? 'Sudah ada staf dengan nama ini. Isi jabatan supaya keduanya bisa dibedakan di Roster.'
+					: undefined}
+			>
+				<Input
+					id="nama-staf"
+					name="name"
+					required
+					maxlength={120}
+					oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
+						(newStaffName = event.currentTarget.value)}
+					onfocus={(event: FocusEvent & { currentTarget: HTMLInputElement }) =>
+						(newStaffName = event.currentTarget.value)}
+				/>
 			</Field>
 			<Field label="Jabatan (opsional)" id="jabatan-staf">
 				<Input id="jabatan-staf" name="roleTitle" maxlength={80} />
@@ -129,7 +150,7 @@
 		icon={Archive}
 		variant="ghost"
 		size="sm"
-		title={`Arsipkan ${member.name}?`}
+		title={`Arsipkan ${member.roleTitle ? `${member.name} (${member.roleTitle})` : member.name}?`}
 		description="Staf disembunyikan dari daftar dan tidak bisa diberi shift baru. Semuanya tercatat di Audit."
 		action="?/archiveStaff"
 		submitLabel="Arsipkan staf"
