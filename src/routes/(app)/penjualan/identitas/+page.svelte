@@ -34,7 +34,8 @@
 		if (kanal && kanal !== 'semua') params.set('kanal', kanal);
 		const qs = params.toString();
 		return goto(
-			qs ? resolve(`/(app)/penjualan/identitas?${qs}`) : resolve('/(app)/penjualan/identitas')
+			qs ? resolve(`/(app)/penjualan/identitas?${qs}`) : resolve('/(app)/penjualan/identitas'),
+			{ reset: false }
 		);
 	}
 

@@ -61,7 +61,7 @@
 		if (tab === 'belum') params.set('tab', 'belum');
 		if (q) params.set('q', q);
 		const qs = params.toString();
-		return goto(qs ? resolve(`/(app)/kas?${qs}`) : resolve('/(app)/kas'));
+		return goto(qs ? resolve(`/(app)/kas?${qs}`) : resolve('/(app)/kas'), { reset: false });
 	}
 
 	function onSearchSubmit(event: SubmitEvent) {

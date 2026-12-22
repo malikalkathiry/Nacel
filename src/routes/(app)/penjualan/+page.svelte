@@ -49,7 +49,9 @@
 		if (kanal && kanal !== 'semua') params.set('kanal', kanal);
 		if (status && status !== 'semua') params.set('status', status);
 		const qs = params.toString();
-		return goto(qs ? resolve(`/(app)/penjualan?${qs}`) : resolve('/(app)/penjualan'));
+		return goto(qs ? resolve(`/(app)/penjualan?${qs}`) : resolve('/(app)/penjualan'), {
+			reset: false
+		});
 	}
 
 	function onSearchSubmit(event: SubmitEvent) {

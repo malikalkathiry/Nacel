@@ -91,7 +91,7 @@
 		if (status && status !== 'semua') params.set('status', status);
 		if (q) params.set('q', q);
 		const qs = params.toString();
-		return goto(qs ? resolve(`/(app)/medsos?${qs}`) : resolve('/(app)/medsos'));
+		return goto(qs ? resolve(`/(app)/medsos?${qs}`) : resolve('/(app)/medsos'), { reset: false });
 	}
 
 	function onSearchSubmit(event: SubmitEvent) {

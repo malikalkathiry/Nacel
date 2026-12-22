@@ -42,7 +42,10 @@
 		const params = new SvelteURLSearchParams();
 		if (rekening) params.set('rekening', rekening);
 		const qs = params.toString();
-		return goto(qs ? resolve(`/(app)/kas/rekonsiliasi?${qs}`) : resolve('/(app)/kas/rekonsiliasi'));
+		return goto(
+			qs ? resolve(`/(app)/kas/rekonsiliasi?${qs}`) : resolve('/(app)/kas/rekonsiliasi'),
+			{ reset: false }
+		);
 	}
 
 	function withIdempotencyKey({ formData }: { formData: FormData }) {

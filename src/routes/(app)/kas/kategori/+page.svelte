@@ -20,7 +20,9 @@
 		const params = new SvelteURLSearchParams();
 		if (jenis !== 'semua') params.set('jenis', jenis);
 		const qs = params.toString();
-		return goto(qs ? resolve(`/(app)/kas/kategori?${qs}`) : resolve('/(app)/kas/kategori'));
+		return goto(qs ? resolve(`/(app)/kas/kategori?${qs}`) : resolve('/(app)/kas/kategori'), {
+			reset: false
+		});
 	}
 </script>
 
