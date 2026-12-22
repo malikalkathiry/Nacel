@@ -137,6 +137,8 @@
 			maxlength={1600}
 			bind:value={instruction}
 			onkeydown={handleKeydown}
+			aria-label="Minta agen ubah desain"
+			placeholder="Tulis perubahan yang kamu mau…"
 			class="min-h-11 resize-none text-sm"
 		/>
 		<Button type="submit" class="h-11 shrink-0 gap-1.5" disabled={sending || !instruction.trim()}>

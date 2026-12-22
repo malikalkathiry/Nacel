@@ -1151,6 +1151,7 @@
 						variant="ghost"
 						size="icon"
 						class="size-8"
+						aria-label="Perkecil tampilan kanvas"
 						onclick={() => {
 							zoom = Math.max(0.15, Number((zoom - 0.05).toFixed(2)));
 						}}
@@ -1163,6 +1164,7 @@
 						variant="ghost"
 						size="icon"
 						class="size-8"
+						aria-label="Perbesar tampilan kanvas"
 						onclick={() => {
 							zoom = Math.min(1.5, Number((zoom + 0.05).toFixed(2)));
 						}}
