@@ -80,3 +80,8 @@ export async function circuitRemainingSeconds(db: Database) {
 	);
 	return Number(result.rows[0].remaining);
 }
+
+export function wakeWorker(url: string | undefined) {
+	if (!url) return;
+	void fetch(url, { method: 'GET', signal: AbortSignal.timeout(5_000) }).catch(() => {});
+}

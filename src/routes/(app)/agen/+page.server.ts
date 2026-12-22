@@ -2,7 +2,7 @@ import { fail } from '@sveltejs/kit';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { attachFiles, validateAttachments } from '#lib/server/agent/attachments.js';
-import { enqueueRun, type EnqueueRefusal } from '#lib/server/agent/enqueue.js';
+import { enqueueRun, wakeWorker, type EnqueueRefusal } from '#lib/server/agent/enqueue.js';
 import { promptMaxLength } from '#lib/server/agent/limits.js';
 import { chatState } from '#lib/server/agent/read.js';
 import { auth } from '#lib/server/auth/gateway.js';
@@ -73,6 +73,7 @@ export const actions: Actions = {
 			return enqueued;
 		});
 		if (!result.ok) return fail(409, { message: refusalMessages[result.reason] });
+		wakeWorker(config.workerWakeUrl);
 		return { queued: true };
 	},
 	hide: async ({ request, locals }) => {

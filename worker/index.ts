@@ -1,3 +1,4 @@
+import { createServer, type Server } from 'node:http';
 import { hostname } from 'node:os';
 import { PgBoss } from 'pg-boss';
 import pg from 'pg';
@@ -34,6 +35,7 @@ export type WorkerOptions = {
 	socialBrowserPollMs?: number;
 	socialBrowserMinIntervalSeconds?: number;
 	socialBrowserAllowLocalhostForTest?: boolean;
+	healthPort?: number;
 };
 
 export async function startWorker(options: WorkerOptions) {
@@ -223,6 +225,21 @@ export async function startWorker(options: WorkerOptions) {
 		options.reapMs ?? 30_000
 	);
 
+	let healthServer: Server | null = null;
+	if (options.healthPort && options.healthPort > 0) {
+		healthServer = createServer((_req, res) => {
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.end('{"ok":true}\n');
+		});
+		await new Promise<void>((resolve, reject) => {
+			healthServer!.once('error', reject);
+			healthServer!.listen(options.healthPort, '0.0.0.0', () => {
+				healthServer!.off('error', reject);
+				resolve();
+			});
+		});
+	}
+
 	return {
 		async stop() {
 			stopped = true;
@@ -231,6 +248,10 @@ export async function startWorker(options: WorkerOptions) {
 			clearInterval(imapDispatcher);
 			clearInterval(socialBrowserDispatcher);
 			clearInterval(reaper);
+			if (healthServer) {
+				const activeHealthServer = healthServer;
+				await new Promise<void>((resolve) => activeHealthServer.close(() => resolve()));
+			}
 			await boss.stop({ graceful: true, timeout: 130_000 });
 			await pool.end();
 		}
@@ -253,7 +274,8 @@ if (import.meta.main) {
 		figcraftBin: process.env.FIGCRAFT_BIN,
 		enabled: () => process.env.AGENT_GLOBAL_ENABLED !== 'false',
 		medsosBrowserEnabled: () => process.env.MEDSOS_BROWSER_ENABLED === 'true',
-		medsosBrowserAllowNoSandbox: () => process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX === 'true'
+		medsosBrowserAllowNoSandbox: () => process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX === 'true',
+		healthPort: Number(process.env.WORKER_HEALTH_PORT ?? 8787)
 	});
 	const shutdown = () => void worker.stop().then(() => process.exit(0));
 	process.on('SIGINT', shutdown);

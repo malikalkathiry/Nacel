@@ -27,7 +27,8 @@ import {
 	COMPOSIO_INSTAGRAM_AUTH_CONFIG_ID,
 	COMPOSIO_FACEBOOK_AUTH_CONFIG_ID,
 	COMPOSIO_GMAIL_AUTH_CONFIG_ID,
-	ZERNIO_API_KEY
+	ZERNIO_API_KEY,
+	WORKER_WAKE_URL
 } from '$app/env/private';
 import { createSecretsKeyRingFromEnv } from './vault/crypto.js';
 
@@ -45,6 +46,7 @@ export const config = {
 	},
 	agentDailyLimitWorkspace: AGENT_DAILY_LIMIT_WORKSPACE,
 	agentDailyLimitGlobal: AGENT_DAILY_LIMIT_GLOBAL,
+	workerWakeUrl: WORKER_WAKE_URL,
 	get agentToolKey() {
 		if (AGENT_TOOL_KEY) return AGENT_TOOL_KEY;
 		if (!dev) throw new Error('AGENT_TOOL_KEY belum diisi');
