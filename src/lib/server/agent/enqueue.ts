@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
 import { lockWorkspace } from '../gateway/lock.js';
-import { promptMaxLength } from './limits.js';
+import { attachmentNoteRoom, promptMaxLength } from './limits.js';
 
 export type EnqueueRefusal =
 	| 'agent_paused'
@@ -54,7 +54,7 @@ export async function enqueueRun(
 		const result = await db.execute<{ run_id: string; thread_id: string }>(sql`
 			SELECT run_id, thread_id FROM enqueue_agent_run(
 				${input.userId}::uuid, ${input.threadId}::uuid, ${input.prompt},
-				${input.workspaceDailyLimit}, ${input.globalDailyLimit}, ${promptMaxLength}
+				${input.workspaceDailyLimit}, ${input.globalDailyLimit}, ${promptMaxLength + attachmentNoteRoom}
 			)
 		`);
 		await db.execute(sql`RELEASE SAVEPOINT enqueue_agent`);

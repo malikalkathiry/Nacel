@@ -1,4 +1,6 @@
 <script lang="ts">
+	import DesignServiceIcon from '#lib/components/koneksi/DesignServiceIcon.svelte';
+	import { enhance } from '$app/forms';
 	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
@@ -19,6 +21,7 @@
 	const poster = $derived(data.poster);
 	const rendering = $derived(poster.status === 'antre' || poster.status === 'merender');
 	let deleteOpen = $state(false);
+	let syncingCanva = $state(false);
 
 	$effect(() => {
 		if (!rendering || poster.scene) return;
@@ -39,6 +42,7 @@
 			revisionOf: poster.revisionOf,
 			errorCode: poster.errorCode,
 			version: poster.version,
+			updatedAt: poster.updatedAt,
 			scene: poster.scene
 		}}
 		products={data.products}
@@ -100,6 +104,14 @@
 		</header>
 
 		<SavedNotice done={form?.done} />
+		{#if form && 'message' in form && form.message}
+			<p
+				class="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive"
+				role="alert"
+			>
+				{form.message}
+			</p>
+		{/if}
 
 		<div class="grid gap-4 lg:grid-cols-2 lg:items-start">
 			<div class="flex flex-col gap-3">
@@ -116,6 +128,10 @@
 					{:else if poster.status === 'gagal'}
 						<span class="px-6 text-center text-sm text-destructive" role="alert">
 							{posterErrorLabels[poster.errorCode ?? ''] ?? 'Render gagal.'}
+						</span>
+					{:else if poster.slotValues?.source === 'canva'}
+						<span class="px-6 text-center text-sm text-muted-foreground" role="status">
+							PNG dari Canva belum ada. Isi desainnya di Canva, lalu tekan "Ambil PNG dari Canva".
 						</span>
 					{:else}
 						<span class="text-sm text-muted-foreground" role="status">
@@ -155,6 +171,7 @@
 								class="h-11"
 								onclick={() => window.open(editUrl, '_blank', 'noopener,noreferrer')}
 							>
+								<DesignServiceIcon service="canva" class="size-4" />
 								Buka di Canva
 							</Button>
 						{/if}
@@ -168,6 +185,7 @@
 						class="h-11 w-fit"
 						onclick={() => window.open(editUrl, '_blank', 'noopener,noreferrer')}
 					>
+						<DesignServiceIcon service="canva" class="size-4" />
 						Buka di Canva
 					</Button>
 				{/if}
@@ -175,14 +193,46 @@
 
 			{#if poster.slotValues?.source === 'canva' || poster.slotValues?.source === 'figma'}
 				<section class="flex flex-col gap-3 rounded-xl border bg-card p-4">
-					<h2 class="text-sm font-medium">
-						{poster.slotValues?.source === 'figma' ? 'Desain Figma' : 'Desain Canva'}
+					<h2 class="flex items-center gap-2 text-sm font-medium">
+						{#if poster.slotValues?.source === 'figma'}
+							<DesignServiceIcon service="figma" class="h-4 w-3" />
+							Desain Figma
+						{:else}
+							<DesignServiceIcon service="canva" class="size-4" />
+							Desain Canva
+						{/if}
 					</h2>
 					<p class="text-sm text-muted-foreground">
 						{poster.slotValues?.source === 'figma'
 							? 'Poster ini diimpor dari frame Figma. Kamu bisa menyetujui dan mengunduh PNG di sini.'
-							: 'Poster ini dibuat lewat integrasi Canva. Kamu bisa menyetujui dan mengunduh PNG di sini, atau membuka tautan Canva untuk mengedit elemen secara manual.'}
+							: 'Nacel membuat desain kosong di Canva. Isi desainnya di Canva, lalu ambil PNG-nya ke sini untuk disetujui. Setiap kali kamu mengubahnya di Canva, ambil ulang PNG-nya.'}
 					</p>
+					{#if poster.slotValues?.source === 'canva' && typeof poster.slotValues?.canvaDesignId === 'string'}
+						<form
+							method="POST"
+							action="?/ambilCanva"
+							use:enhance={({ formData }) => {
+								formData.set('idempotencyKey', crypto.randomUUID());
+								syncingCanva = true;
+								return async ({ update }) => {
+									await update();
+									syncingCanva = false;
+								};
+							}}
+						>
+							<Button
+								type="submit"
+								class="h-11"
+								disabled={syncingCanva || poster.status === 'merender'}
+							>
+								{syncingCanva
+									? 'Mengambil PNG dari Canva…'
+									: poster.renderFileId
+										? 'Ambil ulang PNG dari Canva'
+										: 'Ambil PNG dari Canva'}
+							</Button>
+						</form>
+					{/if}
 				</section>
 			{:else}
 				<section class="flex flex-col gap-3 rounded-xl border bg-card p-4">

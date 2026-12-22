@@ -113,7 +113,13 @@ export function syncServerPoster(
 	serverVersion: number,
 	serverScene: StudioScene
 ): {
-	kind: 'unchanged' | 'own_update' | 'switched_poster' | 'external_change';
+	kind:
+		| 'unchanged'
+		| 'own_update'
+		| 'version_only'
+		| 'switched_poster'
+		| 'external_change'
+		| 'external_while_editing';
 	state: StudioHistoryState;
 	scene?: StudioScene;
 } {
@@ -130,6 +136,13 @@ export function syncServerPoster(
 			state: { ...state, syncedVersion: serverVersion, ownVersion: null }
 		};
 	}
+	if (JSON.stringify(state.entries[state.index]) === JSON.stringify(serverScene)) {
+		return {
+			kind: 'version_only',
+			state: { ...state, syncedVersion: serverVersion, ownVersion: null }
+		};
+	}
+	if (state.dirty) return { kind: 'external_while_editing', state };
 	const next = createHistoryState(posterId, serverVersion, serverScene);
 	return { kind: 'external_change', state: next, scene: structuredClone(next.entries[0]) };
 }

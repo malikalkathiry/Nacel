@@ -296,6 +296,54 @@ describe('studio editor gateway ops dan alat agen', () => {
 		expect(await a.run(verifyAuditChain)).toMatchObject({ valid: true });
 	});
 
+	it('membuat poster agen dalam satu panggilan dan menolak harga yang diketik agen tanpa produk', async () => {
+		const t = await setupTenant('studio-price');
+		const textLayer = (text: string) => ({
+			op: 'add_layer',
+			layer: {
+				id: crypto.randomUUID(),
+				type: 'text',
+				x: 80,
+				y: 360,
+				width: 920,
+				height: 200,
+				text,
+				fontFamily: 'Bebas Neue',
+				fontSize: 120,
+				fill: '#111827'
+			}
+		});
+		const oneCall = await t.tool('studio_create_design', {
+			title: 'Promo Satu Panggilan',
+			ops: [textLayer('DISKON 50%')],
+			autoRender: true
+		});
+		expect(oneCall.ok).toBe(true);
+		const [poster] = await t.run(listPosters);
+		const created = await t.run((db) => getPoster(db, poster.id));
+		if (!created) throw new Error('Poster agen tidak ditemukan');
+		expect(created.status).toBe('antre');
+		expect(
+			created.scene?.layers.some((layer) => layer.type === 'text' && layer.text === 'DISKON 50%')
+		).toBe(true);
+
+		const typedByAgent = await t.tool('studio_apply_ops', {
+			posterId: poster.id,
+			expectedVersion: created.version,
+			ops: [textLayer('Rp 99.000')]
+		});
+		expect(JSON.stringify(typedByAgent)).toContain('Harga di poster harus diambil dari produk');
+		const unchanged = await t.run((db) => getPoster(db, poster.id));
+		expect(unchanged?.version).toBe(created.version);
+
+		const typedByUser = await t.submitUser('studio.apply_ops', {
+			posterId: poster.id,
+			expectedVersion: created.version,
+			ops: [textLayer('Rp 25.000')]
+		});
+		expect(typedByUser.kind).toBe('executed');
+	});
+
 	it('mewajibkan R2 dan membuat baris revisi baru saat menyunting poster disetujui, serta studio_render', async () => {
 		const t = await setupTenant('studio-rev');
 		const created = await t.submitUser('studio.create_design', {

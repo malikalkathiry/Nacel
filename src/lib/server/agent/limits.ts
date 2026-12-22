@@ -1,4 +1,5 @@
 export const promptMaxLength = 2000;
+export const attachmentNoteRoom = 600;
 export const maxToolStepsPerRun = 16;
 export const maxR1WritesPerRun = 5;
 export const runTokenTtlSeconds = 180;

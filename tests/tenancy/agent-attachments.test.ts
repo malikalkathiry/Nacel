@@ -1,6 +1,12 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { attachFiles, validateAttachments } from '../../src/lib/server/agent/attachments.ts';
+import {
+	attachFiles,
+	copyImagesToStudio,
+	validateAttachments
+} from '../../src/lib/server/agent/attachments.ts';
+import { listPosterUploads } from '../../src/lib/server/catalog/read.ts';
+import { uploadLimits } from '../../src/lib/studio/templates.ts';
 import { enqueueRun } from '../../src/lib/server/agent/enqueue.ts';
 import { chatState } from '../../src/lib/server/agent/read.ts';
 import { hashRunToken, newRunToken } from '../../src/lib/server/agent/run-token.ts';
@@ -85,6 +91,32 @@ describe('lampiran agen di basis data', () => {
 		).toBe('42501');
 		const state = await t.run((db) => chatState(db, t.userId));
 		expect(state.attachments.map((item) => item.name)).toEqual(['foto.png', 'data.csv']);
+	});
+
+	it('menyalin foto lampiran ke galeri Studio dan memberi tahu agen fileId-nya atau alasan gagal', async () => {
+		const t = await tenant('lampiran-studio');
+		const notes = await t.run((db) =>
+			copyImagesToStudio(db, [
+				{ name: 'daun.png', mime: 'image/png', bytes: png },
+				{ name: 'catatan.txt', mime: 'text/plain', bytes: Buffer.from('halo') }
+			])
+		);
+		const uploads = await t.run((db) => listPosterUploads(db));
+		expect(uploads).toHaveLength(1);
+		expect(notes).toEqual([`[Foto "daun.png" ada di galeri Studio: fileId=${uploads[0].id}]`]);
+
+		const fillers = Array.from({ length: uploadLimits.maxFilesPerWorkspace - 1 }, (_, i) => ({
+			name: `isi-${i}.png`,
+			mime: 'image/png',
+			bytes: Buffer.concat([png, Buffer.from([i])])
+		}));
+		await t.run((db) => copyImagesToStudio(db, fillers));
+		const full = await t.run((db) =>
+			copyImagesToStudio(db, [
+				{ name: 'lebih.png', mime: 'image/png', bytes: Buffer.concat([png, Buffer.from([99])]) }
+			])
+		);
+		expect(full).toEqual(['[Foto "lebih.png" tidak masuk galeri Studio karena galeri penuh]']);
 	});
 
 	it('menolak lampiran ke-4, run yang sudah berjalan, dan run workspace lain', async () => {

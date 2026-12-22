@@ -1,7 +1,9 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { wakeWorker } from '#lib/server/agent/enqueue.js';
 import { getPoster, listPosterUploads, listPriceableProducts } from '#lib/server/catalog/read.js';
+import { config } from '#lib/server/config.js';
 import { handleUserForm, runUserAction } from '#lib/server/gateway/form.js';
 import { submitProposal } from '#lib/server/gateway/service.js';
 import { handlePosterDeleteAction, handlePosterForm } from '#lib/server/studio/submit.js';
@@ -15,6 +17,9 @@ const uploadErrors: Record<string, string> = {
 	NA303: `Batas ${uploadLimits.maxFilesPerWorkspace} foto unggahan tercapai.`
 };
 
+const isVersionConflict = (message: string | null | undefined) =>
+	!!message && /Versi desain sudah berubah|Konflik versi/.test(message);
+
 const pgCode = (err: unknown) => {
 	const candidate = err as { code?: string; cause?: { code?: string } };
 	return candidate.code ?? candidate.cause?.code ?? '';
@@ -26,6 +31,7 @@ export const load: PageServerLoad = async ({ locals, params, depends }) => {
 	const poster = await locals.withWorkspace((db) => getPoster(db, params.id));
 	const template = poster ? (findTemplate(poster.templateKey) ?? null) : null;
 	if (!poster || (!poster.scene && !template)) error(404, 'Poster tidak ditemukan');
+	if (poster.status === 'antre') wakeWorker(config.workerWakeUrl);
 	return {
 		poster,
 		template,
@@ -88,12 +94,61 @@ export const actions: Actions = {
 			};
 		}
 		if (outcome.kind === 'rejected') {
-			return fail(outcome.code === 'invalid_params' ? 400 : 409, { message: outcome.message });
+			return fail(outcome.code === 'invalid_params' ? 400 : 409, {
+				message: outcome.message,
+				conflict: outcome.code === 'stale'
+			});
 		}
 		if (outcome.kind === 'failed') {
-			return fail(422, { message: outcome.proposal.error ?? 'Gagal menyimpan scene.' });
+			return fail(422, {
+				message: outcome.proposal.error ?? 'Gagal menyimpan scene.',
+				conflict: isVersionConflict(outcome.proposal.error)
+			});
 		}
 		return fail(409, { message: 'Penyimpanan scene belum selesai.' });
+	},
+	simpanSalinan: async ({ request, locals }) => {
+		const data = await request.formData();
+		const key = z.uuid().safeParse(data.get('idempotencyKey'));
+		const session = locals.session;
+		const rawScene = data.get('scene');
+		const rawTitle = data.get('title');
+		if (!key.success || !session || typeof rawScene !== 'string' || typeof rawTitle !== 'string') {
+			return fail(400, { message: 'Permintaan tidak valid.' });
+		}
+		let parsedJson: unknown;
+		try {
+			parsedJson = JSON.parse(rawScene);
+		} catch {
+			return fail(400, { message: 'Format scene JSON tidak valid.' });
+		}
+		const checked = validateStudioScene(parsedJson);
+		if (!checked.ok) return fail(400, { message: checked.error });
+		const outcome = await locals.withWorkspace((db) =>
+			submitProposal(
+				db,
+				{ workspaceId: session.workspaceId, actor: { type: 'user', id: session.userId } },
+				{
+					actionType: 'studio.create_design',
+					params: {
+						title: rawTitle.trim().slice(0, 120) || 'Salinan desain',
+						width: checked.scene.width,
+						height: checked.scene.height,
+						ops: [{ op: 'replace_scene', scene: checked.scene }]
+					},
+					idempotencyKey: key.data,
+					mode: 'direct'
+				}
+			)
+		);
+		if (outcome.kind === 'executed') {
+			return { posterId: (outcome.proposal.result as { entityId: string }).entityId };
+		}
+		if (outcome.kind === 'rejected') return fail(409, { message: outcome.message });
+		if (outcome.kind === 'failed') {
+			return fail(422, { message: outcome.proposal.error ?? 'Gagal menyimpan salinan desain.' });
+		}
+		return fail(409, { message: 'Salinan belum tersimpan.' });
 	},
 	renderScene: async ({ request, locals, params }) => {
 		const data = await request.formData();
@@ -109,10 +164,12 @@ export const actions: Actions = {
 		) {
 			return fail(400, { message: 'Permintaan render tidak valid.' });
 		}
-		return runUserAction(locals.withWorkspace, session, 'studio.render', key.data, {
+		const result = await runUserAction(locals.withWorkspace, session, 'studio.render', key.data, {
 			posterId: params.id,
 			expectedVersion
 		});
+		wakeWorker(config.workerWakeUrl, true);
+		return result;
 	},
 	unggahFoto: async ({ request, locals }) => {
 		const data = await request.formData();
@@ -141,6 +198,8 @@ export const actions: Actions = {
 			posterId: event.params.id,
 			version: Number(data.get('version'))
 		})),
+	ambilCanva: (event) =>
+		handleUserForm(event, 'studio.canva_sync', () => ({ posterId: event.params.id })),
 	setujui: (event) =>
 		handleUserForm(event, 'poster.approve', ({ version }) => ({
 			posterId: event.params.id,

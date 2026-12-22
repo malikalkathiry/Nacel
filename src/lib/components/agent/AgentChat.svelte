@@ -227,9 +227,13 @@
 		}
 	];
 
+	const studioPhotoNote =
+		/\n\[Foto "[^"\n]*" (?:ada di galeri Studio: fileId=[0-9a-f-]+|tidak masuk galeri Studio karena [^\]\n]+)\]/g;
+
 	function parseStudioContext(content: string): { studioContext: boolean; text: string } {
-		const match = content.match(/^\[Studio · posterId=[^\]]+\]\n([\s\S]*)$/);
-		if (!match) return { studioContext: false, text: content };
+		const visible = content.replace(studioPhotoNote, '');
+		const match = visible.match(/^\[Studio · posterId=[^\]]+\]\r?\n([\s\S]*)$/);
+		if (!match) return { studioContext: false, text: visible };
 		return { studioContext: true, text: match[1] };
 	}
 

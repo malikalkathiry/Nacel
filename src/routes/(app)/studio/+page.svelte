@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DesignServiceIcon from '#lib/components/koneksi/DesignServiceIcon.svelte';
 	import { goto, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -33,6 +34,21 @@
 	}
 </script>
 
+{#snippet designServicesLink()}
+	<a
+		href="{resolve('/(app)/koneksi')}#desain-studio"
+		class="inline-flex h-11 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors hover:bg-accent"
+	>
+		<DesignServiceIcon service="canva" class="size-4" />
+		<DesignServiceIcon service="figma" class="h-4 w-3" />
+		{data.canvaConnected || data.figmaConnected
+			? [data.canvaConnected ? 'Canva' : null, data.figmaConnected ? 'Figma' : null]
+					.filter(Boolean)
+					.join(' & ') + ' terhubung'
+			: 'Hubungkan Canva / Figma'}
+	</a>
+{/snippet}
+
 <ModulePage
 	done={page.state.dibuat ? 'draf poster baru' : undefined}
 	title="Studio poster"
@@ -43,30 +59,12 @@
 	hasData={data.posters.length > 0}
 >
 	{#snippet actions()}
-		<a
-			href={resolve('/(app)/koneksi')}
-			class="inline-flex h-11 items-center rounded-md border px-3 text-sm font-medium transition-colors hover:bg-accent"
-		>
-			{data.canvaConnected || data.figmaConnected
-				? [data.canvaConnected ? 'Canva' : null, data.figmaConnected ? 'Figma' : null]
-						.filter(Boolean)
-						.join(' & ') + ' terhubung'
-				: 'Hubungkan Canva / Figma'}
-		</a>
+		{@render designServicesLink()}
 		{@render create()}
 	{/snippet}
 	{#snippet emptyAction()}
 		<div class="flex flex-wrap justify-center gap-2">
-			<a
-				href={resolve('/(app)/koneksi')}
-				class="inline-flex h-11 items-center rounded-md border px-3 text-sm font-medium transition-colors hover:bg-accent"
-			>
-				{data.canvaConnected || data.figmaConnected
-					? [data.canvaConnected ? 'Canva' : null, data.figmaConnected ? 'Figma' : null]
-							.filter(Boolean)
-							.join(' & ') + ' terhubung'
-					: 'Hubungkan Canva / Figma'}
-			</a>
+			{@render designServicesLink()}
 			{@render create()}
 		</div>
 	{/snippet}

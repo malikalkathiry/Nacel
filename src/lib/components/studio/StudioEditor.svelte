@@ -25,6 +25,9 @@
 	import { posterErrorLabels, posterStatusClasses, posterStatusLabels } from '#lib/format.js';
 	import {
 		createStarterScene,
+		hasTypedPrice,
+		layerPlainText,
+		STARTER_CAPTION_TEXT,
 		STUDIO_FONT_NAMES,
 		STUDIO_LIMITS,
 		STUDIO_PALETTES,
@@ -61,6 +64,7 @@
 		revisionOf: string | null;
 		errorCode: string | null;
 		version: number;
+		updatedAt: Date;
 		scene: StudioScene;
 	};
 
@@ -108,6 +112,8 @@
 	let zoom = $state(0.45);
 	let agentColumnOpen = $state(true);
 	let autoEditId = $state<string | null>(null);
+	let serverAhead = $state(false);
+	let clockNow = $state(Date.now());
 	let typingKey: string | null = null;
 	let typingFallback = '';
 	let canvasBox = $state<HTMLDivElement>();
@@ -116,6 +122,18 @@
 	const dirty = $derived(histState.dirty);
 	const selectedLayer = $derived(scene.layers.find((l) => l.id === selectedId) ?? null);
 	const isBusyRender = $derived(poster.status === 'antre' || poster.status === 'merender');
+	const queuedSeconds = $derived(
+		poster.status === 'antre'
+			? Math.max(0, Math.floor((clockNow - poster.updatedAt.getTime()) / 1000))
+			: 0
+	);
+	const queuedClock = $derived(
+		`${Math.floor(queuedSeconds / 60)}:${String(queuedSeconds % 60).padStart(2, '0')}`
+	);
+	const typedPriceCount = $derived(scene.layers.filter(hasTypedPrice).length);
+	const hasStarterCaption = $derived(
+		scene.layers.some((layer) => layerPlainText(layer).trim() === STARTER_CAPTION_TEXT)
+	);
 	const canUndo = $derived(histState.index > 0);
 	const canRedo = $derived(histState.index < histState.entries.length - 1);
 
@@ -127,15 +145,31 @@
 		const outcome = untrack(() => syncServerPoster(histState, posterId, posterVersion, snapScene));
 		if (outcome.kind === 'unchanged') return;
 		histState = outcome.state;
+		serverAhead = outcome.kind === 'external_while_editing';
 		if (outcome.scene) {
 			scene = outcome.scene;
 			title = posterTitle;
 			selectedId = outcome.scene.layers.at(-1)?.id ?? null;
 			if (outcome.kind === 'external_change') {
-				feedback = 'Desain diubah di tempat lain.';
+				feedback = 'Desain dimuat ulang karena diubah di tab lain atau oleh agen.';
 				errorMsg = '';
 			}
 		}
+	});
+
+	$effect(() => {
+		if (isBusyRender) return;
+		const timer = setInterval(() => {
+			if (!document.hidden) void invalidate('studio:detail');
+		}, 30_000);
+		return () => clearInterval(timer);
+	});
+
+	$effect(() => {
+		if (poster.status !== 'antre') return;
+		clockNow = Date.now();
+		const timer = setInterval(() => (clockNow = Date.now()), 1000);
+		return () => clearInterval(timer);
 	});
 
 	$effect(() => {
@@ -263,7 +297,12 @@
 			const res = await fetch('?/simpanScene', { method: 'POST', body: fd });
 			const result = deserialize(await res.text());
 			if (result.type === 'failure') {
-				const data = result.data as { message?: string } | undefined;
+				const data = result.data as { message?: string; conflict?: boolean } | undefined;
+				if (data?.conflict) {
+					serverAhead = true;
+					await invalidate('studio:detail');
+					return false;
+				}
 				errorMsg = data?.message ?? 'Gagal menyimpan desain.';
 				return false;
 			}
@@ -272,8 +311,7 @@
 				return false;
 			}
 			if (result.type === 'success') {
-				const data = result.data as
-					{ done?: string; revisionId?: string | null; version?: number } | undefined;
+				const data = result.data as { revisionId?: string | null; version?: number } | undefined;
 				if (data?.revisionId) {
 					histState = markOwnSave(
 						$state.snapshot(histState),
@@ -288,7 +326,7 @@
 					data?.version ?? sentVersion + 1,
 					sentEditSeq
 				);
-				feedback = data?.done ?? 'Draf tersimpan.';
+				feedback = 'Draf tersimpan.';
 				await invalidate('studio:detail');
 				return true;
 			}
@@ -296,6 +334,49 @@
 		} finally {
 			saving = false;
 		}
+	}
+
+	async function loadLatestVersion() {
+		await invalidate('studio:detail');
+		const latest = $state.snapshot(poster.scene);
+		histState = createHistoryState(poster.id, poster.version, latest);
+		scene = structuredClone(latest);
+		title = poster.title;
+		selectedId = latest.layers.at(-1)?.id ?? null;
+		serverAhead = false;
+		errorMsg = '';
+		feedback = 'Versi terbaru dimuat. Editanmu yang belum tersimpan dibuang.';
+	}
+
+	async function saveAsCopy() {
+		saving = true;
+		errorMsg = '';
+		try {
+			const fd = new FormData();
+			fd.set('idempotencyKey', crypto.randomUUID());
+			fd.set('title', `${title.trim() || poster.title} (salinan)`);
+			fd.set('scene', JSON.stringify($state.snapshot(scene)));
+			const res = await fetch('?/simpanSalinan', { method: 'POST', body: fd });
+			const result = deserialize(await res.text());
+			if (result.type === 'success') {
+				const data = result.data as { posterId?: string } | undefined;
+				if (data?.posterId) {
+					serverAhead = false;
+					histState = { ...$state.snapshot(histState), dirty: false };
+					await goto(resolve('/(app)/studio/[id]', { id: data.posterId }));
+					return;
+				}
+			}
+			const data = result.type === 'failure' ? (result.data as { message?: string }) : undefined;
+			errorMsg = data?.message ?? 'Gagal menyimpan salinan desain.';
+		} finally {
+			saving = false;
+		}
+	}
+
+	async function cancelRender() {
+		const ok = await persistScene(scene);
+		if (ok) feedback = 'Render dibatalkan. Desain kembali jadi draf.';
 	}
 
 	function undo() {
@@ -639,7 +720,7 @@
 					type="button"
 					variant="outline"
 					class="h-10"
-					disabled={saving || isBusyRender}
+					disabled={saving || poster.status === 'merender'}
 					onclick={() => void persistScene(scene)}
 				>
 					{saving ? 'Menyimpan…' : dirty ? 'Simpan draf*' : 'Simpan draf'}
@@ -672,6 +753,17 @@
 							Pastikan gambar sudah benar. Menyunting desain disetujui akan membuat revisi draf
 							baru.
 						</p>
+						{#if hasStarterCaption}
+							<p class="text-sm text-amber-800 dark:text-amber-200">
+								Masih ada teks contoh "{STARTER_CAPTION_TEXT}". Ganti dulu, lalu render ulang.
+							</p>
+						{/if}
+						{#if typedPriceCount > 0}
+							<p class="text-sm text-amber-800 dark:text-amber-200">
+								Ada {typedPriceCount} harga yang diketik manual, bukan diambil dari produk. Pastikan angkanya
+								benar.
+							</p>
+						{/if}
 					{/snippet}
 				</ActionSheet>
 			{/if}
@@ -750,6 +842,50 @@
 
 	{#if feedback}
 		<p class="rounded-lg border bg-muted px-3 py-2 text-sm" role="status">{feedback}</p>
+	{/if}
+	{#if poster.status === 'antre'}
+		<div
+			class="flex flex-wrap items-center gap-2 rounded-lg border bg-muted px-3 py-2 text-sm"
+			role="status"
+		>
+			<p class="min-w-0 flex-1">
+				Mesin render sedang dinyalakan… {queuedClock}. Kamu tetap bisa menyunting; menyimpan
+				membatalkan render ini.
+			</p>
+			{#if queuedSeconds >= 180}
+				<Button
+					type="button"
+					variant="outline"
+					class="h-10"
+					disabled={saving}
+					onclick={() => void cancelRender()}
+				>
+					Batalkan render
+				</Button>
+			{/if}
+		</div>
+	{/if}
+	{#if serverAhead}
+		<div
+			class="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"
+			role="alert"
+		>
+			<p class="min-w-0 flex-1">
+				Ada versi lebih baru dari tab lain atau agen. Editanmu di sini belum tersimpan.
+			</p>
+			<Button
+				type="button"
+				variant="outline"
+				class="h-10"
+				disabled={saving}
+				onclick={() => void loadLatestVersion()}
+			>
+				Muat versi terbaru
+			</Button>
+			<Button type="button" class="h-10" disabled={saving} onclick={() => void saveAsCopy()}>
+				Simpan editanku sebagai salinan
+			</Button>
+		</div>
 	{/if}
 	{#if errorMsg}
 		<p

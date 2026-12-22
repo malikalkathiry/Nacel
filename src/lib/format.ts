@@ -116,6 +116,6 @@ export const posterErrorLabels: Record<string, string> = {
 	font_hilang: 'Berkas font render tidak ditemukan.',
 	font_gagal: 'Font render gagal dimuat.',
 	worker_mati: 'Mesin agen tidak menjawab. Coba render ulang.',
-	antre_kedaluwarsa: 'Render tidak dimulai. Cek status mesin agen di Koneksi, lalu render ulang.',
+	antre_kedaluwarsa: 'Mesin render tidak menyala tepat waktu. Coba render lagi.',
 	tak_terduga: 'Terjadi kesalahan tak terduga.'
 };

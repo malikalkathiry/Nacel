@@ -38,6 +38,12 @@ export type WorkerOptions = {
 	healthPort?: number;
 };
 
+const resumeGraceMs = 5 * 60_000;
+
+export function reapGraceEndsAt(lastReapAt: number, now: number, reapMs: number, current: number) {
+	return now - lastReapAt > reapMs * 3 ? now + resumeGraceMs : current;
+}
+
 export async function startWorker(options: WorkerOptions) {
 	const workerId = options.workerId ?? `${hostname()}-${process.pid}`;
 	const pool = new pg.Pool({
@@ -194,7 +200,15 @@ export async function startWorker(options: WorkerOptions) {
 		}
 	};
 
+	const reapMs = options.reapMs ?? 30_000;
+	let lastReapAt = Date.now();
+	let graceEndsAt = 0;
 	const reap = async () => {
+		const now = Date.now();
+		graceEndsAt = reapGraceEndsAt(lastReapAt, now, reapMs, graceEndsAt);
+		lastReapAt = now;
+		// A resumed box sees every job queued while it slept as stale; renders run one at a time, so give the queue time to drain.
+		if (now < graceEndsAt) return recordHeartbeat();
 		await pool.query('SELECT reap_stale_agent_runs()');
 		await pool.query('SELECT reap_stale_posters()');
 		await recordHeartbeat();
@@ -222,7 +236,7 @@ export async function startWorker(options: WorkerOptions) {
 	);
 	const reaper = setInterval(
 		() => void reap().catch((e: Error) => console.error('reaper', e.message)),
-		options.reapMs ?? 30_000
+		reapMs
 	);
 
 	let healthServer: Server | null = null;

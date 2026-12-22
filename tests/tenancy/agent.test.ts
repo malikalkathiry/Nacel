@@ -1,7 +1,11 @@
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { cancelWorkspaceRuns, enqueueRun } from '../../src/lib/server/agent/enqueue.ts';
-import { maxToolStepsPerRun } from '../../src/lib/server/agent/limits.ts';
+import {
+	attachmentNoteRoom,
+	maxToolStepsPerRun,
+	promptMaxLength
+} from '../../src/lib/server/agent/limits.ts';
 import {
 	hashRunToken,
 	newRunToken,
@@ -133,7 +137,10 @@ describe('antrean dan kuota', () => {
 		const t = await tenant('prompt');
 		const other = await tenant('prompt-lain');
 		expect(await t.enqueue('   ')).toEqual({ ok: false, reason: 'invalid_prompt' });
-		expect(await t.enqueue('x'.repeat(2001))).toEqual({ ok: false, reason: 'invalid_prompt' });
+		expect(await t.enqueue('x'.repeat(promptMaxLength + attachmentNoteRoom + 1))).toEqual({
+			ok: false,
+			reason: 'invalid_prompt'
+		});
 		const theirs = await other.enqueueOk();
 		expect(await t.enqueue('Halo', theirs.threadId)).toEqual({
 			ok: false,

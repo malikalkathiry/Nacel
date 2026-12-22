@@ -1,7 +1,11 @@
 import { fail } from '@sveltejs/kit';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { attachFiles, validateAttachments } from '#lib/server/agent/attachments.js';
+import {
+	attachFiles,
+	copyImagesToStudio,
+	validateAttachments
+} from '#lib/server/agent/attachments.js';
 import { enqueueRun, wakeWorker, type EnqueueRefusal } from '#lib/server/agent/enqueue.js';
 import { promptMaxLength } from '#lib/server/agent/limits.js';
 import { chatState } from '#lib/server/agent/read.js';
@@ -62,11 +66,12 @@ export const actions: Actions = {
 		}
 
 		const result = await locals.withWorkspace(async (db) => {
+			const studioNotes = await copyImagesToStudio(db, attachments.items);
 			const enqueued = await enqueueRun(db, {
 				workspaceId: session.workspaceId,
 				userId: session.userId,
 				threadId: parsed.data.threadId ?? null,
-				prompt: parsed.data.prompt,
+				prompt: [parsed.data.prompt, ...studioNotes].join('\n'),
 				workspaceDailyLimit: config.agentDailyLimitWorkspace,
 				globalDailyLimit: config.agentDailyLimitGlobal
 			});

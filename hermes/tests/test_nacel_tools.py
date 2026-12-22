@@ -101,6 +101,11 @@ class NacelToolsTest(unittest.TestCase):
         self.assertIn("shape dan text", schema["description"])
         _, create_schema, _ = self.ctx.tools["studio_create_design"]
         self.assertIn("posterId", create_schema["description"])
+        self.assertEqual(create_schema["parameters"]["properties"]["ops"], exported)
+        self.assertEqual(create_schema["parameters"]["properties"]["autoRender"], {"type": "boolean"})
+        self.assertEqual(schema["parameters"]["properties"]["autoRender"], {"type": "boolean"})
+        for description in (schema["description"], create_schema["description"]):
+            self.assertIn("productId", description)
 
     def test_forwards_with_session_token_and_tool_key(self):
         result = self.call("list_products", {"search": "kain"}, session_id=TOKEN)

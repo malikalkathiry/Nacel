@@ -20,6 +20,7 @@ import {
 } from '../../src/lib/studio/history.ts';
 import {
 	createStarterScene,
+	STARTER_CAPTION_TEXT,
 	STUDIO_FONT_NAMES,
 	STUDIO_PALETTES,
 	type StudioScene
@@ -71,6 +72,7 @@ async function tenant(label: string) {
 			revisionId?: string | null;
 			version?: number;
 			uploadedId?: string;
+			posterId?: string;
 		}>;
 	};
 	return { ...created, run, submit };
@@ -198,6 +200,21 @@ describe('studio editor rute dan aksi browser', () => {
 			{ id: posterId }
 		);
 		expect(staleSave.status).toBe(422);
+		expect(staleSave).toMatchObject({ data: { conflict: true } });
+
+		const copyRes = await t.submit(
+			editorActions.simpanSalinan,
+			[
+				['title', 'Poster Editor (salinan)'],
+				['scene', JSON.stringify(scene1)]
+			],
+			{ id: posterId }
+		);
+		expect(copyRes.posterId).toMatch(/^[0-9a-f-]+$/);
+		expect(copyRes.posterId).not.toBe(posterId);
+		const copied = await t.run((db) => getPoster(db, copyRes.posterId!));
+		expect(copied?.status).toBe('draf');
+		expect(copied?.scene?.layers).toHaveLength(scene1.layers.length);
 
 		const undoSave = await t.submit(
 			editorActions.simpanScene,
@@ -226,15 +243,53 @@ describe('studio editor rute dan aksi browser', () => {
 		if (!ready) throw new Error('Poster siap tidak ditemukan');
 		expect(ready.status).toBe('siap');
 
-		const approved = await t.submit(editorActions.setujui, [['version', String(ready.version)]], {
+		const refused = await t.submit(editorActions.setujui, [['version', String(ready.version)]], {
 			id: posterId
 		});
+		expect(refused.data?.message).toContain('Masih ada teks contoh');
+
+		const captionFree = structuredClone(scene1);
+		captionFree.layers = captionFree.layers.map((layer) =>
+			layer.type === 'text' && layer.text === STARTER_CAPTION_TEXT
+				? { ...layer, text: 'Promo minggu ini' }
+				: layer
+		);
+		const cleanSave = await t.submit(
+			editorActions.simpanScene,
+			[
+				['expectedVersion', String(ready.version)],
+				['scene', JSON.stringify(captionFree)]
+			],
+			{ id: posterId }
+		);
+		const requeued = await t.submit(
+			editorActions.renderScene,
+			[['expectedVersion', String(cleanSave.version)]],
+			{ id: posterId }
+		);
+		expect(requeued.done).toContain('render');
+		expect(
+			await executeRender({
+				pool: database.worker,
+				posterId,
+				workerId: 'worker-editor-ui',
+				figcraftBin: 'tidak-ada'
+			})
+		).toBe('selesai');
+		const readyClean = await t.run((db) => getPoster(db, posterId));
+		if (!readyClean) throw new Error('Poster siap tidak ditemukan');
+
+		const approved = await t.submit(
+			editorActions.setujui,
+			[['version', String(readyClean.version)]],
+			{ id: posterId }
+		);
 		expect(approved.done).toContain('Setujui');
 
 		const revRes = await t.submit(
 			editorActions.simpanScene,
 			[
-				['expectedVersion', String(ready.version + 1)],
+				['expectedVersion', String(readyClean.version + 1)],
 				['title', 'Poster Editor Revisi'],
 				['scene', JSON.stringify(editedScene)]
 			],
@@ -418,7 +473,23 @@ describe('studio editor rute dan aksi browser', () => {
 			...createStarterScene('canvas-v1'),
 			background: { color: '#ABCDEF' }
 		};
-		const ext = syncServerPoster(hist, 'poster-a', 4, externalScene);
+		const whileEditing = syncServerPoster(hist, 'poster-a', 4, externalScene);
+		expect(whileEditing.kind).toBe('external_while_editing');
+		expect(whileEditing.state).toBe(hist);
+		expect(whileEditing.scene).toBeUndefined();
+
+		const savedLocal = markOwnSave(hist, 3, hist.editSeq);
+		const versionOnly = syncServerPoster(
+			{ ...savedLocal, ownVersion: null },
+			'poster-a',
+			5,
+			structuredClone(savedLocal.entries[savedLocal.index])
+		);
+		expect(versionOnly.kind).toBe('version_only');
+		expect(versionOnly.state.syncedVersion).toBe(5);
+		expect(versionOnly.state.entries).toHaveLength(savedLocal.entries.length);
+
+		const ext = syncServerPoster({ ...savedLocal, ownVersion: null }, 'poster-a', 4, externalScene);
 		expect(ext.kind).toBe('external_change');
 		expect(ext.state.entries).toHaveLength(1);
 		expect(ext.state.index).toBe(0);

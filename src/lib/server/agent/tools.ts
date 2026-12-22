@@ -159,7 +159,9 @@ const schemas = {
 			width: z.number().int().min(STUDIO_LIMITS.minWidth).max(STUDIO_LIMITS.maxWidth).optional(),
 			height: z.number().int().min(STUDIO_LIMITS.minHeight).max(STUDIO_LIMITS.maxHeight).optional(),
 			backgroundColor: hexColorSchema.optional(),
-			templateKey: z.enum(['canvas-v1', 'promo-feed', 'promo-story']).optional()
+			templateKey: z.enum(['canvas-v1', 'promo-feed', 'promo-story']).optional(),
+			ops: studioOpsBatchSchema.optional(),
+			autoRender: z.boolean().optional()
 		})
 		.strict(),
 	studio_apply_ops: z
@@ -167,7 +169,8 @@ const schemas = {
 			posterId: z.uuid(),
 			expectedVersion: z.number().int().min(1),
 			ops: studioOpsBatchSchema,
-			title: z.string().trim().min(1).max(120).optional()
+			title: z.string().trim().min(1).max(120).optional(),
+			autoRender: z.boolean().optional()
 		})
 		.strict(),
 	studio_render: z

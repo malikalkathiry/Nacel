@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { uploadLimits } from '../../studio/templates.js';
 import type { Database } from '../db/context.js';
 import { maxAttachmentBytes, maxAttachmentsPerRun, maxAttachmentsTotalBytes } from './limits.js';
 
@@ -60,4 +61,32 @@ export async function attachFiles(db: Database, runId: string, items: AgentAttac
 			sql`SELECT attach_agent_file(${runId}::uuid, ${item.name}, ${item.mime}, ${item.bytes})`
 		);
 	}
+}
+
+const galleryRefusals: Record<string, string> = {
+	NA301: 'ukurannya lebih dari 2 MB',
+	NA302: 'formatnya bukan PNG, JPEG, atau WebP',
+	NA303: 'galeri penuh'
+};
+
+export async function copyImagesToStudio(db: Database, items: AgentAttachmentInput[]) {
+	const notes: string[] = [];
+	for (const item of items) {
+		if (!item.mime.startsWith('image/')) continue;
+		await db.execute(sql`SAVEPOINT studio_attachment`);
+		try {
+			const res = await db.execute<{ id: string }>(
+				sql`SELECT store_poster_upload(${item.name}, ${item.mime}, ${item.bytes}, ${uploadLimits.maxFilesPerWorkspace}) AS id`
+			);
+			await db.execute(sql`RELEASE SAVEPOINT studio_attachment`);
+			notes.push(`[Foto "${item.name}" ada di galeri Studio: fileId=${res.rows[0].id}]`);
+		} catch (err) {
+			await db.execute(sql`ROLLBACK TO SAVEPOINT studio_attachment`);
+			const failure = err as { code?: string; cause?: { code?: string } };
+			const reason = galleryRefusals[failure.code ?? failure.cause?.code ?? ''];
+			if (!reason) throw err;
+			notes.push(`[Foto "${item.name}" tidak masuk galeri Studio karena ${reason}]`);
+		}
+	}
+	return notes;
 }

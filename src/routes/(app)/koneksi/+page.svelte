@@ -19,6 +19,7 @@
 	import Select from '#lib/components/forms/Select.svelte';
 	import SocialConnectDialog from '#lib/components/koneksi/SocialConnectDialog.svelte';
 	import SocialPlatformIcon from '#lib/components/koneksi/SocialPlatformIcon.svelte';
+	import DesignServiceIcon from '#lib/components/koneksi/DesignServiceIcon.svelte';
 	import ChannelMonitoringSheet from '#lib/components/medsos/ChannelMonitoringSheet.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -514,6 +515,7 @@
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<div class="flex flex-col gap-0.5">
 							<div class="flex flex-wrap items-center gap-2">
+								<DesignServiceIcon service="canva" class="size-5" />
 								<span class="font-medium">Canva</span>
 								{#if data.canvaConnected}
 									<span
@@ -575,6 +577,7 @@
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<div class="flex flex-col gap-0.5">
 							<div class="flex flex-wrap items-center gap-2">
+								<DesignServiceIcon service="figma" class="h-5 w-4" />
 								<span class="font-medium">Figma</span>
 								{#if data.figmaConnected}
 									<span

@@ -445,7 +445,7 @@ export function createStarterScene(
 				y: subtitleY,
 				width: innerWidth,
 				height: 120,
-				text: 'Tulis keterangan promo di sini',
+				text: STARTER_CAPTION_TEXT,
 				fontFamily: 'Inter',
 				fontSize: 36,
 				fontWeight: 400,
@@ -587,6 +587,21 @@ export function collectSceneFileIds(scene: StudioScene): string[] {
 		if (layer.type === 'image') ids.add(layer.fileId);
 	}
 	return [...ids];
+}
+
+export const STARTER_CAPTION_TEXT = 'Tulis keterangan promo di sini';
+
+const typedPricePattern = /\bRp\.?\s?\d/i;
+
+export function layerPlainText(layer: StudioLayer): string {
+	if (layer.type === 'text') return layer.text;
+	if (layer.type === 'shape') return layer.label ?? '';
+	return '';
+}
+
+export function hasTypedPrice(layer: StudioLayer): boolean {
+	if (layer.type === 'text' && layer.productId) return false;
+	return typedPricePattern.test(layerPlainText(layer));
 }
 
 export function collectSceneProductIds(scene: StudioScene): string[] {

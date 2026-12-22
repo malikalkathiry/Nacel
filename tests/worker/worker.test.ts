@@ -8,7 +8,7 @@ import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { agentEvents, agentMessages, agentRuns, contacts } from '../../src/lib/server/db/schema.ts';
 import { setAgentPaused } from '../../src/lib/server/gateway/service.ts';
 import { createHermesClient } from '../../worker/hermes.ts';
-import { startWorker } from '../../worker/index.ts';
+import { reapGraceEndsAt, startWorker } from '../../worker/index.ts';
 import { executeRun, type RunTiming } from '../../worker/run.ts';
 import { useDatabase } from '../support/database.ts';
 
@@ -80,6 +80,15 @@ async function tenant(label: string) {
 }
 
 describe('eksekusi run', () => {
+	it('menunda penyapu 5 menit setelah box bangun dari tidur', () => {
+		expect(reapGraceEndsAt(0, 30_000, 30_000, 0)).toBe(0);
+		expect(reapGraceEndsAt(0, 89_000, 30_000, 0)).toBe(0);
+		expect(reapGraceEndsAt(0, 14 * 60_000, 30_000, 0)).toBe(19 * 60_000);
+		expect(reapGraceEndsAt(14 * 60_000, 14 * 60_000 + 30_000, 30_000, 19 * 60_000)).toBe(
+			19 * 60_000
+		);
+	});
+
 	it('memanggil Hermes dengan token run, Hermes memakai Tool API, jawaban tersimpan', async () => {
 		const t = await tenant('sukses');
 		await t.run((db) =>
