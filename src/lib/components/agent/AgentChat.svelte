@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { deserialize } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
@@ -218,9 +219,14 @@
 		body.set('decision', decision);
 		try {
 			const result = await postAction(`${resolve('/(app)/persetujuan')}?/decide`, body);
-			if (result.type === 'failure')
+			if (result.type === 'failure') {
 				decisionError = (result.data?.message as string | undefined) ?? 'Keputusan gagal.';
-			await refresh();
+				await refresh();
+			} else if (result.type === 'success' && decision === 'setuju') {
+				await Promise.all([refresh(), invalidateAll()]);
+			} else {
+				await refresh();
+			}
 		} catch {
 			decisionError = 'Keputusan gagal. Periksa koneksi lalu coba lagi.';
 		} finally {
