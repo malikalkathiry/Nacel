@@ -274,6 +274,7 @@ _TOOLS = [
      "social_post.create_draft {title, caption, channelIds (array uuid), posterId?, scheduledAt? (ISO datetime)}; "
      "social_post.update_draft {postId, title?, caption?, channelIds?, posterId? (null mengosongkan), scheduledAt? (null mengosongkan)}; "
      "social_post.schedule {postId, scheduledAt? (ISO datetime, waktu masa depan)}; "
+     "social_post.publish {postId, imageUrl? (URL gambar publik, wajib untuk Instagram)} (R2, terbitkan posting keluar nyata ke IG/FB/Threads/TikTok); "
      "social_post.cancel {postId} (R1 saat draf, R2 saat terjadwal). "
      "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, mengirim/meretur/membatalkan/menyelesaikan/mengimpor pesanan penjualan, mencatat/mengkategorikan/mencocokkan/membatalkan/mengimpor transaksi kas dan menyelesaikan rekonsiliasi, mengatur/mengaktifkan konektor, menjadwalkan atau membatalkan posting medsos terjadwal, menutup deal (menang atau kalah), dan merilis roster menunggu persetujuan operator. Jangan pernah menyatakan "
      "perubahan sudah terjadi sebelum status usulan berhasil.",

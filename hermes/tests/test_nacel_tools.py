@@ -72,6 +72,7 @@ class NacelToolsTest(unittest.TestCase):
         self.assertIn("whatsapp.send", submit_desc)
         self.assertIn("catalog.import_products", submit_desc)
         self.assertIn("social_post.schedule", submit_desc)
+        self.assertIn("social_post.publish", submit_desc)
         self.assertIn("social_post.cancel", submit_desc)
         for name, (toolset, schema, _) in self.ctx.tools.items():
             self.assertEqual(toolset, "nacel")
