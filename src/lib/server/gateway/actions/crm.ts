@@ -1,9 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { dealStageLabels, dealStages } from '../../../crm/deals.js';
 import { leadStatusLabels, leadStatuses } from '../../../crm/leads.js';
+import { config } from '../../config.js';
 import type { Database } from '../../db/context.js';
 import { contacts, deals, leads, organizations } from '../../db/schema.js';
+import { executeComposioTool } from '../../medsos/managed-oauth.js';
+import { hasSecret } from '../../vault/index.js';
 import { ActionError, type ActionDefinition } from '../types.js';
 import {
 	define,
@@ -578,6 +582,57 @@ const leadConvert = define({
 	}
 });
 
+const whatsappSend = define({
+	type: 'whatsapp.send',
+	risk: 'R2',
+	schema: z
+		.object({
+			toNumber: phoneE164,
+			message: z.string().trim().min(1).max(2000),
+			phoneNumberId: z.string().trim().min(1).max(60).optional()
+		})
+		.strict(),
+	describe: (params) => ({
+		summary: `Kirim pesan WhatsApp ke ${params.toNumber}`,
+		impacts: [
+			'Mengirim pesan WhatsApp keluar melalui akun WhatsApp Business yang terhubung di Koneksi.',
+			'Penerima akan menerima pesan ini secara langsung setelah disetujui.'
+		]
+	}),
+	execute: async (db, params, context) => {
+		const apiKey = config.oauthEnv.COMPOSIO_API_KEY;
+		if (!apiKey) throw new ActionError('Layanan OAuth Composio belum dikonfigurasi di server');
+		const connected = await hasSecret(db, {
+			workspaceId: context.workspaceId,
+			kind: 'crm_whatsapp_composio'
+		});
+		if (!connected) {
+			throw new ActionError(
+				'WhatsApp Business belum terhubung. Hubungkan di menu Koneksi terlebih dahulu.'
+			);
+		}
+		const toNumber = params.toNumber.replace(/^\+/, '');
+		const res = await executeComposioTool(apiKey, {
+			slug: 'WHATSAPP_SEND_MESSAGE',
+			userId: context.workspaceId,
+			arguments: {
+				to_number: toNumber,
+				text: params.message,
+				...(params.phoneNumberId ? { phone_number_id: params.phoneNumberId } : {})
+			}
+		});
+		if (!res.ok) {
+			throw new ActionError(res.error ?? 'Gagal mengirim pesan WhatsApp');
+		}
+		return {
+			entityType: 'whatsapp_message',
+			entityId: randomUUID(),
+			before: null,
+			after: { toNumber: params.toNumber, sentVia: 'whatsapp_composio' }
+		};
+	}
+});
+
 export const crmActions: ActionDefinition[] = [
 	organizationCreate,
 	contactCreate,
@@ -590,5 +645,6 @@ export const crmActions: ActionDefinition[] = [
 	leadSetStatus,
 	leadConvert,
 	dealCreate,
-	dealMoveStage
+	dealMoveStage,
+	whatsappSend
 ];
