@@ -1,18 +1,35 @@
 import { fail } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { readSessionToken } from '#lib/server/auth/cookie.js';
 import { auth } from '#lib/server/auth/gateway.js';
 import { hashWithPepper } from '#lib/server/auth/tokens.js';
 import { config } from '#lib/server/config.js';
+import { workspaces } from '#lib/server/db/schema.js';
 import type { Actions } from './$types';
 
 const nameSchema = z.object({ name: z.string().trim().min(1).max(120) });
+const workspaceNameSchema = z.object({ workspaceName: z.string().trim().min(1).max(120) });
 const passwordSchema = z.object({
 	currentPassword: z.string().min(1).max(256),
 	newPassword: z.string().min(10).max(256)
 });
 
 export const actions: Actions = {
+	renameWorkspace: async ({ request, locals }) => {
+		const session = locals.session!;
+		const parsed = workspaceNameSchema.safeParse(Object.fromEntries(await request.formData()));
+		if (!parsed.success) {
+			return fail(400, { workspaceRename: 'Tulis nama usaha 1 sampai 120 karakter.' });
+		}
+		await locals.withWorkspace((db) =>
+			db
+				.update(workspaces)
+				.set({ name: parsed.data.workspaceName })
+				.where(eq(workspaces.id, session.workspaceId))
+		);
+		return { workspaceRenamed: true };
+	},
 	rename: async ({ request, locals }) => {
 		const session = locals.session!;
 		if (session.isDemo) return fail(403, { rename: 'Akun demo tidak bisa diubah.' });

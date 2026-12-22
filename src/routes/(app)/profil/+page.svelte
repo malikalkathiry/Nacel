@@ -2,7 +2,8 @@
 	import { enhance } from '$app/forms';
 	import Moon from '@lucide/svelte/icons/moon';
 	import Sun from '@lucide/svelte/icons/sun';
-	import { mode, toggleMode } from 'mode-watcher';
+	import { mode } from 'mode-watcher';
+	import { toggleThemeWithRipple } from '#lib/theme-transition.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -10,6 +11,7 @@
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 	let savingName = $state(false);
+	let savingWorkspaceName = $state(false);
 	let savingPassword = $state(false);
 	const account = $derived(data.account);
 
@@ -41,6 +43,42 @@
 				</div>
 			{/each}
 		</dl>
+	</section>
+
+	<section class="flex flex-col gap-4 rounded-xl border bg-card p-5" aria-labelledby="ubah-usaha">
+		<h2 id="ubah-usaha" class="text-base font-medium">Ubah nama usaha / toko</h2>
+		<form
+			method="POST"
+			action="?/renameWorkspace"
+			class="flex flex-col gap-3"
+			use:enhance={() => {
+				savingWorkspaceName = true;
+				return async ({ update }) => {
+					await update({ reset: false });
+					savingWorkspaceName = false;
+				};
+			}}
+		>
+			<div class="flex flex-col gap-2">
+				<Label for="nama-usaha">Nama usaha / toko</Label>
+				<Input
+					id="nama-usaha"
+					name="workspaceName"
+					required
+					maxlength={120}
+					value={account.workspaceName}
+					class="h-11"
+				/>
+			</div>
+			{#if form?.workspaceRename}
+				<p class="text-sm text-destructive" role="alert">{form.workspaceRename}</p>
+			{:else if form?.workspaceRenamed}
+				<p class="text-sm text-muted-foreground" role="status">Nama usaha tersimpan.</p>
+			{/if}
+			<Button type="submit" class="h-11 w-fit" disabled={savingWorkspaceName}>
+				Simpan nama usaha
+			</Button>
+		</form>
 	</section>
 
 	{#if !account.isDemo}
@@ -137,7 +175,7 @@
 			<p class="text-sm text-muted-foreground">
 				Mode saat ini: {mode.current === 'dark' ? 'gelap' : 'terang'}
 			</p>
-			<Button variant="outline" class="h-11" onclick={toggleMode}>
+			<Button variant="outline" class="h-11" onclick={toggleThemeWithRipple}>
 				<Sun class="size-4 dark:hidden" />
 				<Moon class="hidden size-4 dark:block" />
 				Ganti mode terang atau gelap

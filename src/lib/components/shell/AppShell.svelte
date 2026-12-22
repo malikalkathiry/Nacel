@@ -7,7 +7,7 @@
 	import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Sun from '@lucide/svelte/icons/sun';
-	import { toggleMode } from 'mode-watcher';
+	import { toggleThemeWithRipple } from '#lib/theme-transition.js';
 	import Logo from '#lib/components/brand/Logo.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
@@ -80,9 +80,6 @@
 			<span class="min-w-0 flex-1 truncate text-sm text-muted-foreground">
 				{account.workspaceName}
 			</span>
-			{#if account.isDemo}
-				<span class="rounded-full border px-2.5 py-1 text-xs font-medium">Mode Demo</span>
-			{/if}
 			{#if !onAgentPage}
 				<Button
 					variant="ghost"
@@ -95,14 +92,11 @@
 					<span class="sr-only">{agentOpen ? 'Sembunyikan agen' : 'Tampilkan agen'}</span>
 				</Button>
 			{/if}
-			<Button variant="ghost" size="icon" class="size-11" onclick={toggleMode}>
+			<Button variant="ghost" size="icon" class="size-11" onclick={toggleThemeWithRipple}>
 				<Sun class="size-5 dark:hidden" />
 				<Moon class="hidden size-5 dark:block" />
 				<span class="sr-only">Ganti mode terang atau gelap</span>
 			</Button>
-			<form method="POST" action="/logout">
-				<Button type="submit" variant="ghost" class="h-11">Keluar</Button>
-			</form>
 		</header>
 
 		<main
