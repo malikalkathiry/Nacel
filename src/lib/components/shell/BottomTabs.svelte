@@ -35,8 +35,8 @@
 			{href}
 			aria-current={active ? 'page' : undefined}
 			class={cn(
-				'flex h-16 flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted-foreground',
-				active && 'font-medium text-primary'
+				'flex h-16 flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted-foreground transition-[color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:text-foreground active:scale-95',
+				active && 'font-medium text-primary hover:text-primary'
 			)}
 		>
 			<span class="relative">
