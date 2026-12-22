@@ -7,9 +7,9 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async ({ locals, url }) => {
 	const session = locals.session;
 	if (!session) error(401);
+	wakeWorker(config.workerWakeUrl);
 	const state = await locals.withWorkspace((db) =>
 		chatState(db, session.userId, url.searchParams.get('thread'))
 	);
-	if (state.run?.status === 'antre') wakeWorker(config.workerWakeUrl);
 	return json(state);
 };

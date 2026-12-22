@@ -29,6 +29,7 @@ const message = z.object({
 
 export const load: PageServerLoad = ({ locals, depends, url }) => {
 	depends('app:agen');
+	wakeWorker(config.workerWakeUrl);
 	const session = locals.session!;
 	return locals.withWorkspace((db) =>
 		chatState(db, session.userId, url.searchParams.get('thread'))
@@ -73,7 +74,7 @@ export const actions: Actions = {
 			return enqueued;
 		});
 		if (!result.ok) return fail(409, { message: refusalMessages[result.reason] });
-		wakeWorker(config.workerWakeUrl);
+		wakeWorker(config.workerWakeUrl, true);
 		return { queued: true };
 	},
 	hide: async ({ request, locals }) => {

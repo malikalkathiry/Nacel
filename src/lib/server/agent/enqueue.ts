@@ -81,7 +81,12 @@ export async function circuitRemainingSeconds(db: Database) {
 	return Number(result.rows[0].remaining);
 }
 
-export function wakeWorker(url: string | undefined) {
+let lastWakeAt = 0;
+
+export function wakeWorker(url: string | undefined, force = false) {
 	if (!url) return;
+	const now = Date.now();
+	if (!force && now - lastWakeAt < 15_000) return;
+	lastWakeAt = now;
 	void fetch(url, { method: 'GET', signal: AbortSignal.timeout(5_000) }).catch(() => {});
 }
