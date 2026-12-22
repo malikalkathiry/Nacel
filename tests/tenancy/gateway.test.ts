@@ -149,6 +149,7 @@ describe('aksi R2 dan persetujuan', () => {
 		const productId = await createProduct(t);
 		const proposal = await stockProposal(t, productId, '25');
 		expect(await movementCount(t, productId)).toHaveLength(0);
+		expect(proposal.impacts[0]).toMatch(/: \+25 .*\(Stok 0 → 25\)$/);
 
 		const decide = (hash: string, actor: Actor = t.user) =>
 			t.run((db) =>
@@ -565,6 +566,8 @@ describe('paritas registri aksi', () => {
 			'deal.move_stage',
 			'product.create',
 			'product.set_price',
+			'product.archive',
+			'catalog.archive_products',
 			'poster.create_draft',
 			'poster.update_slots',
 			'poster.approve',

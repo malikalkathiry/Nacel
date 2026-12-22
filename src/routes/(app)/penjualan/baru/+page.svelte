@@ -208,7 +208,7 @@
 					<Textarea id="so-catatan" name="note" maxlength={500} rows={2} />
 				</Field>
 				<p class="text-right text-sm font-medium tabular-nums">
-					Total (dihitung server): {formatRupiah(total)}
+					Total: {formatRupiah(total)}
 				</p>
 			{/snippet}
 		</ActionForm>

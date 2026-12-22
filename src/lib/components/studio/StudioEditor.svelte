@@ -3,7 +3,9 @@
 	import { deserialize } from '$app/forms';
 	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { DropdownMenu } from 'bits-ui';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical';
 	import Download from '@lucide/svelte/icons/download';
 	import PanelRightClose from '@lucide/svelte/icons/panel-right-close';
 	import PanelRightOpen from '@lucide/svelte/icons/panel-right-open';
@@ -342,7 +344,7 @@
 			}
 			if (result.type === 'success') {
 				histState = markOwnVersionBump($state.snapshot(histState), sentVersion + 1);
-				feedback = 'Render PNG dimasukkan ke antrean worker.';
+				feedback = 'Render PNG masuk antrean.';
 				await invalidate('studio:detail');
 			}
 		} finally {
@@ -647,7 +649,7 @@
 			{#if poster.status === 'draf' || poster.status === 'gagal' || dirty}
 				<Button
 					type="button"
-					variant="outline"
+					variant={poster.status === 'disetujui' ? 'outline' : 'default'}
 					class="h-10"
 					disabled={saving || rendering || isBusyRender}
 					onclick={() => void triggerRender()}
@@ -685,7 +687,7 @@
 				</Button>
 			{:else}
 				<Button type="button" variant="outline" class="h-10" onclick={downloadClientPng}>
-					<Download class="size-4" /> Ekspor PNG
+					<Download class="size-4" /> Unduh PNG
 				</Button>
 			{/if}
 
@@ -710,17 +712,39 @@
 					<span class="sr-only">Tampilkan agen</span>
 				{/if}
 			</Button>
-			<Button
-				type="button"
-				variant="destructive"
-				class="h-10"
-				disabled={saving || rendering || poster.status === 'merender'}
-				onclick={() => {
-					deleteOpen = true;
-				}}
-			>
-				<Trash2 class="size-4" /> Hapus desain
-			</Button>
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger>
+					{#snippet child({ props })}
+						<Button
+							{...props}
+							type="button"
+							variant="outline"
+							size="icon"
+							class="size-10"
+							aria-label="Aksi lain desain"
+						>
+							<EllipsisVertical class="size-4" />
+						</Button>
+					{/snippet}
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Portal>
+					<DropdownMenu.Content
+						align="end"
+						sideOffset={4}
+						class="z-50 min-w-44 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
+					>
+						<DropdownMenu.Item
+							disabled={saving || rendering || poster.status === 'merender'}
+							class="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm text-destructive outline-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-destructive/10"
+							onSelect={() => {
+								deleteOpen = true;
+							}}
+						>
+							<Trash2 class="size-4" /> Hapus desain
+						</DropdownMenu.Item>
+					</DropdownMenu.Content>
+				</DropdownMenu.Portal>
+			</DropdownMenu.Root>
 		</div>
 	</header>
 

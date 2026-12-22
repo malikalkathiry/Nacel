@@ -15,12 +15,15 @@
 		path === '/kas' ? page.url.pathname === '/kas' : page.url.pathname.startsWith(path);
 </script>
 
-<nav class="flex gap-1 overflow-x-auto border-b px-4 md:px-8" aria-label="Bagian kas">
+<nav
+	class="flex flex-wrap gap-x-1 border-b px-4 min-[400px]:flex-nowrap min-[400px]:overflow-x-auto md:px-8"
+	aria-label="Bagian kas"
+>
 	{#each tabs as tab (tab.path)}
 		<a
 			href={tab.href}
 			aria-current={isCurrent(tab.path) ? 'page' : undefined}
-			class="flex h-11 shrink-0 items-center border-b-2 px-3 text-sm font-medium {isCurrent(
+			class="flex h-11 shrink-0 items-center border-b-2 px-2 text-sm font-medium min-[400px]:px-3 {isCurrent(
 				tab.path
 			)
 				? 'border-primary text-foreground'

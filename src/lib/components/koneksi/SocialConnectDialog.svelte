@@ -43,9 +43,9 @@
 	const platformRequirements: Record<SocialOAuthPlatform, string> = {
 		instagram:
 			'Wajib akun Instagram Kreator atau Bisnis (akun profesional, bukan akun pribadi). Tidak memerlukan Facebook Page.',
-		threads: 'Masuk dengan akun Threads Anda.',
-		facebook: 'Masuk memakai akun Facebook yang menjadi pengelola (admin) Facebook Page toko Anda.',
-		tiktok: 'Masuk memakai akun TikTok Bisnis atau Kreator yang ingin Anda pantau atau jadwalkan.'
+		threads: 'Masuk dengan akun Threads-mu.',
+		facebook: 'Masuk memakai akun Facebook yang menjadi pengelola (admin) Facebook Page tokomu.',
+		tiktok: 'Masuk memakai akun TikTok Bisnis atau Kreator yang ingin kamu pantau atau jadwalkan.'
 	};
 
 	const activePlatform = $derived<SocialOAuthPlatform>(
@@ -157,7 +157,7 @@
 						<p class="mt-2">
 							Kata sandi media sosial tidak disimpan di Nacel. Izin yang diberikan hanya dipakai
 							untuk memantau kanal dan menyiapkan jadwal posting (penjadwalan selalu menunggu
-							persetujuan Anda).
+							persetujuanmu).
 						</p>
 					</div>
 

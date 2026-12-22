@@ -39,7 +39,7 @@
 			<h1 class="text-2xl font-semibold tracking-tight">{title}</h1>
 			<p class="text-sm text-muted-foreground">{description}</p>
 		</div>
-		{#if actions}
+		{#if actions && hasData}
 			<div class="flex flex-wrap gap-2">{@render actions()}</div>
 		{/if}
 	</header>

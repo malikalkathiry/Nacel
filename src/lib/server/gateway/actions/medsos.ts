@@ -462,7 +462,7 @@ const socialChannelSetStatus = define({
 			]);
 			if (!hasSession && activeCompanions.length === 0) {
 				throw new ActionError(
-					'Sesi browser atau pendamping lokal belum tersambung; sambungkan lewat komputer Anda terlebih dahulu'
+					'Sesi browser atau pendamping lokal belum tersambung; sambungkan lewat komputermu terlebih dahulu'
 				);
 			}
 		}

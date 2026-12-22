@@ -31,7 +31,7 @@
 		workerStateClasses,
 		workerStateLabels
 	} from '#lib/connections/connectors.js';
-	import { dateLabel, formatDateTime } from '#lib/format.js';
+	import { dateLabel, formatDateTime, formatElapsed } from '#lib/format.js';
 	import {
 		socialChannelSettableStatuses,
 		socialChannelStatusClasses,
@@ -305,19 +305,21 @@
 			<section class="flex flex-col gap-3 rounded-xl border bg-card p-5">
 				<div class="flex items-center gap-2">
 					<Server class="size-5 text-muted-foreground" />
-					<h2 class="text-base font-semibold">Layanan Agen &amp; Worker</h2>
+					<h2 class="text-base font-semibold">Layanan agen</h2>
 				</div>
 				<Separator />
 				<div class="flex flex-col gap-3 text-sm">
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<div class="flex flex-col gap-0.5">
-							<span class="font-medium">Worker antrean</span>
+							<span class="font-medium">Mesin agen</span>
 							<span class="text-xs text-muted-foreground">
 								{#if data.health.lastSeenAt}
 									Terakhir terlihat {formatDateTime(data.health.lastSeenAt)}
-									{data.health.ageSeconds !== null ? ` (${data.health.ageSeconds} dtk lalu)` : ''}
+									{data.health.ageSeconds !== null
+										? ` (${formatElapsed(data.health.ageSeconds)} lalu)`
+										: ''}
 								{:else}
-									Belum ada detak jantung dari worker
+									Mesin agen belum pernah terhubung
 								{/if}
 							</span>
 						</div>
@@ -332,14 +334,18 @@
 
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<div class="flex flex-col gap-0.5">
-							<span class="font-medium">Hermes &amp; model</span>
+							<span class="font-medium">Model AI agen</span>
 							<span class="text-xs text-muted-foreground">
 								{#if data.health.agentPaused}
 									Agen sedang dijeda oleh operator
 								{:else if data.health.circuitSeconds > 0}
-									Pemutus sirkuit aktif ({data.health.circuitSeconds} dtk)
-								{:else if data.health.hermesCheckedAt}
+									Penyedia model AI sedang penuh, agen aktif lagi dalam {formatElapsed(
+										data.health.circuitSeconds
+									)}
+								{:else if data.health.hermesCheckedAt && data.health.hermesState !== 'belum_dicek'}
 									Diperiksa {formatDateTime(data.health.hermesCheckedAt)}
+								{:else if data.health.lastSeenAt}
+									Belum ada eksekusi sejak mesin agen terakhir dinyalakan
 								{:else}
 									Menunggu eksekusi pertama
 								{/if}
@@ -356,8 +362,8 @@
 
 					{#if data.health.workerState !== 'aktif'}
 						<p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-							Stok, PO, Penjualan, Kas, Persetujuan, dan Audit tetap berfungsi normal walaupun
-							worker/Hermes sedang tidak aktif.
+							Stok, PO, Penjualan, Kas, Persetujuan, dan Audit tetap berfungsi normal walaupun mesin
+							agen sedang tidak aktif.
 						</p>
 					{/if}
 				</div>
@@ -485,8 +491,8 @@
 						<div class="flex flex-col gap-0.5">
 							<span class="font-medium">API resmi bank / payment gateway</span>
 							<span class="text-xs text-muted-foreground">
-								Belum tersedia di v1. Pengiriman atau mutasi keluar tidak bisa dilakukan otomatis oleh
-								agen.
+								Belum tersedia di v1. Pengiriman atau mutasi keluar tidak bisa dilakukan otomatis
+								oleh agen.
 							</span>
 						</div>
 						<span
@@ -667,7 +673,7 @@
 											{#if ch.status === 'perlu_verifikasi'}
 												<p class="text-xs text-orange-700 dark:text-orange-300">
 													Verifikasi dibutuhkan: {ch.browserCheckpointReason ??
-														'Selesaikan checkpoint di browser pendamping Anda (--login) lalu coba lagi.'}
+														'Selesaikan checkpoint di browser pendampingmu (--login) lalu coba lagi.'}
 												</p>
 											{:else if ch.companionStatusReason}
 												<p class="text-xs text-muted-foreground">
@@ -690,7 +696,9 @@
 											<p class="text-xs text-amber-700 dark:text-amber-300">{ch.note}</p>
 										{/if}
 										<p class="text-xs text-muted-foreground">
-											Jadwal posting (perlu persetujuan): {ch.allowSchedulePosts ? 'Diizinkan' : 'Nonaktif'}
+											Jadwal posting (perlu persetujuan): {ch.allowSchedulePosts
+												? 'Diizinkan'
+												: 'Nonaktif'}
 											{#if ch.monitorWeeklyInsights || ch.monitorComments || ch.monitorMentions}
 												· Pantauan aktif
 											{/if}

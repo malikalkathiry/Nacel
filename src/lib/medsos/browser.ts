@@ -16,7 +16,7 @@ export const MEDSOS_BROWSER_LIMITS = {
 } as const;
 
 export const BROWSER_EXPERIMENT_WARNING =
-	'Mode ini berjalan langsung di browser perangkat Anda tanpa API resmi. Pastikan perangkat dan browser tetap menyala (aktif) selama mode ini digunakan.';
+	'Mode ini berjalan langsung di browser perangkatmu tanpa API resmi. Pastikan perangkat dan browser tetap menyala (aktif) selama mode ini digunakan.';
 
 export function medsosBrowserSecretKind(channelId: string) {
 	return `medsos_browser:${channelId}`;

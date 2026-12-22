@@ -18,7 +18,7 @@ export const MEDSOS_COMPANION_LIMITS = {
 } as const;
 
 export const COMPANION_EXPERIMENT_WARNING =
-	'Eksperimen pendamping lokal: browser berjalan di komputer Anda (harus tetap menyala saat bacaan berjalan) dan Meta atau TikTok dapat membatasi atau memblokir akun. Belum terbukti terhadap Instagram sungguhan.';
+	'Eksperimen pendamping lokal: browser berjalan di komputermu (harus tetap menyala saat bacaan berjalan) dan Meta atau TikTok dapat membatasi atau memblokir akun. Belum terbukti terhadap Instagram sungguhan.';
 
 export const companionPairingBodySchema = z
 	.object({
@@ -79,7 +79,7 @@ export function validateIsolatedCompanionProfilePath(profilePath: string): strin
 	for (const seg of segments) {
 		if (forbiddenDailyBrowserPathSegments.has(seg)) {
 			throw new Error(
-				'Pendamping wajib memakai profil browser khusus Nacel, bukan profil browser harian Anda.'
+				'Pendamping wajib memakai profil browser khusus Nacel, bukan profil browser harianmu.'
 			);
 		}
 	}

@@ -28,19 +28,26 @@
 	let agentOpen = $state(false);
 	let sidebarOpen = $state(true);
 	const onAgentPage = $derived(page.url.pathname === resolve('/(app)/agen'));
+	const onStudioEditor = $derived(page.route.id === '/(app)/studio/[id]');
+	let editorSidebarOpen = $state(false);
+	const showSidebar = $derived(onStudioEditor ? editorSidebarOpen : sidebarOpen);
 
 	onMount(() => {
 		sidebarOpen = localStorage.getItem(sidebarStorageKey) !== '0';
 	});
 
 	function setSidebar(open: boolean) {
+		if (onStudioEditor) {
+			editorSidebarOpen = open;
+			return;
+		}
 		sidebarOpen = open;
 		localStorage.setItem(sidebarStorageKey, open ? '1' : '0');
 	}
 </script>
 
 <div class="flex min-h-dvh flex-col bg-background md:h-dvh md:flex-row md:gap-2 md:p-2">
-	{#if sidebarOpen}
+	{#if showSidebar}
 		<aside
 			class="hidden w-64 shrink-0 overflow-hidden rounded-2xl border bg-sidebar md:block"
 			aria-label="Navigasi"
@@ -55,7 +62,7 @@
 		<header
 			class="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-card px-4 pt-[env(safe-area-inset-top)] md:static"
 		>
-			{#if !sidebarOpen}
+			{#if !showSidebar}
 				<Button
 					variant="ghost"
 					size="icon"

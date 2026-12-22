@@ -14,14 +14,14 @@
 
 	<section class="flex flex-col gap-3 rounded-xl border bg-card p-6 text-sm leading-relaxed">
 		<p>
-			Untuk menghapus data sambungan media sosial dan token OAuth Anda dari Nacel, masuk ke
-			workspace Anda lalu ikuti langkah berikut:
+			Untuk menghapus data sambungan media sosial dan token OAuth-mu dari Nacel, masuk ke
+			workspace-mu lalu ikuti langkah berikut:
 		</p>
 		<ol class="list-decimal space-y-1.5 pl-5">
 			<li>Buka menu <strong>Koneksi</strong> pada bagian <strong>Media sosial</strong>.</li>
 			<li>Nonaktifkan atau putuskan kanal media sosial yang terhubung.</li>
 			<li>
-				Anda juga dapat mencabut izin aplikasi langsung melalui pengaturan akun Meta/Instagram (<em>
+				Kamu juga bisa mencabut izin aplikasi langsung melalui pengaturan akun Meta/Instagram (<em>
 					Apps and websites
 				</em>).
 			</li>

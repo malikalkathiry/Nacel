@@ -44,9 +44,9 @@
 		<Dialog.Header class="px-5 pt-5 pr-14">
 			<Dialog.Title>Sambung pendamping lokal (browser perangkat)</Dialog.Title>
 			<Dialog.Description>
-				Login dilakukan langsung di browser profil khusus Nacel pada komputer Anda (terpisah dari
-				Chrome harian). Sesi tetap tersimpan di komputer Anda, dan perangkat harus tetap menyala
-				aktif saat mode ini dipakai.
+				Login dilakukan langsung di browser profil khusus Nacel pada komputermu (terpisah dari
+				Chrome harian). Sesi tetap tersimpan di komputermu, dan perangkat harus tetap menyala aktif
+				saat mode ini dipakai.
 			</Dialog.Description>
 		</Dialog.Header>
 
@@ -122,7 +122,7 @@
 								value={handleValue}
 								required
 								maxlength={120}
-								placeholder="@toko.anda"
+								placeholder="@toko.kamu"
 							/>
 						</Field>
 						<Field label="Nama tampilan (opsional)" id="browser-display-name">

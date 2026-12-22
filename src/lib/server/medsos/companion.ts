@@ -590,7 +590,7 @@ export async function handleCompanionResultRequest(input: {
 				if (parsed.data.outcome === 'local_config_error') {
 					const reason = (
 						parsed.data.reason ??
-						'Pendamping lokal belum siap (periksa instalasi Chromium di komputer Anda).'
+						'Pendamping lokal belum siap (periksa instalasi Chromium di komputermu).'
 					).slice(0, 300);
 					const alreadyRecorded =
 						existing.companionStatusReason === reason && existingDate === syncDate;

@@ -76,7 +76,7 @@
 							{poster.status === 'gagal'
 								? 'Render gagal'
 								: poster.status === 'antre'
-									? 'Menunggu worker…'
+									? 'Menunggu giliran render…'
 									: poster.status === 'merender'
 										? 'Sedang dirender…'
 										: poster.status === 'draf'

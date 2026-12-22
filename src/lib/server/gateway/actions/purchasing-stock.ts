@@ -437,16 +437,28 @@ const stockAdjust = define({
 		.refine((value) => value.reason !== 'rusak' || value.qtyDelta.startsWith('-')),
 	describe: async (params, db) => {
 		const [product] = await db
-			.select({ name: products.name, unit: products.unit })
+			.select({
+				name: products.name,
+				sku: products.sku,
+				unit: products.unit,
+				archivedAt: products.archivedAt,
+				onHand: sql<string>`COALESCE((SELECT sum(sm.qty_delta) FROM stock_movements sm WHERE sm.product_id = ${products.id}), 0)`
+			})
 			.from(products)
 			.where(eq(products.id, params.productId));
 		const label = params.reason === 'rusak' ? 'Catat barang rusak' : 'Sesuaikan stok';
 		const sign = params.qtyDelta.startsWith('-') ? '' : '+';
+		const stockLine = product
+			? `${product.name}${product.sku ? ` (${product.sku})` : ''}: ${sign}${params.qtyDelta} ${product.unit} (Stok ${Number(product.onHand)} → ${Number(product.onHand) + Number(params.qtyDelta)})`
+			: null;
 		return {
 			summary:
 				`${label}: ${product?.name ?? 'produk'}, ${sign}${params.qtyDelta} ${product?.unit ?? ''}`.trim(),
 			impacts: [
-				'Mengubah angka stok produk ini.',
+				...(stockLine ? [stockLine] : []),
+				...(product?.archivedAt
+					? ['Produk ini sudah diarsipkan, jadi usulan akan gagal bila disetujui.']
+					: []),
 				'Tercatat sebagai pergerakan baru di buku stok, bukan menimpa angka lama.'
 			]
 		};

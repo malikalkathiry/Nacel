@@ -2,6 +2,8 @@
 	import History from '@lucide/svelte/icons/history';
 	import ShieldAlert from '@lucide/svelte/icons/shield-alert';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
+	import { resolve } from '$app/paths';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import { actorLabels, eventLabels, formatDateTime } from '#lib/format.js';
 	import type { PageData } from './$types';
 
@@ -70,5 +72,19 @@
 				</li>
 			{/each}
 		</ol>
+		{#if data.events.length < data.chain.checked}
+			<div class="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+				<span>{data.events.length} terbaru dari {data.chain.checked} peristiwa</span>
+				{#if data.events.length < data.maxShown}
+					<Button
+						variant="outline"
+						href={`${resolve('/(app)/audit')}?tampil=${data.events.length + data.pageSize}`}
+						data-sveltekit-noscroll
+					>
+						Muat {Math.min(data.pageSize, data.chain.checked - data.events.length)} sebelumnya
+					</Button>
+				{/if}
+			</div>
+		{/if}
 	{/if}
 </div>

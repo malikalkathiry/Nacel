@@ -16,7 +16,7 @@
 
 <ModulePage
 	title="Staf"
-	description="Orang yang bekerja di usaha Anda dan diberi shift. Staf bukan pengguna aplikasi."
+	description="Orang yang bekerja di usahamu dan diberi shift. Staf bukan pengguna aplikasi."
 	emptyTitle="Belum ada staf"
 	emptyDescription="Tambahkan staf pertama, lalu atur shiftnya di Roster."
 	icon={UserRound}

@@ -89,9 +89,9 @@
 
 <ModulePage
 	title="Impor laporan penjualan"
-	description="Unggah CSV/TSV laporan Seller Center, petakan kolom, lalu komit menjadi pesanan."
+	description="Unggah CSV/TSV laporan Seller Center, petakan kolom, lalu simpan jadi pesanan."
 	emptyTitle="Belum ada impor laporan"
-	emptyDescription="Unggah berkas CSV atau TSV (maks 2 MB, 500 baris) untuk mengimpor pesanan marketplace secara idempoten."
+	emptyDescription="Unggah berkas CSV atau TSV (maks 2 MB, 500 baris) Pesanan yang sudah pernah diimpor tidak tercatat dua kali."
 	icon={FileSpreadsheet}
 	hasData={hasAnyData}
 >

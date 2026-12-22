@@ -376,7 +376,7 @@
 		{#snippet fields()}
 			<input type="hidden" name="reconciliationId" value={reconciliationId} />
 			<p class="text-sm text-muted-foreground">
-				Anda dapat membuka sesi baru kapan saja untuk periode ini.
+				Kamu bisa membuka sesi baru kapan saja untuk periode ini.
 			</p>
 		{/snippet}
 	</ActionSheet>

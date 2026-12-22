@@ -47,9 +47,9 @@
 
 <ModulePage
 	title="Identitas kanal"
-	description="Tautkan username kanal tidak tersensor ke kontak pelanggan."
+	description="Tautkan username kanal yang lengkap (tanpa tanda bintang) ke kontak pelanggan."
 	emptyTitle="Belum ada identitas kanal"
-	emptyDescription="Tautkan username Shopee, Tokopedia, atau TikTok Shop yang tidak tersensor agar impor pesanan berikutnya otomatis tertaut ke kontak."
+	emptyDescription="Tautkan username Shopee, Tokopedia, atau TikTok Shop yang lengkap (tanpa tanda bintang) agar impor pesanan berikutnya otomatis tertaut ke kontak."
 	icon={Link2}
 	hasData={data.identities.length > 0 || hasActiveFilters}
 >

@@ -64,6 +64,13 @@ export const poStatusLabels: Record<string, string> = {
 
 export const formatRupiah = (value: number) => `Rp${new Intl.NumberFormat('id-ID').format(value)}`;
 
+export const formatElapsed = (seconds: number) =>
+	seconds < 60
+		? `${seconds} detik`
+		: seconds < 3600
+			? `${Math.floor(seconds / 60)} menit`
+			: `${Math.floor(seconds / 3600)} jam`;
+
 export const poStatusClasses: Record<string, string> = {
 	draf: 'bg-muted text-muted-foreground',
 	dipesan: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
@@ -108,7 +115,7 @@ export const posterErrorLabels: Record<string, string> = {
 	gambar_rusak: 'Gambar kanvas tidak bisa dibaca.',
 	font_hilang: 'Berkas font render tidak ditemukan.',
 	font_gagal: 'Font render gagal dimuat.',
-	worker_mati: 'Mesin render tidak menjawab. Coba render ulang.',
-	antre_kedaluwarsa: 'Render tidak dimulai. Pastikan worker menyala, lalu render ulang.',
+	worker_mati: 'Mesin agen tidak menjawab. Coba render ulang.',
+	antre_kedaluwarsa: 'Render tidak dimulai. Cek status mesin agen di Koneksi, lalu render ulang.',
 	tak_terduga: 'Terjadi kesalahan tak terduga.'
 };

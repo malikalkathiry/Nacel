@@ -119,7 +119,7 @@
 						</span>
 					{:else}
 						<span class="text-sm text-muted-foreground" role="status">
-							{poster.status === 'antre' ? 'Menunggu worker…' : 'Sedang dirender…'}
+							{poster.status === 'antre' ? 'Menunggu giliran render…' : 'Sedang dirender…'}
 						</span>
 					{/if}
 				</div>

@@ -117,7 +117,7 @@
 
 <ModulePage
 	title="Medsos & engagement"
-	description="Jadwal posting dan kanal media sosial (simulasi jadwal internal; tanpa posting keluar)."
+	description="Susun jadwal posting dan kanal media sosial. Nacel tidak memposting ke medsos secara otomatis."
 	emptyTitle="Belum ada kanal medsos"
 	emptyDescription="Sambungkan kanal media sosial lewat menu Koneksi untuk mulai menyusun draf dan jadwal posting."
 	icon={Megaphone}
@@ -259,9 +259,6 @@
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<div>
 						<h2 class="text-sm font-semibold">Hasil pantauan kanal</h2>
-						<p class="text-xs text-muted-foreground">
-							Hanya menampilkan data nyata dari basis data; tanpa angka perkiraan atau simulasi.
-						</p>
 					</div>
 					<span class="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
 						{activeChannelsCount} aktif · {schedulableChannelsCount} siap jadwal (perlu persetujuan)
@@ -287,8 +284,8 @@
 				</div>
 				<div class="rounded-lg border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground">
 					{#if activeChannelsCount === 0}
-						Belum ada kanal aktif tersambung. Sambungkan akun resmi di Koneksi untuk mulai menjadwalkan
-						posting dan memantau engagement.
+						Belum ada kanal aktif tersambung. Sambungkan akun resmi di Koneksi untuk mulai
+						menjadwalkan posting dan memantau engagement.
 					{:else if monitoringEnabledCount === 0}
 						Kanal tersambung siap dipakai untuk membuat draf dan menjadwalkan posting. Aktifkan izin
 						pantauan di <span class="font-medium text-foreground">Atur pantauan</span> jika ingin menarik
