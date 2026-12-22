@@ -36,6 +36,9 @@
 		data.sessions.some((s) => s.accountId === accountFilter && s.status === 'draf')
 	);
 	const active = $derived(data.activeSession);
+	const toggleAction = $derived(
+		active ? `?rekening=${active.accountId}&sesi=${active.id}&/toggle` : '?/toggle'
+	);
 	const canComplete = $derived(Boolean(active && active.status === 'draf' && active.diffIdr === 0));
 
 	function selectAccount(rekening: string) {
@@ -188,7 +191,7 @@
 								<tr>
 									<td class="px-4 py-2">
 										{#if active.status === 'draf'}
-											<form method="POST" action="?/toggle" use:enhance={withIdempotencyKey}>
+											<form method="POST" action={toggleAction} use:enhance={withIdempotencyKey}>
 												<input type="hidden" name="reconciliationId" value={active.id} />
 												<input type="hidden" name="transactionId" value={item.id} />
 												<input
@@ -254,7 +257,7 @@
 								</p>
 							</div>
 							{#if active.status === 'draf'}
-								<form method="POST" action="?/toggle" use:enhance={withIdempotencyKey}>
+								<form method="POST" action={toggleAction} use:enhance={withIdempotencyKey}>
 									<input type="hidden" name="reconciliationId" value={active.id} />
 									<input type="hidden" name="transactionId" value={item.id} />
 									<input type="hidden" name="checked" value={item.checked ? 'false' : 'true'} />
