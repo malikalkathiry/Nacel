@@ -284,6 +284,19 @@
 			</Field>
 		{/snippet}
 	</ActionSheet>
+	<ActionSheet
+		label="Hapus"
+		variant="outline"
+		size="sm"
+		title={`Hapus ${product.name}`}
+		description="Produk akan diarsipkan dan disembunyikan dari daftar aktif. Riwayat stok, PO, dan penjualan tetap aman."
+		action="?/archiveProduct"
+		submitLabel="Hapus produk"
+	>
+		{#snippet fields()}
+			<input type="hidden" name="productId" value={product.id} />
+		{/snippet}
+	</ActionSheet>
 {/snippet}
 
 {#snippet addProduct()}

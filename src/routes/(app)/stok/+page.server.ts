@@ -46,5 +46,6 @@ export const actions: Actions = {
 			}),
 			{ qtyDelta: 'qty', reason: 'direction' }
 		),
-	importProducts: (event) => handleCatalogImportAction(event, 'catalog.import_products')
+	importProducts: (event) => handleCatalogImportAction(event, 'catalog.import_products'),
+	archiveProduct: (event) => handleUserForm(event, 'product.archive')
 };

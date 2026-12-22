@@ -91,6 +91,52 @@ const productSetPrice = define({
 	}
 });
 
+const productArchive = define({
+	type: 'product.archive',
+	risk: 'R2',
+	schema: z.object({ productId: z.uuid() }).strict(),
+	baseTargets: (params) => [{ table: 'products', id: params.productId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ name: products.name })
+			.from(products)
+			.where(eq(products.id, params.productId));
+		return {
+			summary: `Arsipkan produk "${row?.name ?? 'produk'}"`,
+			impacts: [
+				'Produk disembunyikan dari daftar aktif dan tidak bisa dipilih di PO atau pesanan baru. Riwayat transaksi lama tetap tersimpan.'
+			]
+		};
+	},
+	execute: async (db, params, context) => {
+		const [before] = await db
+			.select({ id: products.id, archivedAt: products.archivedAt })
+			.from(products)
+			.where(
+				and(
+					eq(products.workspaceId, context.workspaceId),
+					eq(products.id, params.productId),
+					sql`${products.archivedAt} IS NULL`
+				)
+			);
+		if (!before) throw new ActionError('Produk tidak ditemukan atau sudah diarsipkan');
+		await db
+			.update(products)
+			.set({
+				archivedAt: sql`now()`,
+				version: sql`${products.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(and(eq(products.workspaceId, context.workspaceId), eq(products.id, params.productId)));
+		return {
+			entityType: 'product',
+			entityId: params.productId,
+			before: { archivedAt: null },
+			after: { archivedAt: 'now' }
+		};
+	}
+});
+
 const slotValues = z.record(z.string(), z.unknown());
 
 function slotSchema<Shape extends { templateKey: string; slotValues: Record<string, unknown> }>(
@@ -818,6 +864,7 @@ const studioDeleteDesign = define({
 export const catalogStudioActions: ActionDefinition[] = [
 	productCreate,
 	productSetPrice,
+	productArchive,
 	posterCreateDraft,
 	posterUpdateSlots,
 	posterApprove,
