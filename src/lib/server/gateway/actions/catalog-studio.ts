@@ -482,7 +482,9 @@ const studioCreateDesign = define({
 				.max(STUDIO_LIMITS.maxHeight)
 				.default(1350),
 			backgroundColor: hexColorSchema.default('#F6F1E7'),
-			templateKey: z.enum(['canvas-v1', 'promo-feed', 'promo-story']).default('canvas-v1')
+			templateKey: z.enum(['canvas-v1', 'promo-feed', 'promo-story']).default('canvas-v1'),
+			ops: studioOpsBatchSchema.optional(),
+			autoRender: z.boolean().optional()
 		})
 		.strict()
 		.refine((p) => p.width * p.height <= STUDIO_LIMITS.maxTotalPixels, {
@@ -491,15 +493,25 @@ const studioCreateDesign = define({
 		}),
 	describe: (params) => ({
 		summary: `Buat desain kanvas Studio "${params.title}" (${params.width}x${params.height})`,
-		impacts: ['Menyimpan draf desain kanvas baru di Studio. Tidak memposting ke medsos.']
+		impacts: [
+			params.autoRender
+				? 'Menyimpan desain kanvas baru dan langsung mengantrekan render PNG. Tidak memposting ke medsos.'
+				: 'Menyimpan draf desain kanvas baru di Studio. Tidak memposting ke medsos.'
+		]
 	}),
 	execute: async (db, params, context) => {
-		const scene = createStarterScene(params.templateKey, {
+		let scene = createStarterScene(params.templateKey, {
 			width: params.width,
 			height: params.height,
 			backgroundColor: params.backgroundColor,
 			title: params.title
 		});
+		if (params.ops && params.ops.length > 0) {
+			const applied = applyStudioOps(scene, params.ops);
+			if (!applied.ok) throw new ActionError(applied.error);
+			scene = applied.scene;
+		}
+		await validateSceneAssetsInDb(db, context.workspaceId, scene);
 		const [row] = await db
 			.insert(posters)
 			.values({
@@ -508,10 +520,15 @@ const studioCreateDesign = define({
 				templateKey: params.templateKey,
 				slotValues: {},
 				scene,
-				status: 'draf',
+				status: params.autoRender ? 'antre' : 'draf',
 				...provenance(context)
 			})
-			.returning({ id: posters.id, title: posters.title, version: posters.version });
+			.returning({
+				id: posters.id,
+				title: posters.title,
+				version: posters.version,
+				status: posters.status
+			});
 		return {
 			entityType: 'poster',
 			entityId: row.id,
@@ -519,8 +536,10 @@ const studioCreateDesign = define({
 			after: {
 				title: row.title,
 				version: row.version,
+				status: row.status,
 				width: scene.width,
-				height: scene.height
+				height: scene.height,
+				layerCount: scene.layers.length
 			}
 		};
 	}
@@ -541,7 +560,8 @@ const studioApplyOps = define({
 			posterId: z.uuid(),
 			expectedVersion: z.number().int().min(1),
 			ops: studioOpsBatchSchema,
-			title: text(120).optional()
+			title: text(120).optional(),
+			autoRender: z.boolean().optional()
 		})
 		.strict(),
 	baseTargets: (params) => [{ table: 'posters', id: params.posterId }],
@@ -620,13 +640,20 @@ const studioApplyOps = define({
 			throw new ActionError('Konflik versi desain. Muat ulang versi terbaru.');
 		}
 
+		if (params.autoRender) {
+			await db
+				.update(posters)
+				.set({ status: 'antre', errorCode: null, updatedAt: sql`now()` })
+				.where(and(eq(posters.workspaceId, context.workspaceId), eq(posters.id, row.id)));
+		}
+
 		return {
 			entityType: 'poster',
 			entityId: row.id,
 			before: { version: row.version, status: row.status },
 			after: {
 				version: nextVersion,
-				status: 'draf',
+				status: params.autoRender ? 'antre' : 'draf',
 				layerCount: applied.scene.layers.length
 			}
 		};
