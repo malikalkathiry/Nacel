@@ -325,6 +325,30 @@ export const actions: Actions = {
 		);
 		return { done: 'Sambungan Figma diputuskan.' };
 	},
+	disconnectSocialOAuth: async (event) => {
+		const session = event.locals.session;
+		if (!session) redirect(303, '/masuk');
+		const formData = await event.request.clone().formData();
+		const rawChannelId = formData.get('channelId');
+		const channelId = typeof rawChannelId === 'string' ? rawChannelId : '';
+		if (z.uuid().safeParse(channelId).success) {
+			await event.locals.withWorkspace((db) =>
+				db
+					.delete(workspaceSecrets)
+					.where(
+						and(
+							eq(workspaceSecrets.workspaceId, session.workspaceId),
+							eq(workspaceSecrets.kind, `social_oauth:${channelId}`)
+						)
+					)
+			);
+		}
+		return handleUserForm(event, 'social_channel.set_status', ({ channelId: id }) => ({
+			channelId: id,
+			status: 'nonaktif',
+			note: 'Sambungan OAuth diputuskan.'
+		}));
+	},
 	selectPage: (event) => handleUserForm(event, 'social_channel.select_page'),
 	setChannelStatus: (event) =>
 		handleUserForm(event, 'social_channel.set_status', ({ channelId, status, note }) => ({

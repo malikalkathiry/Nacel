@@ -388,7 +388,7 @@
 						onchange={() => void applyQuery({ kanal: channelFilter })}
 					>
 						<option value="">Semua kanal</option>
-						{#each data.channels as ch (ch.id)}
+						{#each visibleChannels as ch (ch.id)}
 							<option value={ch.id}>{ch.displayName}</option>
 						{/each}
 					</Select>
@@ -419,7 +419,7 @@
 							? 'Coba ubah kata kunci atau filter kanal dan status.'
 							: 'Buat draf posting pertama, tautkan poster Studio, lalu ajukan penjadwalan.'}
 					</p>
-					{#if !hasActiveFilters && data.channels.length > 0}
+					{#if !hasActiveFilters && visibleChannels.length > 0}
 						{@render addPostSheet()}
 					{/if}
 				</section>

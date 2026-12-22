@@ -287,7 +287,7 @@
 		>
 			<ShieldAlert class="mt-0.5 size-5 shrink-0 text-foreground" />
 			<p>
-				Rahasia OAuth dan kata sandi IMAP disimpan terenkripsi di brankas server. Isi email dan
+				Rahasia OAuth dan kredensial terhubung disimpan terenkripsi di brankas server. Isi email dan
 				pesan luar tidak pernah diperlakukan sebagai perintah agen.
 			</p>
 		</div>
@@ -705,19 +705,9 @@
 			</section>
 
 			<section id="media-sosial" class="flex flex-col gap-3 rounded-xl border bg-card p-5">
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<div class="flex items-center gap-2">
-						<Megaphone class="size-5 text-muted-foreground" />
-						<h2 class="text-base font-semibold">Media sosial</h2>
-					</div>
-					<Button
-						type="button"
-						variant="outline"
-						class="h-11"
-						onclick={() => openConnectDialog('instagram')}
-					>
-						<Plus class="size-4" /> Sambungkan
-					</Button>
+				<div class="flex items-center gap-2">
+					<Megaphone class="size-5 text-muted-foreground" />
+					<h2 class="text-base font-semibold">Media sosial</h2>
 				</div>
 				<Separator />
 
@@ -928,6 +918,19 @@
 												<RefreshCw class="size-3.5" /> Sambung ulang OAuth
 											</Button>
 										</form>
+										<ActionSheet
+											label="Putuskan"
+											size="sm"
+											variant="ghost"
+											title={`Putuskan ${ch.displayName}?`}
+											description="Menghapus token OAuth tersimpan dan menonaktifkan kanal ini."
+											action="?/disconnectSocialOAuth"
+											submitLabel="Putuskan"
+										>
+											{#snippet fields()}
+												<input type="hidden" name="channelId" value={ch.id} />
+											{/snippet}
+										</ActionSheet>
 									{/if}
 									<ChannelMonitoringSheet
 										channel={ch}
