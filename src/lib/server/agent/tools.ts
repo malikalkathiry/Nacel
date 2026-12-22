@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq, ilike, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/context.js';
 import {
@@ -80,7 +80,7 @@ const schemas = {
 	list_suppliers: z.object({ search, limit }).strict(),
 	list_purchase_orders: z.object({ limit }).strict(),
 	list_posters: z.object({ limit }).strict(),
-	list_contacts: z.object({ search, limit }).strict(),
+	list_contacts: z.object({ search, limit, archived: z.boolean().optional() }).strict(),
 	get_contact: z.object({ contactId: z.uuid() }).strict(),
 	list_leads: z.object({ search, limit }).strict(),
 	get_lead: z.object({ leadId: z.uuid() }).strict(),
@@ -371,7 +371,7 @@ async function listContacts(db: Database, input: z.infer<typeof schemas.list_con
 		.from(contacts)
 		.where(
 			and(
-				isNull(contacts.archivedAt),
+				input.archived ? isNotNull(contacts.archivedAt) : isNull(contacts.archivedAt),
 				input.search ? ilike(contacts.name, `%${escapeLike(input.search)}%`) : undefined
 			)
 		)

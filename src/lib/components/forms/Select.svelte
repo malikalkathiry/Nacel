@@ -4,7 +4,7 @@
 
 	let {
 		children,
-		value = $bindable(''),
+		value = $bindable(),
 		...rest
 	}: Omit<HTMLSelectAttributes, 'value'> & { value?: string; children: Snippet } = $props();
 </script>

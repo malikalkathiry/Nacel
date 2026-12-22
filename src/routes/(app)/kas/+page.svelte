@@ -552,6 +552,7 @@
 			{:else}
 				<Field label="Kategori" id="cat-{trx.id}">
 					<Select id="cat-{trx.id}" name="categoryId" class="text-base md:text-sm" required>
+						<option value="" disabled selected>Pilih kategori</option>
 						{#each matchingCats as cat (cat.id)}
 							<option value={cat.id}>{cat.name}</option>
 						{/each}
@@ -592,6 +593,7 @@
 						class="text-base md:text-sm"
 						required
 					>
+						<option value="" disabled selected>Pilih transaksi</option>
 						{#each candidates as c (c.id)}
 							<option value={c.id}>{c.number} · {shortDate(c.trxDate)} · {c.description}</option>
 						{/each}

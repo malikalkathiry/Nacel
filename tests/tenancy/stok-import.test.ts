@@ -177,7 +177,7 @@ describe('impor CSV stok produk & pemasok (ledger, R1/R2, idempotensi, RLS)', ()
 			done?: string;
 			importSummary?: { updated: number };
 		};
-		expect(formRes.done).toContain('Impor CSV');
+		expect(formRes.done).toContain('Perbarui produk Kopi Arabika Premium (KP-001)');
 		expect(formRes.importSummary?.updated).toBe(1);
 
 		const [updatedKopi] = await a.run((db) =>

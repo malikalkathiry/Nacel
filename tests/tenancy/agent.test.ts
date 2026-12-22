@@ -404,6 +404,21 @@ describe('Tool API', () => {
 		const { token } = await a.start();
 		const list = await a.tool(token, 'list_contacts');
 		expect(JSON.stringify(list.body)).not.toContain('Rahasia B');
+		await b.run((db) =>
+			db
+				.update(contacts)
+				.set({ archivedAt: sql`now()` })
+				.where(eq(contacts.id, created[0].id))
+		);
+		await a.run((db) =>
+			db
+				.insert(contacts)
+				.values({ workspaceId: a.workspaceId, name: 'Arsip A', archivedAt: sql`now()` })
+		);
+		const archivedList = await a.tool(token, 'list_contacts', { archived: true });
+		expect(JSON.stringify(archivedList.body)).toContain('Arsip A');
+		expect(JSON.stringify(archivedList.body)).not.toContain('Rahasia B');
+		expect(JSON.stringify((await a.tool(token, 'list_contacts')).body)).not.toContain('Arsip A');
 		const direct = await a.tool(token, 'get_contact', { contactId: created[0].id });
 		expect(direct.body).toMatchObject({ ok: false, error: 'Kontak tidak ditemukan.' });
 	});

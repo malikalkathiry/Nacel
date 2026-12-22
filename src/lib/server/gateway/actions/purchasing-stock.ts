@@ -571,11 +571,21 @@ const catalogImportProducts = define({
 			rows: z.array(productImportRowSchema).min(1).max(MAX_IMPORT_ROWS)
 		})
 		.strict(),
-	describe: (params) => {
+	describe: async (params, db) => {
 		const stockRows = params.rows.filter(
 			(r) => r.initialStock && Number(r.initialStock) > 0
 		).length;
 		const single = params.rows.length === 1 ? params.rows[0] : null;
+		const singleExists = single?.sku
+			? (
+					await db
+						.select({ id: products.id })
+						.from(products)
+						.where(eq(products.sku, single.sku))
+						.limit(1)
+				).length > 0
+			: false;
+		const singleLabel = single ? `${single.name}${single.sku ? ` (${single.sku})` : ''}` : '';
 		const previewLines = params.rows.slice(0, 3).map((r) => {
 			const parts = [
 				`${r.name}${r.sku ? ` (${r.sku})` : ''}`,
@@ -588,9 +598,12 @@ const catalogImportProducts = define({
 		});
 		if (params.rows.length > 3) previewLines.push(`+${params.rows.length - 3} produk lainnya`);
 		return {
-			summary: single
-				? `Tambah produk ${single.name}${single.sku ? ` (${single.sku})` : ''}`
-				: `Impor CSV ${params.rows.length} baris produk (${params.duplicateMode === 'update' ? 'perbarui duplikat' : 'lewati duplikat'})`,
+			summary:
+				single && !singleExists
+					? `Tambah produk ${singleLabel}`
+					: single && params.duplicateMode === 'update'
+						? `Perbarui produk ${singleLabel}`
+						: `Impor CSV ${params.rows.length} baris produk (${params.duplicateMode === 'update' ? 'perbarui duplikat' : 'lewati duplikat'})`,
 			impacts: [
 				...previewLines,
 				...(params.duplicateMode === 'update'

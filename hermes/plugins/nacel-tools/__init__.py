@@ -83,7 +83,8 @@ _TOOLS = [
      {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("list_posters", "Daftar poster terbaru dengan status dan versi. Hanya baca.",
      {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
-    ("list_contacts", "Daftar kontak aktif. Hanya baca.", _SEARCH),
+    ("list_contacts", "Daftar kontak aktif; archived=true untuk kontak yang diarsipkan. Hanya baca.",
+     {**_SEARCH, "properties": {**_SEARCH["properties"], "archived": {"type": "boolean"}}}),
     ("get_contact", "Detail satu kontak. Hanya baca.",
      {"type": "object", "properties": {"contactId": {"type": "string"}}, "required": ["contactId"], "additionalProperties": False}),
     ("list_leads", "Daftar lead terbaru dengan status. Hanya baca.", _SEARCH),
@@ -190,6 +191,7 @@ _TOOLS = [
      "contact.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?, organizationId?}; "
      "contact.update {contactId, version, name?, businessName?, phoneE164?, email?, source?, notes?, organizationId? (null mengosongkan)}; "
      "contact.archive {contactId, version}; "
+     "contact.restore {contactId, version} (kembalikan kontak dari arsip; cari lewat list_contacts archived=true); "
      "organization.create {name, industry?, website?, notes?}; "
      "organization.update {organizationId, version, name?, industry?, website?, notes? (null mengosongkan)}; "
      "organization.archive {organizationId, version}; "

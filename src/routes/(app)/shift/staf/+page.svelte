@@ -65,23 +65,23 @@
 		submitLabel="Simpan staf"
 	>
 		{#snippet fields()}
-			<Field
-				label="Nama staf"
-				id="nama-staf"
-				hint={sameNameExists
-					? 'Sudah ada staf dengan nama ini. Isi jabatan supaya keduanya bisa dibedakan di Roster.'
-					: undefined}
-			>
+			<Field label="Nama staf" id="nama-staf">
 				<Input
 					id="nama-staf"
 					name="name"
 					required
 					maxlength={120}
+					aria-describedby="nama-staf-peringatan"
 					oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
 						(newStaffName = event.currentTarget.value)}
 					onfocus={(event: FocusEvent & { currentTarget: HTMLInputElement }) =>
 						(newStaffName = event.currentTarget.value)}
 				/>
+				<p id="nama-staf-peringatan" role="status" class="text-xs text-muted-foreground">
+					{#if sameNameExists}
+						Sudah ada staf dengan nama ini. Isi jabatan supaya keduanya bisa dibedakan di Roster.
+					{/if}
+				</p>
 			</Field>
 			<Field label="Jabatan (opsional)" id="jabatan-staf">
 				<Input id="jabatan-staf" name="roleTitle" maxlength={80} />
