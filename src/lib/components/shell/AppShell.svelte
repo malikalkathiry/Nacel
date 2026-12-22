@@ -45,7 +45,7 @@
 			class="hidden w-64 shrink-0 overflow-hidden rounded-2xl border bg-sidebar md:block"
 			aria-label="Navigasi"
 		>
-			<SidebarNav {account} onCollapse={() => setSidebar(false)} />
+			<SidebarNav {account} {pendingApprovals} onCollapse={() => setSidebar(false)} />
 		</aside>
 	{/if}
 
@@ -116,6 +116,6 @@
 			<Sheet.Title>Menu</Sheet.Title>
 			<Sheet.Description>Daftar modul Nacel</Sheet.Description>
 		</Sheet.Header>
-		<SidebarNav {account} onNavigate={() => (menuOpen = false)} />
+		<SidebarNav {account} {pendingApprovals} onNavigate={() => (menuOpen = false)} />
 	</Sheet.Content>
 </Sheet.Root>

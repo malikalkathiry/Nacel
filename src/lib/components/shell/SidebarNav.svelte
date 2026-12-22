@@ -9,10 +9,12 @@
 
 	let {
 		account,
+		pendingApprovals = 0,
 		onNavigate,
 		onCollapse
 	}: {
 		account: Account;
+		pendingApprovals?: number;
 		onNavigate?: () => void;
 		onCollapse?: () => void;
 	} = $props();
@@ -57,7 +59,15 @@
 						)}
 					>
 						<item.icon class="size-4 shrink-0" />
-						<span class="truncate">{item.label}</span>
+						<span class="flex-1 truncate">{item.label}</span>
+						{#if item.href === '/(app)/persetujuan' && pendingApprovals > 0}
+							<span
+								class="flex min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] leading-5 font-medium text-background"
+								aria-label={`${pendingApprovals} menunggu`}
+							>
+								{pendingApprovals > 99 ? '99+' : pendingApprovals}
+							</span>
+						{/if}
 					</a>
 				{/each}
 			</div>
