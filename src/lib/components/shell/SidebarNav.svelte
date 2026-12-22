@@ -46,6 +46,7 @@
 
 	<nav
 		onmouseleave={itemGlide.hide}
+		onfocusout={itemGlide.hide}
 		class="relative flex flex-1 flex-col gap-4 overflow-y-auto"
 		aria-label="Menu utama"
 	>

@@ -16,6 +16,7 @@
 <!-- eslint-disable svelte/no-navigation-without-resolve -- callers pass pre-resolved paths via resolve() -->
 <nav
 	onmouseleave={tabGlide.hide}
+	onfocusout={tabGlide.hide}
 	class="relative flex flex-wrap gap-x-1 border-b px-4 min-[400px]:flex-nowrap min-[400px]:overflow-x-auto md:px-8"
 	aria-label={label}
 >

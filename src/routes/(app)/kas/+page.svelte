@@ -112,7 +112,11 @@
 	{/snippet}
 
 	<section aria-label="Daftar rekening" class="relative">
-		<ul onmouseleave={accountGlide.hide} class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+		<ul
+			onmouseleave={accountGlide.hide}
+			onfocusout={accountGlide.hide}
+			class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+		>
 			{#each data.accounts as acc (acc.id)}
 				{@const selected = data.accountId === acc.id}
 				<li

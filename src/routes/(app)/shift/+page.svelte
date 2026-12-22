@@ -172,7 +172,7 @@
 					{/each}
 				</tr>
 			</thead>
-			<tbody data-glide onmouseleave={cellGlide.hide}>
+			<tbody data-glide onmouseleave={cellGlide.hide} onfocusout={cellGlide.hide}>
 				{#each data.staff as member (member.id)}
 					<tr class="border-b last:border-b-0">
 						<th

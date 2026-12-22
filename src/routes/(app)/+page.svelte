@@ -114,6 +114,7 @@
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<nav
 			onmouseleave={periodHighlight.hide}
+			onfocusout={periodHighlight.hide}
 			class="relative flex flex-wrap items-center gap-2"
 			aria-label="Periode ringkasan"
 		>
@@ -145,7 +146,11 @@
 	</div>
 
 	<div class="relative">
-		<ul onmouseleave={cardHighlight.hide} class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+		<ul
+			onmouseleave={cardHighlight.hide}
+			onfocusout={cardHighlight.hide}
+			class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+		>
 			{#each cards as card (card.title)}
 				<li>
 					<a

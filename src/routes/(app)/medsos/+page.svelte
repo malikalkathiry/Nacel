@@ -389,7 +389,12 @@
 							<th class="px-4 py-3 font-medium">Dibuat / disetujui</th>
 						</tr>
 					</thead>
-					<tbody class="divide-y" data-glide onmouseleave={rowGlide.hide}>
+					<tbody
+						class="divide-y"
+						data-glide
+						onmouseleave={rowGlide.hide}
+						onfocusout={rowGlide.hide}
+					>
 						{#each data.posts as post (post.id)}
 							<tr onmouseenter={rowGlide.move} onfocusin={rowGlide.move}>
 								<td class="px-4 py-3 text-xs whitespace-nowrap text-muted-foreground">

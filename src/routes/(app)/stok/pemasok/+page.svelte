@@ -62,7 +62,7 @@
 					<th class="px-4 py-3 text-right font-medium">Aksi</th>
 				</tr>
 			</thead>
-			<tbody class="divide-y" data-glide onmouseleave={rowGlide.hide}>
+			<tbody class="divide-y" data-glide onmouseleave={rowGlide.hide} onfocusout={rowGlide.hide}>
 				{#if data.suppliers.length === 0}
 					<tr>
 						<td colspan="6" class="px-4 py-10 text-center text-sm text-muted-foreground">

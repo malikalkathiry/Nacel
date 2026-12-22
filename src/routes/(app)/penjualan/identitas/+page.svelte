@@ -116,7 +116,7 @@
 						<th class="px-4 py-3 text-right font-medium">Aksi</th>
 					</tr>
 				</thead>
-				<tbody class="divide-y" data-glide onmouseleave={rowGlide.hide}>
+				<tbody class="divide-y" data-glide onmouseleave={rowGlide.hide} onfocusout={rowGlide.hide}>
 					{#each data.identities as item (item.id)}
 						<tr onmouseenter={rowGlide.move} onfocusin={rowGlide.move}>
 							<td class="px-4 py-3">{salesChannelLabels[item.channel]}</td>
