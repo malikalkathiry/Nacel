@@ -170,12 +170,12 @@
 							{card.title}
 						</span>
 						<span
-							class="text-xs text-muted-foreground transition-[color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5 group-hover:text-primary"
+							class="shrink-0 text-xs whitespace-nowrap text-muted-foreground transition-[color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5 group-hover:text-primary"
 						>
 							Buka &rsaquo;
 						</span>
 					</div>
-					<div class="flex items-baseline gap-2">
+					<div class="flex flex-wrap items-baseline gap-x-2">
 						<span class="text-2xl font-semibold tracking-tight tabular-nums">{card.value}</span>
 						<span class="text-xs text-muted-foreground">{card.unit}</span>
 					</div>
@@ -183,7 +183,9 @@
 						{#each card.rows as row (row.label)}
 							<div class="flex items-center justify-between gap-2">
 								<span class="text-muted-foreground">{row.label}</span>
-								<span class="font-medium text-foreground tabular-nums">{row.value}</span>
+								<span class="font-medium whitespace-nowrap text-foreground tabular-nums">
+									{row.value}
+								</span>
 							</div>
 						{/each}
 					</div>

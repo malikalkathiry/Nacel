@@ -1,9 +1,11 @@
 import { error } from '@sveltejs/kit';
+import { z } from 'zod';
 import { getPurchaseOrder, listLocations } from '#lib/server/catalog/read.js';
 import { handleUserForm } from '#lib/server/gateway/form.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
+	if (!z.uuid().safeParse(params.id).success) error(404, 'PO tidak ditemukan');
 	const order = await locals.withWorkspace((db) => getPurchaseOrder(db, params.id));
 	if (!order) error(404, 'PO tidak ditemukan');
 	return { order, locations: await locals.withWorkspace(listLocations) };

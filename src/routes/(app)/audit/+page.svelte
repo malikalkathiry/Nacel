@@ -79,7 +79,7 @@
 					<Button
 						variant="outline"
 						href={`${resolve('/(app)/audit')}?tampil=${data.events.length + data.pageSize}`}
-						data-sveltekit-noscroll
+						data-sveltekit-reset={false}
 					>
 						Muat {Math.min(data.pageSize, data.chain.checked - data.events.length)} sebelumnya
 					</Button>

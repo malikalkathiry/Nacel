@@ -114,7 +114,12 @@
 			<ul class="divide-y rounded-xl border bg-card">
 				{#each data.recent as item (item.id)}
 					<li class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-						<span class="min-w-0 flex-1">{item.summary}</span>
+						<span class="min-w-0 flex-1">
+							{item.summary}
+							{#if item.error}
+								<span class="mt-0.5 block text-xs text-destructive">{item.error}</span>
+							{/if}
+						</span>
 						<span class="text-xs text-muted-foreground">
 							{statusLabels[item.status] ?? item.status} · {formatDateTime(item.updatedAt)}
 						</span>
