@@ -129,6 +129,14 @@
 		picker?.addFiles(pasted);
 	}
 
+	let wasRunActive = false;
+	$effect(() => {
+		if (wasRunActive && !runActive && data.run?.status === 'selesai') {
+			void invalidateAll();
+		}
+		wasRunActive = runActive;
+	});
+
 	$effect(() => {
 		if (!runActive) return;
 		const timer = setInterval(() => void refresh(), 700);

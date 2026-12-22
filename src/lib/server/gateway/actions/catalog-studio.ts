@@ -93,7 +93,7 @@ const productSetPrice = define({
 
 const productArchive = define({
 	type: 'product.archive',
-	risk: 'R2',
+	risk: 'R1',
 	schema: z.object({ productId: z.uuid() }).strict(),
 	baseTargets: (params) => [{ table: 'products', id: params.productId }],
 	describe: async (params, db) => {
