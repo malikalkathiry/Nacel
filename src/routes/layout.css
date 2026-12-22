@@ -201,7 +201,7 @@ html.theme-transition::view-transition-old(root) {
 }
 
 html.theme-transition::view-transition-new(root) {
-	animation: 500ms cubic-bezier(0.22, 1, 0.36, 1) both nacel-theme-reveal;
+	animation: 1050ms cubic-bezier(0.22, 1, 0.36, 1) both nacel-theme-reveal;
 	z-index: 2;
 }
 

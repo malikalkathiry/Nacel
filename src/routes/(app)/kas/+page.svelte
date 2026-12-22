@@ -108,37 +108,40 @@
 		</Button>
 	{/snippet}
 
-	<section aria-label="Daftar rekening" class="flex gap-3 overflow-x-auto pb-1">
+	<section aria-label="Daftar rekening" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 		{#each data.accounts as acc (acc.id)}
 			{@const selected = data.accountId === acc.id}
 			<div
-				class="flex min-w-[220px] shrink-0 flex-col justify-between gap-2 rounded-xl border p-4 transition-colors {selected
-					? 'border-primary bg-accent/40'
-					: 'bg-card'}"
+				class="flex flex-col justify-between gap-3 rounded-xl border p-4 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] {selected
+					? 'border-primary bg-accent/40 ring-1 ring-primary/30'
+					: 'bg-card hover:border-foreground/25 hover:bg-accent/25'}"
 			>
 				<button
 					type="button"
-					class="flex min-h-11 flex-col items-start gap-1 text-left"
+					class="flex min-h-11 w-full flex-col items-start gap-2 text-left"
 					onclick={() => void applyFilters({ rekening: selected ? '' : acc.id })}
 				>
-					<span class="text-sm font-medium">
-						{acc.name}
-						{#if acc.accountNumberLast4}
-							<span class="text-muted-foreground">· {acc.accountNumberLast4}</span>
-						{/if}
-					</span>
-					<span class="text-xs text-muted-foreground">
-						{cashAccountTypeLabels[acc.accountType]}
-					</span>
+					<div class="flex w-full items-start justify-between gap-2">
+						<span class="min-w-0 truncate text-sm font-medium">
+							{acc.name}{#if acc.accountNumberLast4}<span class="text-muted-foreground">
+									· {acc.accountNumberLast4}
+								</span>{/if}
+						</span>
+						<span
+							class="shrink-0 rounded-full border bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+						>
+							{cashAccountTypeLabels[acc.accountType]}
+						</span>
+					</div>
 					<span
-						class="mt-1 text-lg font-semibold tabular-nums {acc.balanceIdr < 0
+						class="text-xl font-semibold tracking-tight tabular-nums {acc.balanceIdr < 0
 							? 'text-red-600 dark:text-red-400'
 							: ''}"
 					>
 						{formatRupiah(acc.balanceIdr)}
 					</span>
 				</button>
-				<div class="flex items-center justify-between gap-2">
+				<div class="flex items-center justify-between gap-2 border-t pt-2.5">
 					{#if acc.uncategorizedCount > 0}
 						<span
 							class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
