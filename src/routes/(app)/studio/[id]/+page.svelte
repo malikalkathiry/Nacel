@@ -138,42 +138,86 @@
 					</a>
 				{/if}
 				{#if poster.renderFileId && (poster.status === 'siap' || poster.status === 'disetujui')}
-					<a
-						class="inline-flex h-11 w-fit items-center text-sm underline underline-offset-4"
-						href={resolve('/(app)/studio/berkas/[id]', { id: poster.renderFileId })}
-						download={`${poster.title}.png`}
+					<div class="flex flex-wrap items-center gap-4">
+						<a
+							class="inline-flex h-11 w-fit items-center text-sm underline underline-offset-4"
+							href={resolve('/(app)/studio/berkas/[id]', { id: poster.renderFileId })}
+							download={`${poster.title}.png`}
+						>
+							Unduh PNG
+						</a>
+						{#if typeof poster.slotValues?.canvaEditUrl === 'string'}
+							{@const editUrl = poster.slotValues.canvaEditUrl}
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-11"
+								onclick={() => window.open(editUrl, '_blank', 'noopener,noreferrer')}
+							>
+								Buka di Canva
+							</Button>
+						{/if}
+					</div>
+				{:else if typeof poster.slotValues?.canvaEditUrl === 'string'}
+					{@const editUrl = poster.slotValues.canvaEditUrl}
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						class="h-11 w-fit"
+						onclick={() => window.open(editUrl, '_blank', 'noopener,noreferrer')}
 					>
-						Unduh PNG
-					</a>
+						Buka di Canva
+					</Button>
 				{/if}
 			</div>
 
-			<section class="flex flex-col gap-3 rounded-xl border bg-card p-4">
-				<h2 class="text-sm font-medium">
-					{poster.status === 'gagal' ? 'Render ulang' : 'Ubah isi poster'}
-				</h2>
-				{#if poster.status === 'disetujui'}
-					<p class="text-xs text-muted-foreground">
-						Mengubah isi membatalkan persetujuan dan merender ulang.
+			{#if poster.slotValues?.source === 'canva' || poster.slotValues?.source === 'figma'}
+				<section class="flex flex-col gap-3 rounded-xl border bg-card p-4">
+					<h2 class="text-sm font-medium">
+						{poster.slotValues?.source === 'figma' ? 'Desain Figma' : 'Desain Canva'}
+					</h2>
+					<p class="text-sm text-muted-foreground">
+						{poster.slotValues?.source === 'figma'
+							? 'Poster ini diimpor dari frame Figma. Kamu bisa menyetujui dan mengunduh PNG di sini.'
+							: 'Poster ini dibuat lewat integrasi Canva. Kamu bisa menyetujui dan mengunduh PNG di sini, atau membuka tautan Canva untuk mengedit elemen secara manual.'}
 					</p>
-				{/if}
-				<ActionForm
-					action="?/ubah"
-					submitLabel="Simpan dan render ulang"
-					oncancel={() => goto(resolve('/(app)/studio'))}
-					onsuccess={() => invalidate('studio:detail')}
-					class="flex flex-col gap-4 [&_input:not([type=checkbox])]:h-11 [&_select]:h-11"
-				>
-					{#snippet fields()}
-						<input type="hidden" name="templateKey" value={template.key} />
-						<input type="hidden" name="version" value={poster.version} />
-						<Field label="Nama poster" id="nama-poster">
-							<Input id="nama-poster" name="title" required maxlength={120} value={poster.title} />
-						</Field>
-						<PosterFields {template} products={data.products} values={poster.slotValues} />
-					{/snippet}
-				</ActionForm>
-			</section>
+				</section>
+			{:else}
+				<section class="flex flex-col gap-3 rounded-xl border bg-card p-4">
+					<h2 class="text-sm font-medium">
+						{poster.status === 'gagal' ? 'Render ulang' : 'Ubah isi poster'}
+					</h2>
+					{#if poster.status === 'disetujui'}
+						<p class="text-xs text-muted-foreground">
+							Mengubah isi membatalkan persetujuan dan merender ulang.
+						</p>
+					{/if}
+					<ActionForm
+						action="?/ubah"
+						submitLabel="Simpan dan render ulang"
+						oncancel={() => goto(resolve('/(app)/studio'))}
+						onsuccess={() => invalidate('studio:detail')}
+						class="flex flex-col gap-4 [&_input:not([type=checkbox])]:h-11 [&_select]:h-11"
+					>
+						{#snippet fields()}
+							<input type="hidden" name="templateKey" value={template.key} />
+							<input type="hidden" name="version" value={poster.version} />
+							<Field label="Nama poster" id="nama-poster">
+								<Input
+									id="nama-poster"
+									name="title"
+									required
+									maxlength={120}
+									value={poster.title}
+								/>
+							</Field>
+							<PosterFields {template} products={data.products} values={poster.slotValues} />
+						{/snippet}
+					</ActionForm>
+				</section>
+			{/if}
 		</div>
 	</div>
 	<PosterDeleteDialog

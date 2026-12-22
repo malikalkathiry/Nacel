@@ -5,6 +5,8 @@ export type ManagedOAuthEnv = {
 	COMPOSIO_INSTAGRAM_AUTH_CONFIG_ID?: string;
 	COMPOSIO_FACEBOOK_AUTH_CONFIG_ID?: string;
 	COMPOSIO_GMAIL_AUTH_CONFIG_ID?: string;
+	COMPOSIO_CANVA_AUTH_CONFIG_ID?: string;
+	COMPOSIO_FIGMA_AUTH_CONFIG_ID?: string;
 	ZERNIO_API_KEY?: string;
 };
 
@@ -41,10 +43,13 @@ export function getManagedBackendForPlatform(
 	return null;
 }
 
-async function fetchJson(url: string, init: RequestInit): Promise<{ status: number; data: Record<string, unknown> }> {
+async function fetchJson(
+	url: string,
+	init: RequestInit
+): Promise<{ status: number; data: Record<string, unknown> }> {
 	const res = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
 	const text = await res.text();
-	let data: Record<string, unknown> = {};
+	let data: Record<string, unknown>;
 	try {
 		data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
 	} catch {
@@ -66,7 +71,9 @@ async function resolveZernioProfileId(apiKey: string): Promise<string> {
 		method: 'GET',
 		headers: { Authorization: `Bearer ${apiKey}` }
 	});
-	const profiles = Array.isArray(data.profiles) ? (data.profiles as Array<Record<string, unknown>>) : [];
+	const profiles = Array.isArray(data.profiles)
+		? (data.profiles as Array<Record<string, unknown>>)
+		: [];
 	const def = profiles.find((p) => p.isDefault === true) ?? profiles[0];
 	const id = typeof def?._id === 'string' ? def._id : typeof def?.id === 'string' ? def.id : null;
 	if (status < 200 || status >= 300 || !id) {
@@ -140,7 +147,10 @@ export async function completeManagedSocialOAuth(
 		accountId?: string | null;
 	}
 ): Promise<ManagedOAuthExchanged> {
-	if (input.via === 'composio' || (!input.via && getManagedBackendForPlatform(platform, env) === 'composio')) {
+	if (
+		input.via === 'composio' ||
+		(!input.via && getManagedBackendForPlatform(platform, env) === 'composio')
+	) {
 		const apiKey = env.COMPOSIO_API_KEY?.trim();
 		const authConfigId = composioAuthConfigFor(platform, env);
 		if (!apiKey || !authConfigId) {
@@ -151,10 +161,13 @@ export async function completeManagedSocialOAuth(
 		let displayName = `${platform === 'instagram' ? 'Instagram' : 'Facebook'} (Composio)`;
 
 		if (accountId) {
-			const { status, data } = await fetchJson(`${COMPOSIO_BASE}/connected_accounts/${encodeURIComponent(accountId)}`, {
-				method: 'GET',
-				headers: { 'x-api-key': apiKey }
-			});
+			const { status, data } = await fetchJson(
+				`${COMPOSIO_BASE}/connected_accounts/${encodeURIComponent(accountId)}`,
+				{
+					method: 'GET',
+					headers: { 'x-api-key': apiKey }
+				}
+			);
 			if (status >= 200 && status < 300) {
 				const rawUser =
 					(data.data as Record<string, unknown> | undefined)?.username ??
@@ -233,7 +246,9 @@ export async function completeManagedSocialOAuth(
 			`${ZERNIO_BASE}/accounts?profileId=${encodeURIComponent(profileId)}`,
 			{ method: 'GET', headers: { Authorization: `Bearer ${zernioKey}` } }
 		);
-		const accounts = Array.isArray(data.accounts) ? (data.accounts as Array<Record<string, unknown>>) : [];
+		const accounts = Array.isArray(data.accounts)
+			? (data.accounts as Array<Record<string, unknown>>)
+			: [];
 		const matched = accounts.find((a) => a.platform === platform) ?? accounts[0];
 		if (typeof matched?._id === 'string') zernioAccountId = matched._id;
 		if (typeof matched?.username === 'string' && matched.username.trim()) {
@@ -262,14 +277,33 @@ export async function completeManagedSocialOAuth(
 	};
 }
 
-export async function startComposioGmailOAuth(
+type WorkspaceIntegrationKind = 'gmail' | 'canva' | 'figma';
+
+function workspaceAuthConfigFor(
+	kind: WorkspaceIntegrationKind,
+	env: ManagedOAuthEnv
+): string | null {
+	if (kind === 'canva') return env.COMPOSIO_CANVA_AUTH_CONFIG_ID?.trim() || null;
+	if (kind === 'figma') return env.COMPOSIO_FIGMA_AUTH_CONFIG_ID?.trim() || null;
+	return env.COMPOSIO_GMAIL_AUTH_CONFIG_ID?.trim() || null;
+}
+
+function workspaceIntegrationLabel(kind: WorkspaceIntegrationKind): string {
+	if (kind === 'canva') return 'Canva';
+	if (kind === 'figma') return 'Figma';
+	return 'Gmail';
+}
+
+async function startComposioWorkspaceOAuth(
 	env: ManagedOAuthEnv,
+	kind: WorkspaceIntegrationKind,
 	input: { workspaceId: string; redirectUri: string; state: string }
 ): Promise<string> {
 	const apiKey = env.COMPOSIO_API_KEY?.trim();
-	const authConfigId = env.COMPOSIO_GMAIL_AUTH_CONFIG_ID?.trim();
+	const authConfigId = workspaceAuthConfigFor(kind, env);
+	const label = workspaceIntegrationLabel(kind);
 	if (!apiKey || !authConfigId) {
-		throw new Error('Konfigurasi Gmail Composio belum diatur di server.');
+		throw new Error(`Konfigurasi ${label} Composio belum diatur di server.`);
 	}
 	const callbackUrl = buildCallbackWithParams(input.redirectUri, {
 		state: input.state
@@ -288,22 +322,30 @@ export async function startComposioGmailOAuth(
 	});
 	const redirectUrl = typeof data.redirect_url === 'string' ? data.redirect_url : null;
 	if (status < 200 || status >= 300 || !redirectUrl) {
-		throw new Error('Gagal memulai otorisasi Gmail via Composio.');
+		throw new Error(`Gagal memulai otorisasi ${label} via Composio.`);
 	}
 	return redirectUrl;
 }
 
-export async function completeComposioGmailOAuth(
+async function completeComposioWorkspaceOAuth(
 	env: ManagedOAuthEnv,
+	kind: WorkspaceIntegrationKind,
 	input: { workspaceId: string; connectedAccountId?: string | null }
-): Promise<{ connectedAccountId: string; email: string | null; authConfigId: string }> {
+): Promise<{
+	connectedAccountId: string;
+	email: string | null;
+	displayName: string | null;
+	authConfigId: string;
+}> {
 	const apiKey = env.COMPOSIO_API_KEY?.trim();
-	const authConfigId = env.COMPOSIO_GMAIL_AUTH_CONFIG_ID?.trim();
+	const authConfigId = workspaceAuthConfigFor(kind, env);
+	const label = workspaceIntegrationLabel(kind);
 	if (!apiKey || !authConfigId) {
-		throw new Error('Konfigurasi Gmail Composio belum diatur di server.');
+		throw new Error(`Konfigurasi ${label} Composio belum diatur di server.`);
 	}
 	let accountId = input.connectedAccountId?.trim() || '';
 	let email: string | null = null;
+	let displayName: string | null = null;
 
 	if (accountId) {
 		const { status, data } = await fetchJson(
@@ -311,11 +353,16 @@ export async function completeComposioGmailOAuth(
 			{ method: 'GET', headers: { 'x-api-key': apiKey } }
 		);
 		if (status >= 200 && status < 300) {
-			const rawEmail =
-				(data.data as Record<string, unknown> | undefined)?.email ??
-				(data.params as Record<string, unknown> | undefined)?.email;
+			const payload =
+				(data.data as Record<string, unknown> | undefined) ??
+				(data.params as Record<string, unknown> | undefined);
+			const rawEmail = payload?.email;
 			if (typeof rawEmail === 'string' && rawEmail.includes('@')) {
 				email = rawEmail.trim();
+			}
+			const rawName = payload?.display_name ?? payload?.name ?? payload?.username;
+			if (typeof rawName === 'string' && rawName.trim()) {
+				displayName = rawName.trim();
 			}
 		}
 	} else {
@@ -334,7 +381,88 @@ export async function completeComposioGmailOAuth(
 	}
 
 	if (!accountId) {
-		accountId = `composio_gmail_${input.workspaceId.slice(0, 8)}`;
+		accountId = `composio_${kind}_${input.workspaceId.slice(0, 8)}`;
 	}
-	return { connectedAccountId: accountId, email, authConfigId };
+	return { connectedAccountId: accountId, email, displayName, authConfigId };
+}
+
+export function startComposioGmailOAuth(
+	env: ManagedOAuthEnv,
+	input: { workspaceId: string; redirectUri: string; state: string }
+): Promise<string> {
+	return startComposioWorkspaceOAuth(env, 'gmail', input);
+}
+
+export async function completeComposioGmailOAuth(
+	env: ManagedOAuthEnv,
+	input: { workspaceId: string; connectedAccountId?: string | null }
+): Promise<{ connectedAccountId: string; email: string | null; authConfigId: string }> {
+	const result = await completeComposioWorkspaceOAuth(env, 'gmail', input);
+	return {
+		connectedAccountId: result.connectedAccountId,
+		email: result.email,
+		authConfigId: result.authConfigId
+	};
+}
+
+export function startComposioCanvaOAuth(
+	env: ManagedOAuthEnv,
+	input: { workspaceId: string; redirectUri: string; state: string }
+): Promise<string> {
+	return startComposioWorkspaceOAuth(env, 'canva', input);
+}
+
+export function completeComposioCanvaOAuth(
+	env: ManagedOAuthEnv,
+	input: { workspaceId: string; connectedAccountId?: string | null }
+) {
+	return completeComposioWorkspaceOAuth(env, 'canva', input);
+}
+
+export function startComposioFigmaOAuth(
+	env: ManagedOAuthEnv,
+	input: { workspaceId: string; redirectUri: string; state: string }
+): Promise<string> {
+	return startComposioWorkspaceOAuth(env, 'figma', input);
+}
+
+export function completeComposioFigmaOAuth(
+	env: ManagedOAuthEnv,
+	input: { workspaceId: string; connectedAccountId?: string | null }
+) {
+	return completeComposioWorkspaceOAuth(env, 'figma', input);
+}
+
+export async function executeComposioTool(
+	apiKey: string,
+	input: {
+		slug: string;
+		userId: string;
+		connectedAccountId?: string;
+		arguments: Record<string, unknown>;
+	}
+): Promise<{ ok: boolean; status: number; data: Record<string, unknown>; error?: string }> {
+	const { status, data } = await fetchJson(
+		`${COMPOSIO_BASE}/tools/execute/${encodeURIComponent(input.slug)}`,
+		{
+			method: 'POST',
+			headers: {
+				'x-api-key': apiKey,
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify({
+				user_id: input.userId,
+				...(input.connectedAccountId ? { connected_account_id: input.connectedAccountId } : {}),
+				arguments: input.arguments
+			})
+		}
+	);
+	const successful = status >= 200 && status < 300 && data.successful !== false;
+	const error =
+		typeof data.error === 'string'
+			? data.error
+			: typeof data.message === 'string'
+				? data.message
+				: undefined;
+	return { ok: successful, status, data, error };
 }

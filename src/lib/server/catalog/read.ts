@@ -336,6 +336,7 @@ export async function listPosters(db: Database) {
 			id: posters.id,
 			title: posters.title,
 			templateKey: posters.templateKey,
+			slotValues: posters.slotValues,
 			status: posters.status,
 			renderFileId: posters.renderFileId,
 			revisionOf: posters.revisionOf,

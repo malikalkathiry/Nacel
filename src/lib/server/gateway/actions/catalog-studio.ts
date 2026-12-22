@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -16,6 +17,9 @@ import { convertLegacyPosterToScene } from '../../../studio/convert.js';
 import { findTemplate, invalidSlotKeys, type SlotValues } from '../../../studio/templates.js';
 import type { Database } from '../../db/context.js';
 import { posterFiles, posters, products, socialPosts } from '../../db/schema.js';
+import { config } from '../../config.js';
+import { executeComposioTool } from '../../medsos/managed-oauth.js';
+import { hasSecret } from '../../vault/index.js';
 import { ActionError, type ActionDefinition } from '../types.js';
 import { define, optionalText, priceIdr, provenance, quantity, rupiah, text } from './shared.js';
 
@@ -950,6 +954,295 @@ const studioDeleteDesign = define({
 	}
 });
 
+function findImageOutput(obj: unknown): string | null {
+	if (!obj || typeof obj !== 'object') return null;
+	if (Array.isArray(obj)) {
+		for (const item of obj) {
+			const found = findImageOutput(item);
+			if (found) return found;
+		}
+		return null;
+	}
+	const rec = obj as Record<string, unknown>;
+	for (const key of ['image_url', 'url', 'download_url', 'output_url', 'image_base64', 'base64']) {
+		const val = rec[key];
+		if (typeof val === 'string' && val.length > 10) return val;
+	}
+	for (const val of Object.values(rec)) {
+		const found = findImageOutput(val);
+		if (found) return found;
+	}
+	return null;
+}
+
+async function saveImageToPosterFiles(
+	db: Database,
+	workspaceId: string,
+	urlOrBase64: string,
+	name: string
+): Promise<string> {
+	let bytes: Buffer;
+	let mime = 'image/png';
+	if (urlOrBase64.startsWith('http://') || urlOrBase64.startsWith('https://')) {
+		const res = await fetch(urlOrBase64, { signal: AbortSignal.timeout(20_000) });
+		if (!res.ok) throw new ActionError('Gagal mengunduh gambar hasil dari layanan desain.');
+		const contentType = res.headers.get('content-type');
+		if (contentType?.startsWith('image/')) mime = contentType.split(';')[0];
+		bytes = Buffer.from(await res.arrayBuffer());
+	} else {
+		const clean = urlOrBase64.replace(/^data:image\/\w+;base64,/, '');
+		bytes = Buffer.from(clean, 'base64');
+	}
+	if (bytes.byteLength === 0 || bytes.byteLength > STUDIO_LIMITS.maxDesignImageBytes) {
+		throw new ActionError('Ukuran gambar hasil desain tidak valid.');
+	}
+	const sha256 = createHash('sha256').update(bytes).digest('hex');
+	const inserted = await db.execute<{ id: string }>(sql`
+		INSERT INTO poster_files (workspace_id, kind, mime, name, size_bytes, sha256, bytes)
+		VALUES (${workspaceId}::uuid, 'render', ${mime}, ${name}, ${bytes.byteLength}, ${sha256}, ${bytes})
+		RETURNING id
+	`);
+	return inserted.rows[0].id;
+}
+
+const studioPhotoroomProcess = define({
+	type: 'studio.photoroom_process',
+	risk: 'R1',
+	schema: z
+		.object({
+			mode: z.enum(['remove_bg', 'generate', 'edit']),
+			prompt: optionalText(500),
+			fileId: z.uuid().optional()
+		})
+		.strict(),
+	describe: (params) => ({
+		summary:
+			params.mode === 'remove_bg'
+				? 'Hapus background foto produk (PhotoRoom)'
+				: params.mode === 'generate'
+					? `Generate foto produk AI (PhotoRoom): "${params.prompt ?? ''}"`
+					: `Edit foto produk AI (PhotoRoom): "${params.prompt ?? ''}"`,
+		impacts: ['Menyimpan gambar hasil PhotoRoom ke berkas Studio untuk dipakai di poster.']
+	}),
+	execute: async (db, params, context) => {
+		const apiKey = config.oauthEnv.COMPOSIO_API_KEY?.trim();
+		if (!apiKey) throw new ActionError('COMPOSIO_API_KEY belum diatur di server.');
+		const args: Record<string, unknown> = {};
+		let slug = 'PHOTOROOM_GENERATE_IMAGE';
+		if (params.mode === 'remove_bg' || params.mode === 'edit') {
+			if (!params.fileId) throw new ActionError('Pilih foto produk (fileId) terlebih dahulu.');
+			const fileRes = await db.execute<{ bytes: Buffer; mime: string }>(sql`
+				SELECT bytes, mime FROM poster_files
+				WHERE workspace_id = ${context.workspaceId}::uuid AND id = ${params.fileId}::uuid
+				LIMIT 1
+			`);
+			const file = fileRes.rows[0];
+			if (!file) throw new ActionError('Berkas foto tidak ditemukan.');
+			args.image_file = `data:${file.mime};base64,${file.bytes.toString('base64')}`;
+			if (params.mode === 'remove_bg') {
+				slug = 'PHOTOROOM_REMOVE_BACKGROUND';
+			} else {
+				slug = 'PHOTOROOM_EDIT_IMAGE';
+				if (params.prompt) args.prompt = params.prompt;
+			}
+		} else {
+			if (!params.prompt) throw new ActionError('Isi deskripsi gambar (prompt) terlebih dahulu.');
+			args.prompt = params.prompt;
+		}
+		const res = await executeComposioTool(apiKey, {
+			slug,
+			userId: context.workspaceId,
+			arguments: args
+		});
+		if (!res.ok) throw new ActionError(res.error ?? 'PhotoRoom gagal memproses gambar.');
+		const imageOut = findImageOutput(res.data);
+		if (!imageOut) throw new ActionError('PhotoRoom tidak mengembalikan gambar.');
+		const fileId = await saveImageToPosterFiles(
+			db,
+			context.workspaceId,
+			imageOut,
+			`photoroom-${params.mode}.png`
+		);
+		return {
+			entityType: 'poster_file',
+			entityId: fileId,
+			before: null,
+			after: { fileId, mode: params.mode }
+		};
+	}
+});
+
+const studioCanvaCreate = define({
+	type: 'studio.canva_create',
+	risk: 'R1',
+	schema: z
+		.object({
+			title: text(120),
+			width: z.number().int().min(400).max(2500).default(1080),
+			height: z.number().int().min(400).max(2500).default(1350),
+			templateId: optionalText(120)
+		})
+		.strict(),
+	describe: (params) => ({
+		summary: `Buat poster Canva "${params.title}" (${params.width}x${params.height})`,
+		impacts: ['Membuat desain di akun Canva terhubung dan menyimpan pratinjau PNG ke Studio.']
+	}),
+	execute: async (db, params, context) => {
+		const apiKey = config.oauthEnv.COMPOSIO_API_KEY?.trim();
+		if (!apiKey) throw new ActionError('COMPOSIO_API_KEY belum diatur di server.');
+		const canvaConnected = await hasSecret(db, {
+			workspaceId: context.workspaceId,
+			kind: 'studio_canva_composio'
+		});
+		if (!canvaConnected) {
+			throw new ActionError('Akun Canva belum terhubung. Hubungkan Canva di menu Koneksi.');
+		}
+		const createRes = await executeComposioTool(apiKey, {
+			slug: 'CANVA_CREATE_DESIGN_MERGE_JOB',
+			userId: context.workspaceId,
+			arguments: {
+				title: params.title,
+				design_type: { type: 'custom', width: params.width, height: params.height }
+			}
+		});
+		if (!createRes.ok) {
+			throw new ActionError(createRes.error ?? 'Gagal membuat desain di Canva.');
+		}
+		const payload = (createRes.data.data as Record<string, unknown> | undefined) ?? createRes.data;
+		const design = (payload.design as Record<string, unknown> | undefined) ?? payload;
+		const designId = typeof design?.id === 'string' ? design.id : null;
+		const urls = design?.urls as Record<string, unknown> | undefined;
+		const editUrl = typeof urls?.edit_url === 'string' ? urls.edit_url : null;
+		let renderFileId: string | null = null;
+		if (designId) {
+			const exportRes = await executeComposioTool(apiKey, {
+				slug: 'CANVA_CREATE_DESIGN_EXPORT_JOB',
+				userId: context.workspaceId,
+				arguments: { design_id: designId, format: { type: 'png' } }
+			});
+			const exportPayload =
+				(exportRes.data.data as Record<string, unknown> | undefined) ?? exportRes.data;
+			const job = exportPayload.job as Record<string, unknown> | undefined;
+			const jobId = typeof job?.id === 'string' ? job.id : null;
+			if (jobId) {
+				for (let attempt = 0; attempt < 5; attempt++) {
+					await new Promise((r) => setTimeout(r, 1500));
+					const poll = await executeComposioTool(apiKey, {
+						slug: 'CANVA_GET_DESIGN_EXPORT_JOB_RESULT',
+						userId: context.workspaceId,
+						arguments: { export_id: jobId }
+					});
+					const imgUrl = findImageOutput(poll.data);
+					if (imgUrl) {
+						renderFileId = await saveImageToPosterFiles(
+							db,
+							context.workspaceId,
+							imgUrl,
+							`${params.title}.png`
+						);
+						break;
+					}
+				}
+			}
+		}
+		const [row] = await db
+			.insert(posters)
+			.values({
+				workspaceId: context.workspaceId,
+				title: params.title,
+				templateKey: 'promo-feed',
+				slotValues: {
+					source: 'canva',
+					...(designId ? { canvaDesignId: designId } : {}),
+					...(editUrl ? { canvaEditUrl: editUrl } : {})
+				},
+				renderFileId,
+				status: renderFileId ? 'siap' : 'draf',
+				...provenance(context)
+			})
+			.returning({ id: posters.id, title: posters.title, status: posters.status });
+		return {
+			entityType: 'poster',
+			entityId: row.id,
+			before: null,
+			after: {
+				posterId: row.id,
+				title: row.title,
+				status: row.status,
+				canvaDesignId: designId,
+				canvaEditUrl: editUrl,
+				renderFileId
+			}
+		};
+	}
+});
+
+const studioFigmaImport = define({
+	type: 'studio.figma_import',
+	risk: 'R1',
+	schema: z
+		.object({
+			title: text(120),
+			fileKey: text(120),
+			nodeId: text(60)
+		})
+		.strict(),
+	describe: (params) => ({
+		summary: `Impor frame Figma "${params.title}"`,
+		impacts: ['Mengunduh gambar PNG dari frame Figma terhubung dan menyimpannya ke Studio.']
+	}),
+	execute: async (db, params, context) => {
+		const apiKey = config.oauthEnv.COMPOSIO_API_KEY?.trim();
+		if (!apiKey) throw new ActionError('COMPOSIO_API_KEY belum diatur di server.');
+		const figmaConnected = await hasSecret(db, {
+			workspaceId: context.workspaceId,
+			kind: 'studio_figma_composio'
+		});
+		if (!figmaConnected) {
+			throw new ActionError('Akun Figma belum terhubung. Hubungkan Figma di menu Koneksi.');
+		}
+		const res = await executeComposioTool(apiKey, {
+			slug: 'FIGMA_DOWNLOAD_FIGMA_IMAGES',
+			userId: context.workspaceId,
+			arguments: {
+				file_key: params.fileKey,
+				images: [{ node_id: params.nodeId, file_name: `${params.title}.png`, format: 'png' }]
+			}
+		});
+		if (!res.ok) throw new ActionError(res.error ?? 'Gagal mengunduh gambar dari Figma.');
+		const imgUrl = findImageOutput(res.data);
+		if (!imgUrl) throw new ActionError('Figma tidak mengembalikan URL gambar.');
+		const renderFileId = await saveImageToPosterFiles(
+			db,
+			context.workspaceId,
+			imgUrl,
+			`${params.title}.png`
+		);
+		const [row] = await db
+			.insert(posters)
+			.values({
+				workspaceId: context.workspaceId,
+				title: params.title,
+				templateKey: 'promo-feed',
+				slotValues: {
+					source: 'figma',
+					figmaFileKey: params.fileKey,
+					figmaNodeId: params.nodeId
+				},
+				renderFileId,
+				status: 'siap',
+				...provenance(context)
+			})
+			.returning({ id: posters.id, title: posters.title, status: posters.status });
+		return {
+			entityType: 'poster',
+			entityId: row.id,
+			before: null,
+			after: { posterId: row.id, title: row.title, status: row.status, renderFileId }
+		};
+	}
+});
+
 export const catalogStudioActions: ActionDefinition[] = [
 	productCreate,
 	productSetPrice,
@@ -962,5 +1255,8 @@ export const catalogStudioActions: ActionDefinition[] = [
 	studioApplyOps,
 	studioRender,
 	studioFromLegacy,
-	studioDeleteDesign
+	studioDeleteDesign,
+	studioPhotoroomProcess,
+	studioCanvaCreate,
+	studioFigmaImport
 ];

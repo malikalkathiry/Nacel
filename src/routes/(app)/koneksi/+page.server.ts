@@ -9,7 +9,11 @@ import { workspaceConnectors, workspaceSecrets } from '#lib/server/db/schema.js'
 import { formParams, handleUserForm, parseRupiah } from '#lib/server/gateway/form.js';
 import { submitProposal } from '#lib/server/gateway/service.js';
 import { issueBrowserConnectCode } from '#lib/server/medsos/browser.js';
-import { startComposioGmailOAuth } from '#lib/server/medsos/managed-oauth.js';
+import {
+	startComposioCanvaOAuth,
+	startComposioFigmaOAuth,
+	startComposioGmailOAuth
+} from '#lib/server/medsos/managed-oauth.js';
 import {
 	expireExpiredOAuthChannels,
 	listOAuthProviderStatuses,
@@ -28,15 +32,24 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const oauthDoneKey = url?.searchParams.get('oauth_done') ?? '';
 	const oauthErrorKey = url?.searchParams.get('oauth_error') ?? '';
 	const gmailDone = url?.searchParams.get('gmail_done') === '1';
+	const canvaDone = url?.searchParams.get('canva_done') === '1';
+	const figmaDone = url?.searchParams.get('figma_done') === '1';
 	return {
 		...overview,
 		oauthProviders: listOAuthProviderStatuses(config.oauthEnv),
 		oauthDone: gmailDone
 			? 'Gmail untuk mutasi bank berhasil dihubungkan.'
-			: (oauthDoneMessages[oauthDoneKey] ?? null),
+			: canvaDone
+				? 'Canva untuk Studio poster berhasil dihubungkan.'
+				: figmaDone
+					? 'Figma untuk Studio poster berhasil dihubungkan.'
+					: (oauthDoneMessages[oauthDoneKey] ?? null),
 		oauthError: oauthErrorMessages[oauthErrorKey] ?? null,
 		medsosBrowserEnabled: config.medsosBrowserEnabled,
 		composioGmailConfigured: config.composioGmailConfigured,
+		composioCanvaConfigured: config.composioCanvaConfigured,
+		composioFigmaConfigured: config.composioFigmaConfigured,
+		composioApiConfigured: config.composioApiConfigured,
 		appOrigin: url?.origin ?? '',
 		today
 	};
@@ -249,6 +262,68 @@ export const actions: Actions = {
 				)
 		);
 		return { done: 'Sambungan Gmail diputuskan.' };
+	},
+	startCanvaOAuth: async (event) => {
+		const session = event.locals.session;
+		if (!session) redirect(303, '/masuk');
+		try {
+			const authUrl = await startComposioCanvaOAuth(config.oauthEnv, {
+				workspaceId: session.workspaceId,
+				redirectUri: `${event.url.origin}/koneksi/canva/callback`,
+				state: crypto.randomUUID()
+			});
+			return { authUrl };
+		} catch (error) {
+			return fail(400, {
+				message: error instanceof Error ? error.message : 'Gagal memulai otorisasi Canva.'
+			});
+		}
+	},
+	disconnectCanva: async (event) => {
+		const session = event.locals.session;
+		if (!session) redirect(303, '/masuk');
+		await event.locals.withWorkspace((db) =>
+			db
+				.delete(workspaceSecrets)
+				.where(
+					and(
+						eq(workspaceSecrets.workspaceId, session.workspaceId),
+						eq(workspaceSecrets.kind, 'studio_canva_composio')
+					)
+				)
+		);
+		return { done: 'Sambungan Canva diputuskan.' };
+	},
+	startFigmaOAuth: async (event) => {
+		const session = event.locals.session;
+		if (!session) redirect(303, '/masuk');
+		try {
+			const authUrl = await startComposioFigmaOAuth(config.oauthEnv, {
+				workspaceId: session.workspaceId,
+				redirectUri: `${event.url.origin}/koneksi/figma/callback`,
+				state: crypto.randomUUID()
+			});
+			return { authUrl };
+		} catch (error) {
+			return fail(400, {
+				message: error instanceof Error ? error.message : 'Gagal memulai otorisasi Figma.'
+			});
+		}
+	},
+	disconnectFigma: async (event) => {
+		const session = event.locals.session;
+		if (!session) redirect(303, '/masuk');
+		await event.locals.withWorkspace((db) =>
+			db
+				.delete(workspaceSecrets)
+				.where(
+					and(
+						eq(workspaceSecrets.workspaceId, session.workspaceId),
+						eq(workspaceSecrets.kind, 'studio_figma_composio')
+					)
+				)
+		);
+		return { done: 'Sambungan Figma diputuskan.' };
 	},
 	selectPage: (event) => handleUserForm(event, 'social_channel.select_page'),
 	setChannelStatus: (event) =>

@@ -126,6 +126,8 @@ export async function listConnectionsOverview(db: Database) {
 		health,
 		connectors,
 		gmailSecrets,
+		canvaSecrets,
+		figmaSecrets,
 		activeAccounts,
 		latestCashImports,
 		latestSalesImports,
@@ -137,6 +139,16 @@ export async function listConnectionsOverview(db: Database) {
 			.select({ label: workspaceSecrets.label })
 			.from(workspaceSecrets)
 			.where(eq(workspaceSecrets.kind, 'kas_gmail_composio'))
+			.limit(1),
+		db
+			.select({ label: workspaceSecrets.label })
+			.from(workspaceSecrets)
+			.where(eq(workspaceSecrets.kind, 'studio_canva_composio'))
+			.limit(1),
+		db
+			.select({ label: workspaceSecrets.label })
+			.from(workspaceSecrets)
+			.where(eq(workspaceSecrets.kind, 'studio_figma_composio'))
 			.limit(1),
 		db
 			.select({
@@ -173,12 +185,18 @@ export async function listConnectionsOverview(db: Database) {
 	]);
 
 	const gmailSecret = gmailSecrets[0] ?? null;
+	const canvaSecret = canvaSecrets[0] ?? null;
+	const figmaSecret = figmaSecrets[0] ?? null;
 
 	return {
 		health,
 		connectors,
 		gmailConnected: Boolean(gmailSecret),
 		gmailLabel: gmailSecret?.label ?? null,
+		canvaConnected: Boolean(canvaSecret),
+		canvaLabel: canvaSecret?.label ?? null,
+		figmaConnected: Boolean(figmaSecret),
+		figmaLabel: figmaSecret?.label ?? null,
 		cashAccounts: activeAccounts,
 		latestCashImport: latestCashImports[0] ?? null,
 		latestSalesImport: latestSalesImports[0] ?? null,

@@ -28,6 +28,8 @@ export const variables = defineEnvVars({
 	COMPOSIO_INSTAGRAM_AUTH_CONFIG_ID: { schema: (value) => value },
 	COMPOSIO_FACEBOOK_AUTH_CONFIG_ID: { schema: (value) => value },
 	COMPOSIO_GMAIL_AUTH_CONFIG_ID: { schema: (value) => value },
+	COMPOSIO_CANVA_AUTH_CONFIG_ID: { schema: (value) => value },
+	COMPOSIO_FIGMA_AUTH_CONFIG_ID: { schema: (value) => value },
 	ZERNIO_API_KEY: { schema: (value) => value },
 	WORKER_WAKE_URL: { schema: (value) => value }
 });

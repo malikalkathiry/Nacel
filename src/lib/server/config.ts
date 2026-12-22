@@ -27,6 +27,8 @@ import {
 	COMPOSIO_INSTAGRAM_AUTH_CONFIG_ID,
 	COMPOSIO_FACEBOOK_AUTH_CONFIG_ID,
 	COMPOSIO_GMAIL_AUTH_CONFIG_ID,
+	COMPOSIO_CANVA_AUTH_CONFIG_ID,
+	COMPOSIO_FIGMA_AUTH_CONFIG_ID,
 	ZERNIO_API_KEY,
 	WORKER_WAKE_URL
 } from '$app/env/private';
@@ -87,10 +89,21 @@ export const config = {
 			COMPOSIO_INSTAGRAM_AUTH_CONFIG_ID,
 			COMPOSIO_FACEBOOK_AUTH_CONFIG_ID,
 			COMPOSIO_GMAIL_AUTH_CONFIG_ID,
+			COMPOSIO_CANVA_AUTH_CONFIG_ID,
+			COMPOSIO_FIGMA_AUTH_CONFIG_ID,
 			ZERNIO_API_KEY
 		};
 	},
 	get composioGmailConfigured() {
 		return Boolean(COMPOSIO_API_KEY?.trim() && COMPOSIO_GMAIL_AUTH_CONFIG_ID?.trim());
+	},
+	get composioCanvaConfigured() {
+		return Boolean(COMPOSIO_API_KEY?.trim() && COMPOSIO_CANVA_AUTH_CONFIG_ID?.trim());
+	},
+	get composioFigmaConfigured() {
+		return Boolean(COMPOSIO_API_KEY?.trim() && COMPOSIO_FIGMA_AUTH_CONFIG_ID?.trim());
+	},
+	get composioApiConfigured() {
+		return Boolean(COMPOSIO_API_KEY?.trim());
 	}
 };

@@ -36,17 +36,39 @@
 <ModulePage
 	done={page.state.dibuat ? 'draf poster baru' : undefined}
 	title="Studio poster"
-	description="Poster promosi dari template. Harga selalu diambil dari harga jual produk."
+	description="Buat poster promosi dengan Studio Nacel, Canva, Figma, dan PhotoRoom. Harga diambil dari katalog produk."
 	emptyTitle="Belum ada poster"
-	emptyDescription="Buat poster pertama dari template, isi judul, pilih produk, dan Nacel merendernya."
+	emptyDescription="Buat poster pertama atau minta agen menyusun desain dengan Studio/Canva."
 	icon={ImagePlus}
 	hasData={data.posters.length > 0}
 >
 	{#snippet actions()}
+		<a
+			href={resolve('/(app)/koneksi')}
+			class="inline-flex h-11 items-center rounded-md border px-3 text-sm font-medium transition-colors hover:bg-accent"
+		>
+			{data.canvaConnected || data.figmaConnected
+				? [data.canvaConnected ? 'Canva' : null, data.figmaConnected ? 'Figma' : null]
+						.filter(Boolean)
+						.join(' & ') + ' terhubung'
+				: 'Hubungkan Canva / Figma'}
+		</a>
 		{@render create()}
 	{/snippet}
 	{#snippet emptyAction()}
-		{@render create()}
+		<div class="flex flex-wrap justify-center gap-2">
+			<a
+				href={resolve('/(app)/koneksi')}
+				class="inline-flex h-11 items-center rounded-md border px-3 text-sm font-medium transition-colors hover:bg-accent"
+			>
+				{data.canvaConnected || data.figmaConnected
+					? [data.canvaConnected ? 'Canva' : null, data.figmaConnected ? 'Figma' : null]
+							.filter(Boolean)
+							.join(' & ') + ' terhubung'
+					: 'Hubungkan Canva / Figma'}
+			</a>
+			{@render create()}
+		</div>
 	{/snippet}
 
 	{#if deletedTitle || page.state.dihapus}

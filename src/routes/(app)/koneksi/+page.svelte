@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import Landmark from '@lucide/svelte/icons/landmark';
 	import Mail from '@lucide/svelte/icons/mail';
 	import Megaphone from '@lucide/svelte/icons/megaphone';
@@ -499,6 +500,152 @@
 							class="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground"
 						>
 							Belum tersedia
+						</span>
+					</div>
+				</div>
+			</section>
+
+			<section id="desain-studio" class="flex flex-col gap-3 rounded-xl border bg-card p-5">
+				<div class="flex items-center gap-2">
+					<ImagePlus class="size-5 text-muted-foreground" />
+					<h2 class="text-base font-semibold">Desain Studio (Canva, Figma &amp; PhotoRoom)</h2>
+				</div>
+				<div class="flex flex-col gap-3 text-sm">
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<div class="flex flex-col gap-0.5">
+							<div class="flex flex-wrap items-center gap-2">
+								<span class="font-medium">Canva</span>
+								{#if data.canvaConnected}
+									<span
+										class="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
+									>
+										{data.canvaLabel ?? 'Terhubung'}
+									</span>
+								{:else if data.composioCanvaConfigured}
+									<span
+										class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+									>
+										Siap disambungkan
+									</span>
+								{:else}
+									<span
+										class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+									>
+										Belum dikonfigurasi
+									</span>
+								{/if}
+							</div>
+							<span class="text-xs text-muted-foreground">
+								{data.canvaConnected
+									? 'Akun Canva tersambung melalui Composio untuk membuat & ekspor poster di Studio.'
+									: 'Sambungkan akun Canva agar agen bisa membuat desain poster dan mengekspor PNG ke Studio.'}
+							</span>
+						</div>
+						<div class="flex flex-wrap items-center gap-2">
+							{#if data.composioCanvaConfigured && !data.canvaConnected}
+								<form
+									method="POST"
+									action="?/startCanvaOAuth"
+									use:enhance={() => {
+										return async ({ result, update }) => {
+											if (result.type === 'success' && typeof result.data?.authUrl === 'string') {
+												window.location.assign(result.data.authUrl);
+												return;
+											}
+											await update();
+										};
+									}}
+								>
+									<Button type="submit" size="sm" variant="outline" class="h-11">
+										Sambungkan Canva
+									</Button>
+								</form>
+							{:else if data.canvaConnected}
+								<form method="POST" action="?/disconnectCanva" use:enhance>
+									<Button type="submit" size="sm" variant="ghost" class="h-11">
+										Putuskan Canva
+									</Button>
+								</form>
+							{/if}
+						</div>
+					</div>
+
+					<Separator />
+
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<div class="flex flex-col gap-0.5">
+							<div class="flex flex-wrap items-center gap-2">
+								<span class="font-medium">Figma</span>
+								{#if data.figmaConnected}
+									<span
+										class="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
+									>
+										{data.figmaLabel ?? 'Terhubung'}
+									</span>
+								{:else if data.composioFigmaConfigured}
+									<span
+										class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+									>
+										Siap disambungkan
+									</span>
+								{:else}
+									<span
+										class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+									>
+										Belum dikonfigurasi
+									</span>
+								{/if}
+							</div>
+							<span class="text-xs text-muted-foreground">
+								{data.figmaConnected
+									? 'Akun Figma tersambung melalui Composio untuk impor frame PNG & token desain.'
+									: 'Sambungkan akun Figma agar agen bisa mengimpor gambar frame dari file Figma.'}
+							</span>
+						</div>
+						<div class="flex flex-wrap items-center gap-2">
+							{#if data.composioFigmaConfigured && !data.figmaConnected}
+								<form
+									method="POST"
+									action="?/startFigmaOAuth"
+									use:enhance={() => {
+										return async ({ result, update }) => {
+											if (result.type === 'success' && typeof result.data?.authUrl === 'string') {
+												window.location.assign(result.data.authUrl);
+												return;
+											}
+											await update();
+										};
+									}}
+								>
+									<Button type="submit" size="sm" variant="outline" class="h-11">
+										Sambungkan Figma
+									</Button>
+								</form>
+							{:else if data.figmaConnected}
+								<form method="POST" action="?/disconnectFigma" use:enhance>
+									<Button type="submit" size="sm" variant="ghost" class="h-11">
+										Putuskan Figma
+									</Button>
+								</form>
+							{/if}
+						</div>
+					</div>
+
+					<Separator />
+
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<div class="flex flex-col gap-0.5">
+							<span class="font-medium">PhotoRoom (Hapus latar &amp; foto produk AI)</span>
+							<span class="text-xs text-muted-foreground">
+								Berjalan otomatis melalui Composio Instant tanpa perlu login akun PhotoRoom.
+							</span>
+						</div>
+						<span
+							class="rounded-full px-2.5 py-1 text-xs font-medium {data.composioApiConfigured
+								? 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200'
+								: 'bg-muted text-muted-foreground'}"
+						>
+							{data.composioApiConfigured ? 'Aktif (Composio)' : 'Belum aktif'}
 						</span>
 					</div>
 				</div>
