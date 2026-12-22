@@ -1,15 +1,16 @@
 export class HoverHighlight {
-	container = $state<HTMLElement | null>(null);
+	pill = $state<HTMLElement | null>(null);
 	box = $state({ left: 0, top: 0, width: 0, height: 0, visible: false });
 
 	move = (event: Event) => {
 		const target = event.currentTarget;
-		if (!this.container || !(target instanceof HTMLElement)) return;
-		const outer = this.container.getBoundingClientRect();
+		const container = this.pill?.offsetParent;
+		if (!(container instanceof HTMLElement) || !(target instanceof HTMLElement)) return;
+		const outer = container.getBoundingClientRect();
 		const inner = target.getBoundingClientRect();
 		this.box = {
-			left: inner.left - outer.left,
-			top: inner.top - outer.top,
+			left: inner.left - outer.left - container.clientLeft + container.scrollLeft,
+			top: inner.top - outer.top - container.clientTop + container.scrollTop,
 			width: inner.width,
 			height: inner.height,
 			visible: true

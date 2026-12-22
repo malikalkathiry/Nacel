@@ -6,9 +6,12 @@
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { formatRupiah, poStatusClasses, poStatusLabels } from '#lib/format.js';
+	import HoverGlide from '#lib/components/HoverGlide.svelte';
+	import { HoverHighlight } from '#lib/hover-highlight.svelte.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	const rowGlide = new HoverHighlight();
 
 	let filter = $state('semua');
 	const statuses = $derived([...new Set(data.orders.map((order) => order.status))]);
@@ -53,8 +56,9 @@
 			{/each}
 		</div>
 	{/if}
-	<div class="hidden overflow-x-auto rounded-xl border bg-card md:block">
-		<table class="w-full text-left text-sm">
+	<div class="relative hidden overflow-x-auto rounded-xl border bg-card md:block">
+		<HoverGlide highlight={rowGlide} class="bg-row-hover" />
+		<table class="relative w-full text-left text-sm">
 			<thead class="border-b bg-muted/40 text-xs text-muted-foreground">
 				<tr>
 					<th class="px-4 py-3 font-medium">No. PO</th>
@@ -65,7 +69,7 @@
 					<th class="px-4 py-3 font-medium">Status</th>
 				</tr>
 			</thead>
-			<tbody class="divide-y">
+			<tbody class="divide-y" data-glide onmouseleave={rowGlide.hide}>
 				{#if visible.length === 0}
 					<tr>
 						<td colspan="6" class="px-4 py-10 text-center text-sm text-muted-foreground">
@@ -76,7 +80,7 @@
 					</tr>
 				{:else}
 					{#each visible as order (order.id)}
-						<tr class="hover:bg-muted/40">
+						<tr onmouseenter={rowGlide.move} onfocusin={rowGlide.move}>
 							<td class="px-4 py-3 font-medium">
 								<a
 									href={resolve('/(app)/stok/po/[id]', { id: order.id })}

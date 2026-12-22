@@ -28,9 +28,12 @@
 		socialPostStatuses,
 		toJakartaDateKey
 	} from '#lib/medsos/posts.js';
+	import HoverGlide from '#lib/components/HoverGlide.svelte';
+	import { HoverHighlight } from '#lib/hover-highlight.svelte.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	const rowGlide = new HoverHighlight();
 
 	let search = $state('');
 	let channelFilter = $state('');
@@ -374,8 +377,9 @@
 				{/if}
 			</section>
 		{:else if data.view === 'daftar'}
-			<div class="hidden overflow-x-auto rounded-xl border bg-card md:block">
-				<table class="w-full text-left text-sm">
+			<div class="relative hidden overflow-x-auto rounded-xl border bg-card md:block">
+				<HoverGlide highlight={rowGlide} class="bg-row-hover" />
+				<table class="relative w-full text-left text-sm">
 					<thead class="border-b bg-muted/40 text-xs text-muted-foreground">
 						<tr>
 							<th class="px-4 py-3 font-medium">Jadwal</th>
@@ -385,9 +389,9 @@
 							<th class="px-4 py-3 font-medium">Dibuat / disetujui</th>
 						</tr>
 					</thead>
-					<tbody class="divide-y">
+					<tbody class="divide-y" data-glide onmouseleave={rowGlide.hide}>
 						{#each data.posts as post (post.id)}
-							<tr class="hover:bg-muted/40">
+							<tr onmouseenter={rowGlide.move} onfocusin={rowGlide.move}>
 								<td class="px-4 py-3 text-xs whitespace-nowrap text-muted-foreground">
 									{post.scheduledAt ? formatDateTime(post.scheduledAt) : 'Belum dijadwalkan'}
 								</td>

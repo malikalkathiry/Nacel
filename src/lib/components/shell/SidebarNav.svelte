@@ -3,6 +3,8 @@
 	import { page } from '$app/state';
 	import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
 	import Logo from '#lib/components/brand/Logo.svelte';
+	import HoverGlide from '#lib/components/HoverGlide.svelte';
+	import { HoverHighlight } from '#lib/hover-highlight.svelte.js';
 	import { cn } from '#lib/utils.js';
 	import { isActive, navigation, resolveStatic } from '#lib/navigation.js';
 	import type { Account } from './account';
@@ -23,23 +25,7 @@
 	const initials = $derived(displayName.trim().slice(0, 2).toUpperCase());
 	const profileHref = resolve('/(app)/profil');
 
-	let navEl: HTMLElement | null = $state(null);
-	let hoverPill = $state({ top: 0, height: 40, visible: false });
-
-	function movePill(target: EventTarget | null) {
-		if (!navEl || !(target instanceof HTMLElement)) return;
-		const navRect = navEl.getBoundingClientRect();
-		const itemRect = target.getBoundingClientRect();
-		hoverPill = {
-			top: itemRect.top - navRect.top + navEl.scrollTop,
-			height: itemRect.height,
-			visible: true
-		};
-	}
-
-	function hidePill() {
-		hoverPill = { ...hoverPill, visible: false };
-	}
+	const itemGlide = new HoverHighlight();
 </script>
 
 <div class="flex h-full flex-col gap-4 p-3">
@@ -59,18 +45,11 @@
 	</div>
 
 	<nav
-		bind:this={navEl}
-		onmouseleave={hidePill}
+		onmouseleave={itemGlide.hide}
 		class="relative flex flex-1 flex-col gap-4 overflow-y-auto"
 		aria-label="Menu utama"
 	>
-		<div
-			aria-hidden="true"
-			class="pointer-events-none absolute right-0 left-0 rounded-full bg-sidebar-accent transition-[transform,height,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
-			style:height={`${hoverPill.height}px`}
-			style:transform={`translateY(${hoverPill.top}px)`}
-			style:opacity={hoverPill.visible ? 1 : 0}
-		></div>
+		<HoverGlide highlight={itemGlide} class="rounded-full bg-sidebar-accent" />
 		{#each navigation as group (group.label)}
 			<div class="relative z-10 flex flex-col gap-0.5">
 				<p class="px-3 py-1 text-[11px] font-semibold tracking-wider text-primary uppercase">
@@ -82,8 +61,8 @@
 					<a
 						{href}
 						onclick={onNavigate}
-						onmouseenter={(e) => movePill(e.currentTarget)}
-						onfocus={(e) => movePill(e.currentTarget)}
+						onmouseenter={itemGlide.move}
+						onfocus={itemGlide.move}
 						aria-current={active ? 'page' : undefined}
 						class={cn(
 							'group flex h-10 items-center gap-3 rounded-full border border-transparent px-3 text-sm transition-[color,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none',

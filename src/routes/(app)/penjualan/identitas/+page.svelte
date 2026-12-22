@@ -12,9 +12,12 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { salesChannelLabels, salesChannels } from '#lib/sales/orders.js';
+	import HoverGlide from '#lib/components/HoverGlide.svelte';
+	import { HoverHighlight } from '#lib/hover-highlight.svelte.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	const rowGlide = new HoverHighlight();
 
 	let search = $state('');
 	let channelFilter = $state('semua');
@@ -102,8 +105,9 @@
 			Tidak ada identitas kanal pada saringan ini.
 		</p>
 	{:else}
-		<div class="hidden overflow-x-auto rounded-xl border bg-card md:block">
-			<table class="w-full text-left text-sm">
+		<div class="relative hidden overflow-x-auto rounded-xl border bg-card md:block">
+			<HoverGlide highlight={rowGlide} class="bg-row-hover" />
+			<table class="relative w-full text-left text-sm">
 				<thead class="border-b bg-muted/40 text-xs text-muted-foreground">
 					<tr>
 						<th class="px-4 py-3 font-medium">Kanal</th>
@@ -112,9 +116,9 @@
 						<th class="px-4 py-3 text-right font-medium">Aksi</th>
 					</tr>
 				</thead>
-				<tbody class="divide-y">
+				<tbody class="divide-y" data-glide onmouseleave={rowGlide.hide}>
 					{#each data.identities as item (item.id)}
-						<tr class="hover:bg-muted/40">
+						<tr onmouseenter={rowGlide.move} onfocusin={rowGlide.move}>
 							<td class="px-4 py-3">{salesChannelLabels[item.channel]}</td>
 							<td class="px-4 py-3 font-medium">@{item.handle}</td>
 							<td class="px-4 py-3">

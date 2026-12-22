@@ -21,9 +21,12 @@
 		monthBounds,
 		monthLabel
 	} from '#lib/shift/times.js';
+	import HoverGlide from '#lib/components/HoverGlide.svelte';
+	import { HoverHighlight } from '#lib/hover-highlight.svelte.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	const cellGlide = new HoverHighlight();
 
 	let rosterScroller = $state<HTMLDivElement>();
 
@@ -143,8 +146,9 @@
 		</p>
 	</div>
 
-	<div class="overflow-x-auto rounded-xl border bg-card" bind:this={rosterScroller}>
-		<table class="w-max min-w-full border-collapse text-sm">
+	<div class="relative overflow-x-auto rounded-xl border bg-card" bind:this={rosterScroller}>
+		<HoverGlide highlight={cellGlide} class="rounded-md bg-row-hover" />
+		<table class="relative w-max min-w-full border-collapse text-sm">
 			<caption class="sr-only">Roster {monthLabel(data.month)}</caption>
 			<thead>
 				<tr>
@@ -168,7 +172,7 @@
 					{/each}
 				</tr>
 			</thead>
-			<tbody>
+			<tbody data-glide onmouseleave={cellGlide.hide}>
 				{#each data.staff as member (member.id)}
 					<tr class="border-b last:border-b-0">
 						<th
@@ -190,8 +194,10 @@
 								<button
 									type="button"
 									onclick={() => openCell(member.id, member.name, day.date)}
+									onmouseenter={cellGlide.move}
+									onfocus={cellGlide.move}
 									aria-label={`${member.name}, ${dateLabel(day.date)}: ${shifts.length} shift`}
-									class="flex min-h-11 w-full flex-col gap-1 p-1 text-left hover:bg-muted/70"
+									class="flex min-h-11 w-full flex-col gap-1 p-1 text-left"
 								>
 									{#each shifts as shift (shift.id)}
 										<span

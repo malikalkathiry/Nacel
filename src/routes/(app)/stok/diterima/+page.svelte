@@ -3,9 +3,12 @@
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { formatDateTime } from '#lib/format.js';
 	import { locationPaths } from '#lib/locations.js';
+	import HoverGlide from '#lib/components/HoverGlide.svelte';
+	import { HoverHighlight } from '#lib/hover-highlight.svelte.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	const rowGlide = new HoverHighlight();
 	const paths = $derived(locationPaths(data.locations));
 	const number = (value: string) =>
 		new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(Number(value));
@@ -20,8 +23,9 @@
 	icon={PackageCheck}
 	hasData={true}
 >
-	<div class="hidden overflow-x-auto rounded-xl border bg-card md:block">
-		<table class="w-full text-left text-sm">
+	<div class="relative hidden overflow-x-auto rounded-xl border bg-card md:block">
+		<HoverGlide highlight={rowGlide} class="bg-row-hover" />
+		<table class="relative w-full text-left text-sm">
 			<thead class="border-b bg-muted/40 text-xs text-muted-foreground">
 				<tr>
 					<th class="px-4 py-3 font-medium">Produk</th>
@@ -32,7 +36,7 @@
 					<th class="px-4 py-3 text-right font-medium">Jumlah</th>
 				</tr>
 			</thead>
-			<tbody class="divide-y">
+			<tbody class="divide-y" data-glide onmouseleave={rowGlide.hide}>
 				{#if data.items.length === 0}
 					<tr>
 						<td colspan="6" class="px-4 py-10 text-center text-sm text-muted-foreground">
@@ -42,7 +46,7 @@
 					</tr>
 				{:else}
 					{#each data.items as item (item.id)}
-						<tr class="hover:bg-muted/40">
+						<tr onmouseenter={rowGlide.move} onfocusin={rowGlide.move}>
 							<td class="px-4 py-3 font-medium">{item.productName}</td>
 							<td class="px-4 py-3 text-muted-foreground">{item.poNumber}</td>
 							<td class="px-4 py-3 text-muted-foreground">{item.supplierName}</td>

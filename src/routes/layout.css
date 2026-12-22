@@ -106,6 +106,7 @@
 	--color-muted: var(--muted);
 	--color-muted-foreground: var(--muted-foreground);
 	--color-accent: var(--accent);
+	--color-row-hover: color-mix(in oklab, var(--primary) 8%, var(--accent));
 	--color-accent-foreground: var(--accent-foreground);
 	--color-destructive: var(--destructive);
 	--color-border: var(--border);
@@ -145,12 +146,12 @@
 	}
 }
 
-tbody tr {
+tbody:not([data-glide]) tr {
 	transition: background-color 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-tbody tr:hover {
-	background-color: color-mix(in oklab, var(--primary) 8%, var(--accent));
+tbody:not([data-glide]) tr:hover {
+	background-color: var(--color-row-hover);
 }
 
 @keyframes nacel-page-in {

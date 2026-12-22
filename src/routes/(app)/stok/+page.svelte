@@ -10,9 +10,12 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { formatRupiah } from '#lib/format.js';
 	import { locationPaths as locationPathsOf } from '#lib/locations.js';
+	import HoverGlide from '#lib/components/HoverGlide.svelte';
+	import { HoverHighlight } from '#lib/hover-highlight.svelte.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	const rowGlide = new HoverHighlight();
 
 	const formatQuantity = (value: string) =>
 		new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(Number(value));
@@ -95,8 +98,9 @@
 			Lokasi: {[...locationPaths.values()].join(', ')}
 		</p>
 	{/if}
-	<div class="hidden overflow-x-auto rounded-xl border bg-card md:block">
-		<table class="w-full text-left text-sm">
+	<div class="relative hidden overflow-x-auto rounded-xl border bg-card md:block">
+		<HoverGlide highlight={rowGlide} class="bg-row-hover" />
+		<table class="relative w-full text-left text-sm">
 			<thead class="border-b bg-muted/40 text-xs text-muted-foreground">
 				<tr>
 					<th class="px-4 py-3 font-medium">Nama produk</th>
@@ -108,7 +112,7 @@
 					<th class="px-4 py-3 text-right font-medium">Aksi</th>
 				</tr>
 			</thead>
-			<tbody class="divide-y">
+			<tbody class="divide-y" data-glide onmouseleave={rowGlide.hide}>
 				{#if visible.length === 0}
 					<tr>
 						<td colspan="7" class="px-4 py-10 text-center text-sm text-muted-foreground">
@@ -119,7 +123,7 @@
 					</tr>
 				{:else}
 					{#each visible as product (product.id)}
-						<tr class="hover:bg-muted/40">
+						<tr onmouseenter={rowGlide.move} onfocusin={rowGlide.move}>
 							<td class="px-4 py-3 font-medium">{product.name}</td>
 							<td class="px-4 py-3 whitespace-nowrap text-muted-foreground">
 								{product.sku ?? '—'}

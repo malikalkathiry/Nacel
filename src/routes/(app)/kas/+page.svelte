@@ -26,9 +26,12 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { formatRupiah } from '#lib/format.js';
+	import HoverGlide from '#lib/components/HoverGlide.svelte';
+	import { HoverHighlight } from '#lib/hover-highlight.svelte.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	const accountGlide = new HoverHighlight();
 
 	let search = $state('');
 	let accountFilter = $state('');
@@ -108,69 +111,77 @@
 		</Button>
 	{/snippet}
 
-	<section aria-label="Daftar rekening" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-		{#each data.accounts as acc (acc.id)}
-			{@const selected = data.accountId === acc.id}
-			<div
-				class="flex flex-col justify-between gap-3 rounded-xl border p-4 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] {selected
-					? 'border-primary bg-accent/40 ring-1 ring-primary/30'
-					: 'bg-card hover:border-foreground/25 hover:bg-accent/25'}"
-			>
-				<button
-					type="button"
-					class="flex min-h-11 w-full flex-col items-start gap-2 text-left"
-					onclick={() => void applyFilters({ rekening: selected ? '' : acc.id })}
+	<section aria-label="Daftar rekening" class="relative">
+		<ul onmouseleave={accountGlide.hide} class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+			{#each data.accounts as acc (acc.id)}
+				{@const selected = data.accountId === acc.id}
+				<li
+					onmouseenter={accountGlide.move}
+					onfocusin={accountGlide.move}
+					class="flex flex-col justify-between gap-3 rounded-xl border p-4 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] {selected
+						? 'border-primary bg-accent/40 ring-1 ring-primary/30'
+						: 'bg-card'}"
 				>
-					<div class="flex w-full items-start justify-between gap-2">
-						<span class="min-w-0 truncate text-sm font-medium">
-							{acc.name}{#if acc.accountNumberLast4}<span class="text-muted-foreground">
-									· {acc.accountNumberLast4}
-								</span>{/if}
-						</span>
+					<button
+						type="button"
+						class="flex min-h-11 w-full flex-col items-start gap-2 text-left"
+						onclick={() => void applyFilters({ rekening: selected ? '' : acc.id })}
+					>
+						<div class="flex w-full items-start justify-between gap-2">
+							<span class="min-w-0 truncate text-sm font-medium">
+								{acc.name}{#if acc.accountNumberLast4}<span class="text-muted-foreground">
+										· {acc.accountNumberLast4}
+									</span>{/if}
+							</span>
+							<span
+								class="shrink-0 rounded-full border bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+							>
+								{cashAccountTypeLabels[acc.accountType]}
+							</span>
+						</div>
 						<span
-							class="shrink-0 rounded-full border bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+							class="text-xl font-semibold tracking-tight tabular-nums {acc.balanceIdr < 0
+								? 'text-red-600 dark:text-red-400'
+								: ''}"
 						>
-							{cashAccountTypeLabels[acc.accountType]}
+							{formatRupiah(acc.balanceIdr)}
 						</span>
+					</button>
+					<div class="flex items-center justify-between gap-2 border-t pt-2.5">
+						{#if acc.uncategorizedCount > 0}
+							<span
+								class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+							>
+								{acc.uncategorizedCount} draf
+							</span>
+						{:else}
+							<span class="text-xs text-muted-foreground">Terbarui</span>
+						{/if}
+						<ActionSheet
+							label="Arsipkan"
+							icon={Archive}
+							variant="ghost"
+							size="sm"
+							title="Arsipkan rekening"
+							description="Rekening {acc.name} tidak akan muncul di pilihan baru."
+							action="?/archiveAccount"
+							submitLabel="Arsipkan"
+						>
+							{#snippet fields()}
+								<input type="hidden" name="accountId" value={acc.id} />
+								<p class="text-sm text-muted-foreground">
+									Histori transaksi lama dan saldo buku tetap tersimpan aman di Audit.
+								</p>
+							{/snippet}
+						</ActionSheet>
 					</div>
-					<span
-						class="text-xl font-semibold tracking-tight tabular-nums {acc.balanceIdr < 0
-							? 'text-red-600 dark:text-red-400'
-							: ''}"
-					>
-						{formatRupiah(acc.balanceIdr)}
-					</span>
-				</button>
-				<div class="flex items-center justify-between gap-2 border-t pt-2.5">
-					{#if acc.uncategorizedCount > 0}
-						<span
-							class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
-						>
-							{acc.uncategorizedCount} draf
-						</span>
-					{:else}
-						<span class="text-xs text-muted-foreground">Terbarui</span>
-					{/if}
-					<ActionSheet
-						label="Arsipkan"
-						icon={Archive}
-						variant="ghost"
-						size="sm"
-						title="Arsipkan rekening"
-						description="Rekening {acc.name} tidak akan muncul di pilihan baru."
-						action="?/archiveAccount"
-						submitLabel="Arsipkan"
-					>
-						{#snippet fields()}
-							<input type="hidden" name="accountId" value={acc.id} />
-							<p class="text-sm text-muted-foreground">
-								Histori transaksi lama dan saldo buku tetap tersimpan aman di Audit.
-							</p>
-						{/snippet}
-					</ActionSheet>
-				</div>
-			</div>
-		{/each}
+				</li>
+			{/each}
+		</ul>
+		<HoverGlide
+			highlight={accountGlide}
+			class="rounded-xl bg-primary/[0.06] ring-1 ring-primary/35"
+		/>
 	</section>
 
 	<form method="GET" class="flex flex-col gap-3" role="search" onsubmit={onSearchSubmit}>

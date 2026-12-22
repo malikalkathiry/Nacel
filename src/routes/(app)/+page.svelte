@@ -5,6 +5,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { dashboardPeriods } from '#lib/dashboard.js';
 	import { formatRupiah } from '#lib/format.js';
+	import HoverGlide from '#lib/components/HoverGlide.svelte';
 	import { HoverHighlight } from '#lib/hover-highlight.svelte.js';
 	import type { PageData } from './$types';
 
@@ -12,8 +13,6 @@
 	const summary = $derived(data.summary);
 	const periodHighlight = new HoverHighlight();
 	const cardHighlight = new HoverHighlight();
-	const glide =
-		'pointer-events-none absolute top-0 left-0 transition-[transform,width,height,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none';
 
 	const cards = $derived([
 		{
@@ -114,16 +113,11 @@
 	{/snippet}
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<nav
-			bind:this={periodHighlight.container}
 			onmouseleave={periodHighlight.hide}
 			class="relative flex flex-wrap items-center gap-2"
 			aria-label="Periode ringkasan"
 		>
-			<div
-				aria-hidden="true"
-				class="{glide} rounded-lg bg-accent"
-				style={periodHighlight.style()}
-			></div>
+			<HoverGlide highlight={periodHighlight} class="rounded-lg bg-accent" />
 			<span class="text-sm text-muted-foreground">Periode</span>
 			{#each dashboardPeriods as period (period)}
 				<a
@@ -150,54 +144,51 @@
 		</a>
 	</div>
 
-	<ul
-		bind:this={cardHighlight.container}
-		onmouseleave={cardHighlight.hide}
-		class="relative grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-	>
-		{#each cards as card (card.title)}
-			<li>
-				<a
-					href={card.href}
-					onmouseenter={cardHighlight.move}
-					onfocus={cardHighlight.move}
-					class="group flex h-full min-h-11 flex-col justify-between gap-3 rounded-xl border bg-card p-5 transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-				>
-					<div class="flex items-center justify-between gap-2">
-						<span
-							class="text-sm font-medium text-foreground transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5"
-						>
-							{card.title}
-						</span>
-						<span
-							class="shrink-0 text-xs whitespace-nowrap text-muted-foreground transition-[color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5 group-hover:text-primary"
-						>
-							Buka &rsaquo;
-						</span>
-					</div>
-					<div class="flex flex-wrap items-baseline gap-x-2">
-						<span class="text-2xl font-semibold tracking-tight tabular-nums">{card.value}</span>
-						<span class="text-xs text-muted-foreground">{card.unit}</span>
-					</div>
-					<div class="flex flex-col gap-1 border-t pt-2.5 text-xs">
-						{#each card.rows as row (row.label)}
-							<div class="flex items-center justify-between gap-2">
-								<span class="text-muted-foreground">{row.label}</span>
-								<span class="font-medium whitespace-nowrap text-foreground tabular-nums">
-									{row.value}
-								</span>
-							</div>
-						{/each}
-					</div>
-				</a>
-			</li>
-		{/each}
-		<li
-			aria-hidden="true"
-			class="{glide} rounded-xl bg-primary/[0.06] ring-1 ring-primary/35"
-			style={cardHighlight.style()}
-		></li>
-	</ul>
+	<div class="relative">
+		<ul onmouseleave={cardHighlight.hide} class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+			{#each cards as card (card.title)}
+				<li>
+					<a
+						href={card.href}
+						onmouseenter={cardHighlight.move}
+						onfocus={cardHighlight.move}
+						class="group flex h-full min-h-11 flex-col justify-between gap-3 rounded-xl border bg-card p-5 transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					>
+						<div class="flex items-center justify-between gap-2">
+							<span
+								class="text-sm font-medium text-foreground transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5"
+							>
+								{card.title}
+							</span>
+							<span
+								class="shrink-0 text-xs whitespace-nowrap text-muted-foreground transition-[color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5 group-hover:text-primary"
+							>
+								Buka &rsaquo;
+							</span>
+						</div>
+						<div class="flex flex-wrap items-baseline gap-x-2">
+							<span class="text-2xl font-semibold tracking-tight tabular-nums">{card.value}</span>
+							<span class="text-xs text-muted-foreground">{card.unit}</span>
+						</div>
+						<div class="flex flex-col gap-1 border-t pt-2.5 text-xs">
+							{#each card.rows as row (row.label)}
+								<div class="flex items-center justify-between gap-2">
+									<span class="text-muted-foreground">{row.label}</span>
+									<span class="font-medium whitespace-nowrap text-foreground tabular-nums">
+										{row.value}
+									</span>
+								</div>
+							{/each}
+						</div>
+					</a>
+				</li>
+			{/each}
+		</ul>
+		<HoverGlide
+			highlight={cardHighlight}
+			class="rounded-xl bg-primary/[0.06] ring-1 ring-primary/35"
+		/>
+	</div>
 
 	<section
 		class="flex flex-col gap-3 rounded-xl border bg-card p-5"
