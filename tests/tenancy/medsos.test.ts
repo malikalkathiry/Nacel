@@ -30,6 +30,10 @@ import { useDatabase } from '../support/database.ts';
 import { failureCode } from '../support/errors.ts';
 
 const database = useDatabase();
+const onePixelPng = Buffer.from(
+	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+	'base64'
+);
 
 async function setupTenant(label: string) {
 	const created = await database.createTenant(label);
@@ -62,7 +66,7 @@ async function setupTenant(label: string) {
 				decision: 'setuju',
 				payloadHash
 			}),
-		postList: (handler: (event: never) => unknown, pairs: [string, string][]) => {
+		postList: (handler: (event: never) => unknown, pairs: [string, string | File][]) => {
 			const form = new FormData();
 			form.set('idempotencyKey', crypto.randomUUID());
 			for (const [k, v] of pairs) form.append(k, v);
@@ -560,5 +564,38 @@ describe('medsos kanal dan jadwal posting', () => {
 		);
 		expect(approved.kind).toBe('executed');
 		expect(await a.run((db) => verifyAuditChain(db))).toMatchObject({ valid: true });
+	});
+
+	it('gambar unggahan jadi satu poster terlampir, dan isian salah tidak meninggalkan poster', async () => {
+		const t = await setupTenant('medsos-unggah');
+		await t.submit(t.user, 'social_channel.create', {
+			platform: 'threads',
+			displayName: 'Threads Unggah',
+			handle: '@unggah'
+		});
+		const [channel] = await t.run((db) => listSocialChannels(db));
+		const image = () => new File([onePixelPng], 'promo.png', { type: 'image/png' });
+		const posterCount = async () =>
+			(await t.run((db) => db.select({ id: posters.id }).from(posters))).length;
+
+		const created = await t.postList(medsosActions.createPost, [
+			['title', 'Promo Unggah'],
+			['caption', 'Gambar sendiri'],
+			['channelIds', channel.id],
+			['mediaFile', image()]
+		]);
+		expect((created as { done?: string }).done).toContain('Promo Unggah');
+		const [post] = await t.run((db) => listSocialPosts(db));
+		expect(post.posterId).toEqual(expect.any(String));
+		expect(await posterCount()).toBe(1);
+
+		const rejected = await t.postList(medsosActions.createPost, [
+			['title', 'U'.repeat(130)],
+			['caption', 'Judul kepanjangan'],
+			['channelIds', channel.id],
+			['mediaFile', image()]
+		]);
+		expect(rejected).toMatchObject({ status: 400, data: { fields: ['title'] } });
+		expect(await posterCount()).toBe(1);
 	});
 });
