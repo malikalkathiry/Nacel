@@ -53,6 +53,20 @@
 	}
 </script>
 
+{#snippet accountPicker()}
+	<Select
+		id="rekonsiliasi-rekening"
+		class="h-11 text-base md:w-64 md:text-sm"
+		aria-label="Pilih rekening"
+		bind:value={accountFilter}
+		onchange={() => void selectAccount(accountFilter)}
+	>
+		{#each data.accounts as acc (acc.id)}
+			<option value={acc.id}>{acc.name}</option>
+		{/each}
+	</Select>
+{/snippet}
+
 <ModulePage
 	done={form?.done}
 	title="Rekonsiliasi manual"
@@ -82,7 +96,12 @@
 	{/snippet}
 	{#snippet emptyAction()}
 		{#if data.accounts.length > 0}
-			{@render startSheet()}
+			<div class="flex flex-col items-center gap-3">
+				{#if data.accounts.length > 1}
+					{@render accountPicker()}
+				{/if}
+				{@render startSheet()}
+			</div>
 		{:else}
 			<Button href={resolve('/(app)/kas')} class="h-11">Buat rekening kas dulu</Button>
 		{/if}
@@ -90,17 +109,7 @@
 
 	{#if data.accounts.length > 0}
 		<div class="flex flex-wrap items-center gap-3">
-			<Select
-				id="rekonsiliasi-rekening"
-				class="h-11 text-base md:w-64 md:text-sm"
-				aria-label="Pilih rekening"
-				bind:value={accountFilter}
-				onchange={() => void selectAccount(accountFilter)}
-			>
-				{#each data.accounts as acc (acc.id)}
-					<option value={acc.id}>{acc.name}</option>
-				{/each}
-			</Select>
+			{@render accountPicker()}
 			{#if active && active.status === 'draf' && active.diffIdr !== 0}
 				<p class="text-xs text-muted-foreground">
 					Centang atau lepas transaksi hingga selisih menjadi Rp0 agar tombol Selesaikan aktif.
@@ -179,7 +188,7 @@
 								<tr>
 									<td class="px-4 py-2">
 										{#if active.status === 'draf'}
-											<form method="POST" action="?/toggle" use:enhance={() => withIdempotencyKey}>
+											<form method="POST" action="?/toggle" use:enhance={withIdempotencyKey}>
 												<input type="hidden" name="reconciliationId" value={active.id} />
 												<input type="hidden" name="transactionId" value={item.id} />
 												<input
@@ -245,7 +254,7 @@
 								</p>
 							</div>
 							{#if active.status === 'draf'}
-								<form method="POST" action="?/toggle" use:enhance={() => withIdempotencyKey}>
+								<form method="POST" action="?/toggle" use:enhance={withIdempotencyKey}>
 									<input type="hidden" name="reconciliationId" value={active.id} />
 									<input type="hidden" name="transactionId" value={item.id} />
 									<input type="hidden" name="checked" value={item.checked ? 'false' : 'true'} />
