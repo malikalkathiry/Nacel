@@ -6,6 +6,7 @@
 	import Landmark from '@lucide/svelte/icons/landmark';
 	import Mail from '@lucide/svelte/icons/mail';
 	import Megaphone from '@lucide/svelte/icons/megaphone';
+	import MessageCircle from '@lucide/svelte/icons/message-circle';
 	import Plug from '@lucide/svelte/icons/plug';
 	import Plus from '@lucide/svelte/icons/plus';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -502,6 +503,71 @@
 						>
 							Belum tersedia
 						</span>
+					</div>
+				</div>
+			</section>
+
+			<section id="whatsapp-crm" class="flex flex-col gap-3 rounded-xl border bg-card p-5">
+				<div class="flex items-center gap-2">
+					<MessageCircle class="size-5 text-muted-foreground" />
+					<h2 class="text-base font-semibold">WhatsApp Bisnis (CRM &amp; Lead)</h2>
+				</div>
+				<div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+					<div class="flex flex-col gap-0.5">
+						<div class="flex flex-wrap items-center gap-2">
+							<span class="font-medium">WhatsApp Business</span>
+							{#if data.whatsappConnected}
+								<span
+									class="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
+								>
+									{data.whatsappLabel ?? 'Terhubung'}
+								</span>
+							{:else if data.composioWhatsAppConfigured}
+								<span
+									class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+								>
+									Siap disambungkan
+								</span>
+							{:else}
+								<span
+									class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+								>
+									Belum dikonfigurasi
+								</span>
+							{/if}
+						</div>
+						<span class="text-xs text-muted-foreground">
+							{data.whatsappConnected
+								? 'Akun WhatsApp Business tersambung melalui Composio untuk CRM & Lead.'
+								: 'Sambungkan akun WhatsApp Business lewat Composio untuk tindak lanjut lead dan kontak.'}
+						</span>
+					</div>
+					<div class="flex flex-wrap items-center gap-2">
+						{#if data.composioWhatsAppConfigured && !data.whatsappConnected}
+							<form
+								method="POST"
+								action="?/startWhatsAppOAuth"
+								use:enhance={() => {
+									return async ({ result, update }) => {
+										if (result.type === 'success' && typeof result.data?.authUrl === 'string') {
+											window.location.assign(result.data.authUrl);
+											return;
+										}
+										await update();
+									};
+								}}
+							>
+								<Button type="submit" size="sm" variant="outline" class="h-11">
+									Sambungkan WhatsApp
+								</Button>
+							</form>
+						{:else if data.whatsappConnected}
+							<form method="POST" action="?/disconnectWhatsApp" use:enhance>
+								<Button type="submit" size="sm" variant="ghost" class="h-11">
+									Putuskan WhatsApp
+								</Button>
+							</form>
+						{/if}
 					</div>
 				</div>
 			</section>

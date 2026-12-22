@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
+	import MessageCircle from '@lucide/svelte/icons/message-circle';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Target from '@lucide/svelte/icons/target';
 	import UserCheck from '@lucide/svelte/icons/user-check';
@@ -8,6 +9,7 @@
 	import Field from '#lib/components/forms/Field.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import type { PageProps } from './$types';
@@ -57,7 +59,21 @@
 									.join(' · ') || 'Tanpa detail'}
 							</span>
 						</div>
-						<div class="flex gap-1">
+						<div class="flex flex-wrap gap-1">
+							{#if lead.phoneE164}
+								{@const waDigits = lead.phoneE164.replace(/\D/g, '')}
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									class="h-11"
+									onclick={() =>
+										window.open(`https://wa.me/${waDigits}`, '_blank', 'noopener,noreferrer')}
+								>
+									<MessageCircle class="size-4" />
+									Chat WA
+								</Button>
+							{/if}
 							{@render changeStatus(lead)}
 							{@render convertLead(lead)}
 						</div>

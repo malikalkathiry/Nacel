@@ -7,6 +7,7 @@ export type ManagedOAuthEnv = {
 	COMPOSIO_GMAIL_AUTH_CONFIG_ID?: string;
 	COMPOSIO_CANVA_AUTH_CONFIG_ID?: string;
 	COMPOSIO_FIGMA_AUTH_CONFIG_ID?: string;
+	COMPOSIO_WHATSAPP_AUTH_CONFIG_ID?: string;
 	ZERNIO_API_KEY?: string;
 };
 
@@ -277,7 +278,7 @@ export async function completeManagedSocialOAuth(
 	};
 }
 
-type WorkspaceIntegrationKind = 'gmail' | 'canva' | 'figma';
+type WorkspaceIntegrationKind = 'gmail' | 'canva' | 'figma' | 'whatsapp';
 
 function workspaceAuthConfigFor(
 	kind: WorkspaceIntegrationKind,
@@ -285,12 +286,14 @@ function workspaceAuthConfigFor(
 ): string | null {
 	if (kind === 'canva') return env.COMPOSIO_CANVA_AUTH_CONFIG_ID?.trim() || null;
 	if (kind === 'figma') return env.COMPOSIO_FIGMA_AUTH_CONFIG_ID?.trim() || null;
+	if (kind === 'whatsapp') return env.COMPOSIO_WHATSAPP_AUTH_CONFIG_ID?.trim() || null;
 	return env.COMPOSIO_GMAIL_AUTH_CONFIG_ID?.trim() || null;
 }
 
 function workspaceIntegrationLabel(kind: WorkspaceIntegrationKind): string {
 	if (kind === 'canva') return 'Canva';
 	if (kind === 'figma') return 'Figma';
+	if (kind === 'whatsapp') return 'WhatsApp';
 	return 'Gmail';
 }
 
@@ -431,6 +434,20 @@ export function completeComposioFigmaOAuth(
 	input: { workspaceId: string; connectedAccountId?: string | null }
 ) {
 	return completeComposioWorkspaceOAuth(env, 'figma', input);
+}
+
+export function startComposioWhatsAppOAuth(
+	env: ManagedOAuthEnv,
+	input: { workspaceId: string; redirectUri: string; state: string }
+): Promise<string> {
+	return startComposioWorkspaceOAuth(env, 'whatsapp', input);
+}
+
+export function completeComposioWhatsAppOAuth(
+	env: ManagedOAuthEnv,
+	input: { workspaceId: string; connectedAccountId?: string | null }
+) {
+	return completeComposioWorkspaceOAuth(env, 'whatsapp', input);
 }
 
 export async function executeComposioTool(

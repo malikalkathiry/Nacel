@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import Archive from '@lucide/svelte/icons/archive';
 	import ArchiveRestore from '@lucide/svelte/icons/archive-arrow-up';
+	import MessageCircle from '@lucide/svelte/icons/message-circle';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
@@ -96,7 +97,21 @@
 									.join(' · ') || 'Tanpa detail'}
 							</span>
 						</div>
-						<div class="flex gap-1">
+						<div class="flex flex-wrap gap-1">
+							{#if contact.phoneE164}
+								{@const waDigits = contact.phoneE164.replace(/\D/g, '')}
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									class="h-11"
+									onclick={() =>
+										window.open(`https://wa.me/${waDigits}`, '_blank', 'noopener,noreferrer')}
+								>
+									<MessageCircle class="size-4" />
+									Chat WA
+								</Button>
+							{/if}
 							{#if data.archived}
 								{@render restoreContact(contact)}
 							{:else}

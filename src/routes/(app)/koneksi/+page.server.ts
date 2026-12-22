@@ -12,7 +12,8 @@ import { issueBrowserConnectCode } from '#lib/server/medsos/browser.js';
 import {
 	startComposioCanvaOAuth,
 	startComposioFigmaOAuth,
-	startComposioGmailOAuth
+	startComposioGmailOAuth,
+	startComposioWhatsAppOAuth
 } from '#lib/server/medsos/managed-oauth.js';
 import {
 	expireExpiredOAuthChannels,
@@ -34,6 +35,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const gmailDone = url?.searchParams.get('gmail_done') === '1';
 	const canvaDone = url?.searchParams.get('canva_done') === '1';
 	const figmaDone = url?.searchParams.get('figma_done') === '1';
+	const whatsappDone = url?.searchParams.get('whatsapp_done') === '1';
 	return {
 		...overview,
 		oauthProviders: listOAuthProviderStatuses(config.oauthEnv),
@@ -43,12 +45,15 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				? 'Canva untuk Studio poster berhasil dihubungkan.'
 				: figmaDone
 					? 'Figma untuk Studio poster berhasil dihubungkan.'
-					: (oauthDoneMessages[oauthDoneKey] ?? null),
+					: whatsappDone
+						? 'WhatsApp Bisnis untuk CRM & Lead berhasil dihubungkan.'
+						: (oauthDoneMessages[oauthDoneKey] ?? null),
 		oauthError: oauthErrorMessages[oauthErrorKey] ?? null,
 		medsosBrowserEnabled: config.medsosBrowserEnabled,
 		composioGmailConfigured: config.composioGmailConfigured,
 		composioCanvaConfigured: config.composioCanvaConfigured,
 		composioFigmaConfigured: config.composioFigmaConfigured,
+		composioWhatsAppConfigured: config.composioWhatsAppConfigured,
 		composioApiConfigured: config.composioApiConfigured,
 		appOrigin: url?.origin ?? '',
 		today
@@ -324,6 +329,37 @@ export const actions: Actions = {
 				)
 		);
 		return { done: 'Sambungan Figma diputuskan.' };
+	},
+	startWhatsAppOAuth: async (event) => {
+		const session = event.locals.session;
+		if (!session) redirect(303, '/masuk');
+		try {
+			const authUrl = await startComposioWhatsAppOAuth(config.oauthEnv, {
+				workspaceId: session.workspaceId,
+				redirectUri: `${event.url.origin}/koneksi/whatsapp/callback`,
+				state: crypto.randomUUID()
+			});
+			return { authUrl };
+		} catch (error) {
+			return fail(400, {
+				message: error instanceof Error ? error.message : 'Gagal memulai otorisasi WhatsApp.'
+			});
+		}
+	},
+	disconnectWhatsApp: async (event) => {
+		const session = event.locals.session;
+		if (!session) redirect(303, '/masuk');
+		await event.locals.withWorkspace((db) =>
+			db
+				.delete(workspaceSecrets)
+				.where(
+					and(
+						eq(workspaceSecrets.workspaceId, session.workspaceId),
+						eq(workspaceSecrets.kind, 'crm_whatsapp_composio')
+					)
+				)
+		);
+		return { done: 'Sambungan WhatsApp diputuskan.' };
 	},
 	disconnectSocialOAuth: async (event) => {
 		const session = event.locals.session;

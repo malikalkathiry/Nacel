@@ -29,6 +29,7 @@ import {
 	COMPOSIO_GMAIL_AUTH_CONFIG_ID,
 	COMPOSIO_CANVA_AUTH_CONFIG_ID,
 	COMPOSIO_FIGMA_AUTH_CONFIG_ID,
+	COMPOSIO_WHATSAPP_AUTH_CONFIG_ID,
 	ZERNIO_API_KEY,
 	WORKER_WAKE_URL
 } from '$app/env/private';
@@ -91,6 +92,7 @@ export const config = {
 			COMPOSIO_GMAIL_AUTH_CONFIG_ID,
 			COMPOSIO_CANVA_AUTH_CONFIG_ID,
 			COMPOSIO_FIGMA_AUTH_CONFIG_ID,
+			COMPOSIO_WHATSAPP_AUTH_CONFIG_ID,
 			ZERNIO_API_KEY
 		};
 	},
@@ -102,6 +104,9 @@ export const config = {
 	},
 	get composioFigmaConfigured() {
 		return Boolean(COMPOSIO_API_KEY?.trim() && COMPOSIO_FIGMA_AUTH_CONFIG_ID?.trim());
+	},
+	get composioWhatsAppConfigured() {
+		return Boolean(COMPOSIO_API_KEY?.trim() && COMPOSIO_WHATSAPP_AUTH_CONFIG_ID?.trim());
 	},
 	get composioApiConfigured() {
 		return Boolean(COMPOSIO_API_KEY?.trim());
