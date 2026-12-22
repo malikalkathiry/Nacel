@@ -295,9 +295,31 @@ const poReceive = define({
 			.select({ number: purchaseOrders.number })
 			.from(purchaseOrders)
 			.where(eq(purchaseOrders.id, params.poId));
+		const lineIds = params.lines.map((l) => l.lineId);
+		const lineRows = await db
+			.select({
+				lineId: purchaseOrderLines.id,
+				productName: products.name,
+				sku: products.sku,
+				unit: products.unit,
+				onHand: sql<string>`COALESCE((SELECT sum(sm.qty_delta) FROM stock_movements sm WHERE sm.product_id = ${products.id}), 0)`
+			})
+			.from(purchaseOrderLines)
+			.innerJoin(products, eq(products.id, purchaseOrderLines.productId))
+			.where(inArray(purchaseOrderLines.id, lineIds));
+		const byLine = new Map(lineRows.map((r) => [r.lineId, r]));
+		const itemImpacts = params.lines.slice(0, 5).map((line) => {
+			const info = byLine.get(line.lineId);
+			if (!info) return `Baris ${line.lineId}: +${line.qty}`;
+			const before = Number(info.onHand);
+			const after = before + Number(line.qty);
+			return `${info.productName}${info.sku ? ` (${info.sku})` : ''}: +${line.qty} ${info.unit} (Stok ${before} → ${after})`;
+		});
+		if (params.lines.length > 5) itemImpacts.push(`+${params.lines.length - 5} baris lainnya`);
 		return {
 			summary: `Terima barang ${order?.number ?? 'PO'}: ${params.lines.length} baris`,
 			impacts: [
+				...itemImpacts,
 				'Menambah stok sesuai jumlah yang diterima, tercatat di buku stok.',
 				'PO selesai otomatis bila semua baris sudah diterima penuh.'
 			]
@@ -541,10 +563,24 @@ const catalogImportProducts = define({
 		const stockRows = params.rows.filter(
 			(r) => r.initialStock && Number(r.initialStock) > 0
 		).length;
+		const single = params.rows.length === 1 ? params.rows[0] : null;
+		const previewLines = params.rows.slice(0, 3).map((r) => {
+			const parts = [
+				`${r.name}${r.sku ? ` (${r.sku})` : ''}`,
+				r.sellPriceIdr != null ? rupiah(r.sellPriceIdr) : null,
+				r.initialStock && Number(r.initialStock) > 0
+					? `stok awal ${r.initialStock} ${r.unit ?? 'pcs'}`
+					: null
+			].filter(Boolean);
+			return parts.join(' · ');
+		});
+		if (params.rows.length > 3) previewLines.push(`+${params.rows.length - 3} produk lainnya`);
 		return {
-			summary: `Impor CSV ${params.rows.length} baris produk (${params.duplicateMode === 'update' ? 'perbarui duplikat' : 'lewati duplikat'})`,
+			summary: single
+				? `Tambah produk ${single.name}${single.sku ? ` (${single.sku})` : ''}`
+				: `Impor CSV ${params.rows.length} baris produk (${params.duplicateMode === 'update' ? 'perbarui duplikat' : 'lewati duplikat'})`,
 			impacts: [
-				'Menambahkan produk baru ke katalog Stok.',
+				...previewLines,
 				...(params.duplicateMode === 'update'
 					? [
 							'Memperbarui nama, satuan, stok minimum, atau harga jual produk yang SKU-nya sudah ada.'

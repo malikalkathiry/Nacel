@@ -100,6 +100,7 @@ export async function chatState(db: Database, userId: string, requestedThreadId?
 	const linked = await db
 		.select({
 			id: proposals.id,
+			runId: proposals.runId,
 			riskClass: proposals.riskClass,
 			status: proposals.status,
 			summary: proposals.summary,

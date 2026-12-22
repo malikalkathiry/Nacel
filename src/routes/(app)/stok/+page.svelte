@@ -111,7 +111,9 @@
 					{#each visible as product (product.id)}
 						<tr class="hover:bg-muted/40">
 							<td class="px-4 py-3 font-medium">{product.name}</td>
-							<td class="px-4 py-3 text-muted-foreground">{product.sku ?? '—'}</td>
+							<td class="px-4 py-3 whitespace-nowrap text-muted-foreground">
+								{product.sku ?? '—'}
+							</td>
 							<td class="px-4 py-3 tabular-nums">
 								{product.sellPriceIdr === null ? '—' : formatRupiah(product.sellPriceIdr)}
 							</td>
@@ -134,7 +136,7 @@
 									</div>
 								{/if}
 							</td>
-							<td class="px-4 py-3 text-right font-medium tabular-nums">
+							<td class="px-4 py-3 text-right font-medium whitespace-nowrap tabular-nums">
 								{formatQuantity(product.quantityOnHand)}
 								{product.unit}
 							</td>
@@ -170,31 +172,31 @@
 	{:else}
 		<ul class="flex flex-col divide-y rounded-xl border bg-card md:hidden">
 			{#each visible as product (product.id)}
-				<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-					<div class="flex min-w-0 flex-col">
-						<span class="truncate font-medium">{product.name}</span>
-						<span class="text-xs text-muted-foreground">
-							{product.sku ? `SKU ${product.sku}` : 'Tanpa SKU'} · {product.sellPriceIdr === null
-								? 'Harga jual belum diisi'
-								: `Harga jual ${formatRupiah(product.sellPriceIdr)}`}
-						</span>
-						{#each bucketsOf(product.id) as bucket, index (index)}
-							<span
-								class={['text-xs', bucket.expired ? 'text-destructive' : 'text-muted-foreground']}
-							>
-								{[
-									bucket.locationId ? locationPaths.get(bucket.locationId) : null,
-									bucket.batch ? `Batch ${bucket.batch}` : null,
-									bucket.expiresOn ? `Kedaluwarsa ${formatDate(bucket.expiresOn)}` : null
-								]
-									.filter(Boolean)
-									.join(' · ') || 'Tanpa lokasi'}: {formatQuantity(bucket.quantityOnHand)}
+				<li class="flex flex-col gap-2.5 px-4 py-3">
+					<div class="flex items-start justify-between gap-3">
+						<div class="flex min-w-0 flex-col">
+							<span class="truncate font-medium">{product.name}</span>
+							<span class="text-xs text-muted-foreground">
+								{product.sku ? `SKU ${product.sku}` : 'Tanpa SKU'} · {product.sellPriceIdr === null
+									? 'Harga jual belum diisi'
+									: `Harga jual ${formatRupiah(product.sellPriceIdr)}`}
 							</span>
-						{/each}
-					</div>
-					<div class="flex items-center gap-3">
-						<div class="flex flex-col items-end">
-							<span class="font-medium tabular-nums">
+							{#each bucketsOf(product.id) as bucket, index (index)}
+								<span
+									class={['text-xs', bucket.expired ? 'text-destructive' : 'text-muted-foreground']}
+								>
+									{[
+										bucket.locationId ? locationPaths.get(bucket.locationId) : null,
+										bucket.batch ? `Batch ${bucket.batch}` : null,
+										bucket.expiresOn ? `Kedaluwarsa ${formatDate(bucket.expiresOn)}` : null
+									]
+										.filter(Boolean)
+										.join(' · ') || 'Tanpa lokasi'}: {formatQuantity(bucket.quantityOnHand)}
+								</span>
+							{/each}
+						</div>
+						<div class="flex shrink-0 flex-col items-end">
+							<span class="font-medium whitespace-nowrap tabular-nums">
 								{formatQuantity(product.quantityOnHand)}
 								{product.unit}
 							</span>
@@ -204,6 +206,8 @@
 								<span class="text-xs font-medium text-destructive">Menipis</span>
 							{/if}
 						</div>
+					</div>
+					<div class="flex flex-wrap gap-2">
 						{@render productActions(product)}
 					</div>
 				</li>
@@ -285,13 +289,13 @@
 		{/snippet}
 	</ActionSheet>
 	<ActionSheet
-		label="Hapus"
+		label="Arsipkan"
 		variant="outline"
 		size="sm"
-		title={`Hapus ${product.name}`}
+		title={`Arsipkan ${product.name}`}
 		description="Produk akan diarsipkan dan disembunyikan dari daftar aktif. Riwayat stok, PO, dan penjualan tetap aman."
 		action="?/archiveProduct"
-		submitLabel="Hapus produk"
+		submitLabel="Arsipkan produk"
 	>
 		{#snippet fields()}
 			<input type="hidden" name="productId" value={product.id} />

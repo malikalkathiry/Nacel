@@ -14,6 +14,8 @@
 
 	let { data, form }: PageProps = $props();
 	const existingSupplierNames = $derived(data.suppliers.map((s) => s.name));
+	const formatQty = (value: string) =>
+		new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(Number(value));
 </script>
 
 <ModulePage
@@ -84,7 +86,10 @@
 									<div class="flex flex-col gap-0.5">
 										{#each supplierPrices as price (price.productId)}
 											<span>
-												{price.productName}: {formatRupiah(price.unitPriceIdr)}/{price.unit} (min {price.minQty})
+												{price.productName}: {formatRupiah(price.unitPriceIdr)}/{price.unit} (min {formatQty(
+													price.minQty
+												)}
+												{price.unit})
 											</span>
 										{/each}
 									</div>
@@ -126,7 +131,10 @@
 					</span>
 					{#each data.prices.filter((price) => price.supplierId === supplier.id) as price (price.productId)}
 						<span class="text-xs text-muted-foreground">
-							{price.productName}: {formatRupiah(price.unitPriceIdr)} per {price.unit}, minimal {price.minQty}
+							{price.productName}: {formatRupiah(price.unitPriceIdr)} per {price.unit}, minimal {formatQty(
+								price.minQty
+							)}
+							{price.unit}
 						</span>
 					{/each}
 					{#if data.products.length > 0}

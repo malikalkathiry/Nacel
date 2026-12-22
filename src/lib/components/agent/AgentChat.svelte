@@ -74,6 +74,7 @@
 				kind: 'pesan';
 				at: number;
 				id: string;
+				runId: string | null;
 				role: string;
 				content: string;
 				files: string[];
@@ -86,6 +87,7 @@
 				kind: 'pesan',
 				at: new Date(item.createdAt).getTime(),
 				id: item.id,
+				runId: item.runId,
 				role: item.role,
 				content: item.content,
 				files:
@@ -129,12 +131,20 @@
 		picker?.addFiles(pasted);
 	}
 
-	let wasRunActive = false;
+	let lastInvalidatedRunId: string | null = null;
+	let initialRunChecked = false;
 	$effect(() => {
-		if (wasRunActive && !runActive && data.run?.status === 'selesai') {
+		const id = data.run?.id ?? null;
+		const status = data.run?.status;
+		if (!initialRunChecked) {
+			initialRunChecked = true;
+			if (status === 'selesai') lastInvalidatedRunId = id;
+			return;
+		}
+		if (id && status === 'selesai' && id !== lastInvalidatedRunId) {
+			lastInvalidatedRunId = id;
 			void invalidateAll();
 		}
-		wasRunActive = runActive;
 	});
 
 	$effect(() => {
@@ -200,6 +210,40 @@
 		} finally {
 			hiding = false;
 		}
+	}
+
+	const examplePrompts = [
+		{
+			label: 'Tambah produk',
+			prompt: 'Tambah produk Kopi Susu, SKU KS-01, harga 25000, stok awal 10'
+		},
+		{
+			label: 'Catat pesanan',
+			prompt: 'Catat pesanan Shopee dari Budi, 2 pcs'
+		},
+		{
+			label: 'Buat poster promo',
+			prompt: 'Buat poster promo untuk produk '
+		}
+	];
+
+	function parseStudioContext(content: string): { studioContext: boolean; text: string } {
+		const match = content.match(/^\[Studio · posterId=[^\]]+\]\n([\s\S]*)$/);
+		if (!match) return { studioContext: false, text: content };
+		return { studioContext: true, text: match[1] };
+	}
+
+	function hasMissingProposalClaim(entry: Extract<Entry, { kind: 'pesan' }>): boolean {
+		if (entry.role !== 'assistant' || !entry.runId) return false;
+		if (data.run?.id === entry.runId && runActive) return false;
+		if (!/\b(diajukan|menunggu persetujuan|usulan)\b/i.test(entry.content)) return false;
+		return !data.proposals.some((proposal) => proposal.runId === entry.runId);
+	}
+
+	function riskBadgeLabel(riskClass: string): string {
+		if (riskClass === 'R1') return 'Risiko rendah · otomatis';
+		if (riskClass === 'R2') return 'Perlu persetujuan';
+		return riskClass;
 	}
 
 	function startFresh() {
@@ -375,16 +419,47 @@
 		aria-live="polite"
 		aria-label="Percakapan dengan agen"
 	>
+		{#if (fresh || timeline.length === 0) && !runActive && !failureText}
+			<div class="my-auto flex flex-col items-center gap-3 py-6 text-center">
+				<p class="text-sm text-muted-foreground">
+					Tanya stok, catat pesanan, atau minta agen menyiapkan usulan.
+				</p>
+				<div class="flex flex-wrap justify-center gap-2">
+					{#each examplePrompts as ex (ex.label)}
+						<button
+							type="button"
+							onclick={() => {
+								draft = ex.prompt;
+								document.getElementById('prompt')?.focus();
+							}}
+							class="rounded-full border bg-background px-3 py-1.5 text-xs text-foreground transition-colors hover:bg-accent"
+						>
+							{ex.label}
+						</button>
+					{/each}
+				</div>
+			</div>
+		{/if}
+
 		{#each fresh ? [] : timeline as entry (entry.kind === 'pesan' ? entry.id : entry.proposal.id)}
 			{#if entry.kind === 'pesan'}
-				<div class="flex {entry.role === 'user' ? 'justify-end' : 'justify-start'}">
+				{@const parsed =
+					entry.role === 'user'
+						? parseStudioContext(entry.content)
+						: { studioContext: false, text: entry.content }}
+				<div class="flex flex-col {entry.role === 'user' ? 'items-end' : 'items-start'} gap-1">
+					{#if parsed.studioContext}
+						<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+							Konteks: Editor Studio
+						</span>
+					{/if}
 					<p
 						class="max-w-[85%] rounded-2xl px-4 py-2 text-sm break-words whitespace-pre-wrap {entry.role ===
 						'user'
 							? 'bg-primary text-primary-foreground'
 							: 'bg-muted'}"
 					>
-						{entry.content}
+						{parsed.text}
 						{#if entry.files.length > 0}
 							<span class="mt-1 flex flex-wrap gap-1 text-xs opacity-80">
 								{#each entry.files as name, position (position)}
@@ -395,12 +470,19 @@
 							</span>
 						{/if}
 					</p>
+					{#if hasMissingProposalClaim(entry)}
+						<p class="px-1 text-xs text-amber-600 dark:text-amber-400">
+							Tidak ada usulan yang dibuat dari pesan ini.
+						</p>
+					{/if}
 				</div>
 			{:else}
 				{@const proposal = entry.proposal}
 				<article class="flex flex-col gap-3 rounded-xl border bg-background p-4">
 					<div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-						<span class="rounded-full bg-muted px-2 py-0.5 font-medium">{proposal.riskClass}</span>
+						<span class="rounded-full bg-muted px-2 py-0.5 font-medium">
+							{riskBadgeLabel(proposal.riskClass)}
+						</span>
 						<span>{actorLabels.agent} mengusulkan</span>
 						<span>·</span>
 						<span>{formatDateTime(proposal.createdAt)}</span>
@@ -547,6 +629,7 @@
 			rows="1"
 			maxlength="2000"
 			required
+			placeholder="Tanya stok, catat pesanan, atau minta poster…"
 			class="field-sizing-content max-h-48 min-h-10 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-sm focus-visible:outline-none"
 		></textarea>
 		<Button

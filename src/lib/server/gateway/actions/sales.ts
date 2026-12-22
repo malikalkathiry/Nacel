@@ -336,9 +336,31 @@ const salesOrderShip = define({
 			.select({ number: salesOrders.number })
 			.from(salesOrders)
 			.where(eq(salesOrders.id, params.orderId));
+		const lineIds = params.lines.map((l) => l.lineId);
+		const lineRows = await db
+			.select({
+				lineId: salesOrderLines.id,
+				productName: products.name,
+				sku: products.sku,
+				unit: products.unit,
+				onHand: sql<string>`COALESCE((SELECT sum(sm.qty_delta) FROM stock_movements sm WHERE sm.product_id = ${products.id}), 0)`
+			})
+			.from(salesOrderLines)
+			.innerJoin(products, eq(products.id, salesOrderLines.productId))
+			.where(inArray(salesOrderLines.id, lineIds));
+		const byLine = new Map(lineRows.map((r) => [r.lineId, r]));
+		const itemImpacts = params.lines.slice(0, 5).map((line) => {
+			const info = byLine.get(line.lineId);
+			if (!info) return `Baris ${line.lineId}: -${line.qty}`;
+			const before = Number(info.onHand);
+			const after = before - Number(line.qty);
+			return `${info.productName}${info.sku ? ` (${info.sku})` : ''}: -${line.qty} ${info.unit} (Stok ${before} → ${after})`;
+		});
+		if (params.lines.length > 5) itemImpacts.push(`+${params.lines.length - 5} baris lainnya`);
 		return {
 			summary: `Kirim barang ${order?.number ?? 'pesanan'}: ${params.lines.length} baris`,
 			impacts: [
+				...itemImpacts,
 				'Memotong stok produk sesuai jumlah dikirim (eksplisit atau FEFO otomatis).',
 				'Status menjadi Dikirim bila semua baris penuh, atau Diproses bila parsial.'
 			]
