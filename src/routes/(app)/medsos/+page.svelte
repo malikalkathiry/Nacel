@@ -661,6 +661,19 @@
 					placeholder="Tulis isi posting..."
 				/>
 			</Field>
+			<Field
+				label="Unggah gambar sendiri (opsional)"
+				id="post-media"
+				hint="PNG, JPG, atau WebP (maks. 4 MB). Otomatis tersimpan ke Studio & siap dijadwalkan."
+			>
+				<Input
+					id="post-media"
+					type="file"
+					name="mediaFile"
+					accept="image/png,image/jpeg,image/webp"
+					class="h-11 pt-2"
+				/>
+			</Field>
 			{#if data.posters.length > 0}
 				<Field
 					label="Poster Studio (opsional)"

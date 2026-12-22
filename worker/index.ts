@@ -200,6 +200,28 @@ export async function startWorker(options: WorkerOptions) {
 		}
 	};
 
+	const dispatchScheduledPosts = async () => {
+		const webUrl = process.env.NACEL_WEB_URL?.replace(/\/$/, '');
+		const toolKey = process.env.NACEL_TOOL_KEY;
+		if (!webUrl || !toolKey) return;
+		const due = await pool.query<{ id: string; workspace_id: string }>(
+			`SELECT id, workspace_id FROM social_posts
+			 WHERE status = 'terjadwal' AND scheduled_at IS NOT NULL AND scheduled_at <= now()
+			 ORDER BY scheduled_at ASC LIMIT 5`
+		);
+		for (const row of due.rows) {
+			await fetch(`${webUrl}/api/medsos/publish-scheduled`, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'x-nacel-tool-key': toolKey
+				},
+				body: JSON.stringify({ workspaceId: row.workspace_id, postId: row.id }),
+				signal: AbortSignal.timeout(30_000)
+			}).catch((e: Error) => console.error('publish scheduled', row.id, e.message));
+		}
+	};
+
 	const reapMs = options.reapMs ?? 30_000;
 	let lastReapAt = Date.now();
 	let graceEndsAt = 0;
@@ -234,6 +256,13 @@ export async function startWorker(options: WorkerOptions) {
 			),
 		options.socialBrowserPollMs ?? 60_000
 	);
+	const scheduledPostDispatcher = setInterval(
+		() =>
+			void dispatchScheduledPosts().catch((e: Error) =>
+				console.error('dispatch scheduled posts', e.message)
+			),
+		60_000
+	);
 	const reaper = setInterval(
 		() => void reap().catch((e: Error) => console.error('reaper', e.message)),
 		reapMs
@@ -261,6 +290,7 @@ export async function startWorker(options: WorkerOptions) {
 			clearInterval(posterDispatcher);
 			clearInterval(imapDispatcher);
 			clearInterval(socialBrowserDispatcher);
+			clearInterval(scheduledPostDispatcher);
 			clearInterval(reaper);
 			if (healthServer) {
 				const activeHealthServer = healthServer;

@@ -5,6 +5,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+	color-scheme: light;
 	--radius: 0.625rem;
 	--background: #f4f1ea;
 	--foreground: #2f332e;
@@ -46,6 +47,7 @@
 }
 
 .dark {
+	color-scheme: dark;
 	--background: #0c0c0c;
 	--foreground: #f0f0ee;
 	--card: #1a1a1a;
@@ -136,6 +138,10 @@
 	}
 	body {
 		@apply bg-background font-sans text-foreground antialiased;
+	}
+	select option {
+		background-color: var(--popover);
+		color: var(--popover-foreground);
 	}
 }
 
