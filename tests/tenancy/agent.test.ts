@@ -669,6 +669,29 @@ describe('Tool API', () => {
 		expect(events.filter((e) => e.type === 'tool').length).toBeGreaterThanOrEqual(6);
 	});
 
+	it('agen menemukan produk lewat nama maupun SKU', async () => {
+		const t = await tenant('agen-cari-sku');
+		const { token } = await t.start();
+		for (const [name, sku] of [
+			['Teh Botol', 'TB-01'],
+			['Kopi Susu', 'KS-02']
+		]) {
+			await t.tool(token, 'submit_proposal', {
+				actionType: 'product.create',
+				params: { name, sku }
+			});
+		}
+		const search = async (term: string) =>
+			(
+				(await t.tool(token, 'list_products', { search: term })).body as {
+					data: { sku: string }[];
+				}
+			).data.map((row) => row.sku);
+		expect(await search('botol')).toEqual(['TB-01']);
+		expect(await search('ks-02')).toEqual(['KS-02']);
+		expect(await search('tidak-ada')).toEqual([]);
+	});
+
 	it('agen membuat pemasok dan draf PO otomatis, tetapi memesan PO menunggu persetujuan', async () => {
 		const t = await tenant('agen-po');
 		const { token } = await t.start();

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq, ilike, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/context.js';
 import {
@@ -335,7 +335,12 @@ async function listProducts(db: Database, input: z.infer<typeof schemas.list_pro
 		.where(
 			and(
 				isNull(products.archivedAt),
-				input.search ? ilike(products.name, `%${escapeLike(input.search)}%`) : undefined
+				input.search
+					? or(
+							ilike(products.name, `%${escapeLike(input.search)}%`),
+							ilike(products.sku, `%${escapeLike(input.search)}%`)
+						)
+					: undefined
 			)
 		)
 		.orderBy(products.name)
