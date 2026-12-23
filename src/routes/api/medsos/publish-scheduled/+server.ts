@@ -1,12 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 import { json } from '@sveltejs/kit';
-import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { config } from '#lib/server/config.js';
 import { withWorkspaceAsSystem } from '#lib/server/db/context.js';
+import { ActionError } from '#lib/server/gateway/types.js';
 import { getPool } from '#lib/server/db/index.js';
-import { socialPosts } from '#lib/server/db/schema.js';
-import { publishSocialPost } from '#lib/server/medsos/publish.js';
+import { failClaimedPost, publishClaimedPost } from '#lib/server/medsos/publish.js';
 import type { RequestHandler } from './$types';
 
 const bodySchema = z.object({
@@ -33,23 +32,20 @@ export const POST: RequestHandler = async ({ request, url }) => {
 
 	const { workspaceId, postId } = parsed.data;
 	try {
-		const outcome = await withWorkspaceAsSystem(getPool(), workspaceId, (db) =>
-			publishSocialPost(db, { workspaceId, postId, publicOrigin: url.origin })
-		);
+		const outcome = await publishClaimedPost(getPool(), {
+			workspaceId,
+			postId,
+			publicOrigin: url.origin
+		});
+		if (outcome.status !== 'terbit') {
+			return json({ ok: false, error: outcome.message, results: outcome.results }, { status: 422 });
+		}
 		return json({ ok: true, results: outcome.results });
 	} catch (err) {
 		const message = err instanceof Error ? err.message : 'Gagal menerbitkan posting terjadwal';
 		await withWorkspaceAsSystem(getPool(), workspaceId, (db) =>
-			db
-				.update(socialPosts)
-				.set({
-					status: 'gagal',
-					errorReason: message.slice(0, 240),
-					version: sql`${socialPosts.version} + 1`,
-					updatedAt: sql`now()`
-				})
-				.where(and(eq(socialPosts.workspaceId, workspaceId), eq(socialPosts.id, postId)))
+			failClaimedPost(db, workspaceId, postId, message)
 		).catch(() => {});
-		return json({ ok: false, error: message }, { status: 422 });
+		return json({ ok: false, error: message }, { status: err instanceof ActionError ? 409 : 422 });
 	}
 };

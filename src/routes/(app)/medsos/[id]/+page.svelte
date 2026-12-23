@@ -7,9 +7,9 @@
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
+	import PostTargetFields from '#lib/components/medsos/PostTargetFields.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { formatDateTime, posterStatusClasses, posterStatusLabels } from '#lib/format.js';
 	import {
 		socialChannelStatusClasses,
@@ -17,6 +17,8 @@
 		socialPlatformLabels,
 		socialPostStatusClasses,
 		socialPostStatusLabels,
+		socialTargetStatusClasses,
+		socialTargetStatusLabels,
 		toJakartaDatetimeLocal
 	} from '#lib/medsos/posts.js';
 	import type { PageProps } from './$types';
@@ -76,8 +78,8 @@
 
 	<div class="rounded-xl border bg-muted/40 p-4 text-xs text-muted-foreground" role="note">
 		Persetujuan mengikat isi, poster, kanal, dan jadwal. Tanpa persetujuan sebelum jam tayang,
-		posting tidak dijadwalkan. Simulasi jadwal internal MVP: tidak mengirim posting ke platform
-		luar.
+		posting tidak dijadwalkan. Posting terjadwal diterbitkan otomatis per kanal. Jika ada kanal yang
+		gagal, minta agen menerbitkan ulang: hanya kanal yang belum terbit yang dicoba lagi.
 	</div>
 
 	{#if post.errorReason}
@@ -100,22 +102,42 @@
 			{#if post.channels.length === 0}
 				<p class="text-xs text-muted-foreground">Belum ada kanal target dipilih.</p>
 			{:else}
-				<ul class="flex flex-col gap-2">
+				<ul class="flex flex-col gap-3">
 					{#each post.channels as ch (ch.id)}
-						<li class="flex items-center justify-between gap-2 text-sm">
-							<div class="min-w-0">
-								<p class="truncate font-medium">{ch.displayName}</p>
-								<p class="truncate text-xs text-muted-foreground">
-									{socialPlatformLabels[ch.platform]} · {ch.handle}
-								</p>
+						<li class="flex flex-col gap-1 text-sm">
+							<div class="flex items-center justify-between gap-2">
+								<div class="min-w-0">
+									<p class="truncate font-medium">{ch.displayName}</p>
+									<p class="truncate text-xs text-muted-foreground">
+										{socialPlatformLabels[ch.platform]} · {ch.handle}
+									</p>
+								</div>
+								<div class="flex shrink-0 flex-col items-end gap-1">
+									<span
+										class="rounded-full px-2 py-0.5 text-xs font-medium {socialTargetStatusClasses[
+											ch.targetStatus
+										]}"
+									>
+										{socialTargetStatusLabels[ch.targetStatus]}
+									</span>
+									<span
+										class="rounded-full px-2 py-0.5 text-xs font-medium {socialChannelStatusClasses[
+											ch.status
+										]}"
+									>
+										Kanal {socialChannelStatusLabels[ch.status].toLowerCase()}
+									</span>
+								</div>
 							</div>
-							<span
-								class="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium {socialChannelStatusClasses[
-									ch.status
-								]}"
-							>
-								{socialChannelStatusLabels[ch.status]}
-							</span>
+							{#if ch.targetStatus === 'terbit'}
+								<p class="text-xs text-muted-foreground">
+									{ch.publishedAt
+										? `Terbit ${formatDateTime(ch.publishedAt)}`
+										: 'Terbit'}{ch.externalId ? ` · ID ${ch.externalId}` : ''}
+								</p>
+							{:else if ch.errorReason}
+								<p class="text-xs text-destructive">{ch.errorReason}</p>
+							{/if}
 						</li>
 					{/each}
 				</ul>
@@ -165,36 +187,12 @@
 			<Field label="Judul posting" id="edit-title">
 				<Input id="edit-title" name="title" value={post.title} required maxlength={120} />
 			</Field>
-			<fieldset class="flex flex-col gap-2">
-				<legend class="text-sm font-medium">Kanal target</legend>
-				<div class="flex flex-col gap-1.5 rounded-lg border p-2">
-					{#each data.channels as ch (ch.id)}
-						<label class="flex min-h-11 cursor-pointer items-center gap-2 px-2 text-sm">
-							<input
-								type="checkbox"
-								name="channelIds"
-								value={ch.id}
-								checked={targetIds.has(ch.id)}
-								class="size-4"
-							/>
-							<span class="min-w-0 flex-1 truncate">{ch.displayName}</span>
-							<span class="text-xs text-muted-foreground">
-								{socialChannelStatusLabels[ch.status]}
-							</span>
-						</label>
-					{/each}
-				</div>
-			</fieldset>
-			<Field label="Caption" id="edit-caption">
-				<Textarea
-					id="edit-caption"
-					name="caption"
-					value={post.caption}
-					required
-					maxlength={2200}
-					rows={4}
-				/>
-			</Field>
+			<PostTargetFields
+				channels={data.channels}
+				selected={[...targetIds]}
+				caption={post.caption}
+				idPrefix="edit"
+			/>
 			{#if data.posters.length > 0}
 				<Field label="Poster Studio (opsional)" id="edit-poster">
 					<Select id="edit-poster" name="posterId" value={post.posterId ?? ''}>
@@ -224,7 +222,7 @@
 		label="Jadwalkan"
 		icon={CalendarCheck}
 		title="Jadwalkan posting"
-		description="Menandai posting sebagai Terjadwal pada jadwal internal setelah seluruh syarat fail-closed terpenuhi."
+		description="Menandai posting sebagai Terjadwal setelah seluruh syarat terpenuhi. Posting terbit otomatis ke kanal saat jam tayang."
 		action="?/schedule"
 		submitLabel="Setujui & jadwalkan"
 	>

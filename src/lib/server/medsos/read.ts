@@ -12,7 +12,8 @@ import {
 	type SocialChannelStatus,
 	type SocialOAuthPage,
 	type SocialPlatform,
-	type SocialPostStatus
+	type SocialPostStatus,
+	type SocialTargetStatus
 } from '../../medsos/posts.js';
 
 export const MEDSOS_POSTS_LIMIT = 200;
@@ -48,6 +49,10 @@ export type SocialPostTargetChannel = {
 	displayName: string;
 	handle: string;
 	status: SocialChannelStatus;
+	targetStatus: SocialTargetStatus;
+	externalId: string | null;
+	errorReason: string | null;
+	publishedAt: Date | null;
 };
 
 export type SocialPostSummary = {
@@ -131,7 +136,11 @@ async function targetsByPost(db: Database, postIds: string[]) {
 			platform: socialChannels.platform,
 			displayName: socialChannels.displayName,
 			handle: socialChannels.handle,
-			status: socialChannels.status
+			status: socialChannels.status,
+			targetStatus: socialPostTargets.status,
+			externalId: socialPostTargets.externalId,
+			errorReason: socialPostTargets.errorReason,
+			publishedAt: socialPostTargets.publishedAt
 		})
 		.from(socialPostTargets)
 		.innerJoin(
@@ -151,7 +160,11 @@ async function targetsByPost(db: Database, postIds: string[]) {
 			platform: row.platform as SocialPlatform,
 			displayName: row.displayName,
 			handle: row.handle,
-			status: row.status as SocialChannelStatus
+			status: row.status as SocialChannelStatus,
+			targetStatus: row.targetStatus as SocialTargetStatus,
+			externalId: row.externalId,
+			errorReason: row.errorReason,
+			publishedAt: row.publishedAt
 		});
 		grouped.set(row.postId, list);
 	}
