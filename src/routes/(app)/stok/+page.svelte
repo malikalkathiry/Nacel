@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
+	import ArchiveRestore from '@lucide/svelte/icons/archive-arrow-up';
 	import Package from '@lucide/svelte/icons/package';
 	import Plus from '@lucide/svelte/icons/plus';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
@@ -78,155 +80,198 @@
 		</div>
 	{/snippet}
 
-	{#if data.products.length > 0}
-		<div class="mb-3 flex flex-wrap gap-2" role="group" aria-label="Saring stok">
-			{#each filters as [value, label] (value)}
-				<Button
-					class="h-11"
-					size="sm"
-					variant={filter === value ? 'default' : 'outline'}
-					aria-pressed={filter === value}
-					onclick={() => (filter = value)}
-				>
-					{label}
+	{#if data.archived}
+		<section class="flex flex-col gap-2">
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<h2 class="text-sm font-medium text-muted-foreground">
+					Produk diarsipkan ({data.archivedProducts.length})
+				</h2>
+				<Button variant="ghost" size="sm" class="h-11" href={resolve('/(app)/stok')}>
+					Kembali ke produk aktif
 				</Button>
-			{/each}
-		</div>
-	{/if}
-	{#if data.locations.length > 0}
-		<p class="mb-3 text-xs text-muted-foreground">
-			Lokasi: {[...locationPaths.values()].join(', ')}
-		</p>
-	{/if}
-	<div class="relative hidden overflow-x-auto rounded-xl border bg-card md:block">
-		<HoverGlide highlight={rowGlide} class="bg-row-hover" />
-		<table class="relative w-full text-left text-sm">
-			<thead class="border-b bg-muted/40 text-xs text-muted-foreground">
-				<tr>
-					<th class="px-4 py-3 font-medium">Nama produk</th>
-					<th class="px-4 py-3 font-medium">SKU</th>
-					<th class="px-4 py-3 font-medium">Harga jual</th>
-					<th class="px-4 py-3 font-medium">Lokasi &amp; batch</th>
-					<th class="px-4 py-3 text-right font-medium">Stok</th>
-					<th class="px-4 py-3 font-medium">Status</th>
-					<th class="px-4 py-3 text-right font-medium">Aksi</th>
-				</tr>
-			</thead>
-			<tbody class="divide-y" data-glide onmouseleave={rowGlide.hide} onfocusout={rowGlide.hide}>
-				{#if visible.length === 0}
+			</div>
+			{#if data.archivedProducts.length === 0}
+				<p class="rounded-xl border border-dashed bg-card px-4 py-6 text-sm text-muted-foreground">
+					Tidak ada produk yang diarsipkan.
+				</p>
+			{:else}
+				<ul class="flex flex-col divide-y rounded-xl border bg-card">
+					{#each data.archivedProducts as product (product.id)}
+						<li class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+							<div class="flex min-w-0 flex-col gap-0.5">
+								<span class="font-medium">{product.name}</span>
+								<span class="text-xs text-muted-foreground">
+									{product.sku ? `SKU ${product.sku}` : 'Tanpa SKU'} · {product.unit}
+								</span>
+							</div>
+							{@render restoreProduct(product)}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
+	{:else}
+		{#if data.archivedCount > 0}
+			<div class="mb-3 flex justify-end">
+				<Button variant="ghost" size="sm" class="h-11" href={`${resolve('/(app)/stok')}?arsip=1`}>
+					Diarsipkan ({data.archivedCount})
+				</Button>
+			</div>
+		{/if}
+		{#if data.products.length > 0}
+			<div class="mb-3 flex flex-wrap gap-2" role="group" aria-label="Saring stok">
+				{#each filters as [value, label] (value)}
+					<Button
+						class="h-11"
+						size="sm"
+						variant={filter === value ? 'default' : 'outline'}
+						aria-pressed={filter === value}
+						onclick={() => (filter = value)}
+					>
+						{label}
+					</Button>
+				{/each}
+			</div>
+		{/if}
+		{#if data.locations.length > 0}
+			<p class="mb-3 text-xs text-muted-foreground">
+				Lokasi: {[...locationPaths.values()].join(', ')}
+			</p>
+		{/if}
+		<div class="relative hidden overflow-x-auto rounded-xl border bg-card md:block">
+			<HoverGlide highlight={rowGlide} class="bg-row-hover" />
+			<table class="relative w-full text-left text-sm">
+				<thead class="border-b bg-muted/40 text-xs text-muted-foreground">
 					<tr>
-						<td colspan="7" class="px-4 py-10 text-center text-sm text-muted-foreground">
-							{data.products.length === 0
-								? 'Belum ada produk. Tambahkan produk, impor CSV, atau minta agen mencatatnya untuk mengisi kolom di atas.'
-								: 'Tidak ada produk pada saringan ini.'}
-						</td>
+						<th class="px-4 py-3 font-medium">Nama produk</th>
+						<th class="px-4 py-3 font-medium">SKU</th>
+						<th class="px-4 py-3 font-medium">Harga jual</th>
+						<th class="px-4 py-3 font-medium">Lokasi &amp; batch</th>
+						<th class="px-4 py-3 text-right font-medium">Stok</th>
+						<th class="px-4 py-3 font-medium">Status</th>
+						<th class="px-4 py-3 text-right font-medium">Aksi</th>
 					</tr>
-				{:else}
-					{#each visible as product (product.id)}
-						<tr onmouseenter={rowGlide.move} onfocusin={rowGlide.move}>
-							<td class="px-4 py-3 font-medium">{product.name}</td>
-							<td class="px-4 py-3 whitespace-nowrap text-muted-foreground">
-								{product.sku ?? '—'}
+				</thead>
+				<tbody class="divide-y" data-glide onmouseleave={rowGlide.hide} onfocusout={rowGlide.hide}>
+					{#if visible.length === 0}
+						<tr>
+							<td colspan="7" class="px-4 py-10 text-center text-sm text-muted-foreground">
+								{data.products.length === 0
+									? 'Belum ada produk. Tambahkan produk, impor CSV, atau minta agen mencatatnya untuk mengisi kolom di atas.'
+									: 'Tidak ada produk pada saringan ini.'}
 							</td>
-							<td class="px-4 py-3 tabular-nums">
-								{product.sellPriceIdr === null ? '—' : formatRupiah(product.sellPriceIdr)}
-							</td>
-							<td class="px-4 py-3 text-xs text-muted-foreground">
-								{#if bucketsOf(product.id).length === 0}
-									—
-								{:else}
-									<div class="flex flex-col gap-0.5">
-										{#each bucketsOf(product.id) as bucket, index (index)}
-											<span class={bucket.expired ? 'text-destructive' : ''}>
-												{[
-													bucket.locationId ? locationPaths.get(bucket.locationId) : null,
-													bucket.batch ? `Batch ${bucket.batch}` : null,
-													bucket.expiresOn ? `Kedaluwarsa ${formatDate(bucket.expiresOn)}` : null
-												]
-													.filter(Boolean)
-													.join(' · ') || 'Tanpa lokasi'}: {formatQuantity(bucket.quantityOnHand)}
-											</span>
-										{/each}
+						</tr>
+					{:else}
+						{#each visible as product (product.id)}
+							<tr onmouseenter={rowGlide.move} onfocusin={rowGlide.move}>
+								<td class="px-4 py-3 font-medium">{product.name}</td>
+								<td class="px-4 py-3 whitespace-nowrap text-muted-foreground">
+									{product.sku ?? '—'}
+								</td>
+								<td class="px-4 py-3 tabular-nums">
+									{product.sellPriceIdr === null ? '—' : formatRupiah(product.sellPriceIdr)}
+								</td>
+								<td class="px-4 py-3 text-xs text-muted-foreground">
+									{#if bucketsOf(product.id).length === 0}
+										—
+									{:else}
+										<div class="flex flex-col gap-0.5">
+											{#each bucketsOf(product.id) as bucket, index (index)}
+												<span class={bucket.expired ? 'text-destructive' : ''}>
+													{[
+														bucket.locationId ? locationPaths.get(bucket.locationId) : null,
+														bucket.batch ? `Batch ${bucket.batch}` : null,
+														bucket.expiresOn ? `Kedaluwarsa ${formatDate(bucket.expiresOn)}` : null
+													]
+														.filter(Boolean)
+														.join(' · ') || 'Tanpa lokasi'}: {formatQuantity(bucket.quantityOnHand)}
+												</span>
+											{/each}
+										</div>
+									{/if}
+								</td>
+								<td class="px-4 py-3 text-right font-medium whitespace-nowrap tabular-nums">
+									{formatQuantity(product.quantityOnHand)}
+									{product.unit}
+								</td>
+								<td class="px-4 py-3">
+									{#if Number(product.quantityOnHand) <= 0}
+										<span class="text-xs font-medium text-destructive">Habis</span>
+									{:else if isLow(product)}
+										<span class="text-xs font-medium text-destructive">Menipis</span>
+									{:else}
+										<span class="text-xs text-muted-foreground">Tersedia</span>
+									{/if}
+								</td>
+								<td class="px-4 py-3">
+									<div class="flex justify-end gap-2">
+										{@render productActions(product)}
 									</div>
-								{/if}
-							</td>
-							<td class="px-4 py-3 text-right font-medium whitespace-nowrap tabular-nums">
-								{formatQuantity(product.quantityOnHand)}
-								{product.unit}
-							</td>
-							<td class="px-4 py-3">
+								</td>
+							</tr>
+						{/each}
+					{/if}
+				</tbody>
+			</table>
+		</div>
+
+		{#if visible.length === 0}
+			<p
+				class="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground md:hidden"
+			>
+				{data.products.length === 0
+					? 'Belum ada produk. Tambahkan produk pertamamu.'
+					: 'Tidak ada produk pada saringan ini.'}
+			</p>
+		{:else}
+			<ul class="flex flex-col divide-y rounded-xl border bg-card md:hidden">
+				{#each visible as product (product.id)}
+					<li class="flex flex-col gap-2.5 px-4 py-3">
+						<div class="flex items-start justify-between gap-3">
+							<div class="flex min-w-0 flex-col">
+								<span class="truncate font-medium">{product.name}</span>
+								<span class="text-xs text-muted-foreground">
+									{product.sku ? `SKU ${product.sku}` : 'Tanpa SKU'} · {product.sellPriceIdr ===
+									null
+										? 'Harga jual belum diisi'
+										: `Harga jual ${formatRupiah(product.sellPriceIdr)}`}
+								</span>
+								{#each bucketsOf(product.id) as bucket, index (index)}
+									<span
+										class={[
+											'text-xs',
+											bucket.expired ? 'text-destructive' : 'text-muted-foreground'
+										]}
+									>
+										{[
+											bucket.locationId ? locationPaths.get(bucket.locationId) : null,
+											bucket.batch ? `Batch ${bucket.batch}` : null,
+											bucket.expiresOn ? `Kedaluwarsa ${formatDate(bucket.expiresOn)}` : null
+										]
+											.filter(Boolean)
+											.join(' · ') || 'Tanpa lokasi'}: {formatQuantity(bucket.quantityOnHand)}
+									</span>
+								{/each}
+							</div>
+							<div class="flex shrink-0 flex-col items-end">
+								<span class="font-medium whitespace-nowrap tabular-nums">
+									{formatQuantity(product.quantityOnHand)}
+									{product.unit}
+								</span>
 								{#if Number(product.quantityOnHand) <= 0}
 									<span class="text-xs font-medium text-destructive">Habis</span>
 								{:else if isLow(product)}
 									<span class="text-xs font-medium text-destructive">Menipis</span>
-								{:else}
-									<span class="text-xs text-muted-foreground">Tersedia</span>
 								{/if}
-							</td>
-							<td class="px-4 py-3">
-								<div class="flex justify-end gap-2">
-									{@render productActions(product)}
-								</div>
-							</td>
-						</tr>
-					{/each}
-				{/if}
-			</tbody>
-		</table>
-	</div>
-
-	{#if visible.length === 0}
-		<p
-			class="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground md:hidden"
-		>
-			{data.products.length === 0
-				? 'Belum ada produk. Tambahkan produk pertamamu.'
-				: 'Tidak ada produk pada saringan ini.'}
-		</p>
-	{:else}
-		<ul class="flex flex-col divide-y rounded-xl border bg-card md:hidden">
-			{#each visible as product (product.id)}
-				<li class="flex flex-col gap-2.5 px-4 py-3">
-					<div class="flex items-start justify-between gap-3">
-						<div class="flex min-w-0 flex-col">
-							<span class="truncate font-medium">{product.name}</span>
-							<span class="text-xs text-muted-foreground">
-								{product.sku ? `SKU ${product.sku}` : 'Tanpa SKU'} · {product.sellPriceIdr === null
-									? 'Harga jual belum diisi'
-									: `Harga jual ${formatRupiah(product.sellPriceIdr)}`}
-							</span>
-							{#each bucketsOf(product.id) as bucket, index (index)}
-								<span
-									class={['text-xs', bucket.expired ? 'text-destructive' : 'text-muted-foreground']}
-								>
-									{[
-										bucket.locationId ? locationPaths.get(bucket.locationId) : null,
-										bucket.batch ? `Batch ${bucket.batch}` : null,
-										bucket.expiresOn ? `Kedaluwarsa ${formatDate(bucket.expiresOn)}` : null
-									]
-										.filter(Boolean)
-										.join(' · ') || 'Tanpa lokasi'}: {formatQuantity(bucket.quantityOnHand)}
-								</span>
-							{/each}
+							</div>
 						</div>
-						<div class="flex shrink-0 flex-col items-end">
-							<span class="font-medium whitespace-nowrap tabular-nums">
-								{formatQuantity(product.quantityOnHand)}
-								{product.unit}
-							</span>
-							{#if Number(product.quantityOnHand) <= 0}
-								<span class="text-xs font-medium text-destructive">Habis</span>
-							{:else if isLow(product)}
-								<span class="text-xs font-medium text-destructive">Menipis</span>
-							{/if}
+						<div class="flex flex-wrap gap-2">
+							{@render productActions(product)}
 						</div>
-					</div>
-					<div class="flex flex-wrap gap-2">
-						{@render productActions(product)}
-					</div>
-				</li>
-			{/each}
-		</ul>
+					</li>
+				{/each}
+			</ul>
+		{/if}
 	{/if}
 </ModulePage>
 
@@ -310,6 +355,23 @@
 		description="Produk akan diarsipkan dan disembunyikan dari daftar aktif. Riwayat stok, PO, dan penjualan tetap aman."
 		action="?/archiveProduct"
 		submitLabel="Arsipkan produk"
+	>
+		{#snippet fields()}
+			<input type="hidden" name="productId" value={product.id} />
+		{/snippet}
+	</ActionSheet>
+{/snippet}
+
+{#snippet restoreProduct(product: (typeof data.archivedProducts)[number])}
+	<ActionSheet
+		label="Pulihkan"
+		icon={ArchiveRestore}
+		variant="outline"
+		size="sm"
+		title={`Pulihkan ${product.name}?`}
+		description="Produk muncul lagi di daftar aktif dan bisa dipilih di PO dan pesanan baru. SKU-nya kembali dipakai produk ini. Tercatat di Audit."
+		action="?/restoreProduct"
+		submitLabel="Pulihkan produk"
 	>
 		{#snippet fields()}
 			<input type="hidden" name="productId" value={product.id} />

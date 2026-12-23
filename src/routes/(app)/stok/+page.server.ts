@@ -1,13 +1,25 @@
 import { handleCatalogImportAction } from '#lib/server/catalog/import-action.js';
-import { listLocations, listProducts, listStockBuckets } from '#lib/server/catalog/read.js';
+import {
+	countArchivedProducts,
+	listArchivedProducts,
+	listLocations,
+	listProducts,
+	listStockBuckets
+} from '#lib/server/catalog/read.js';
 import { handleUserForm, parseRupiah } from '#lib/server/gateway/form.js';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals }) => ({
-	products: await locals.withWorkspace(listProducts),
-	locations: await locals.withWorkspace(listLocations),
-	buckets: await locals.withWorkspace(listStockBuckets)
-});
+export const load: PageServerLoad = async ({ locals, url }) => {
+	const archived = url.searchParams.get('arsip') === '1';
+	return {
+		archived,
+		products: await locals.withWorkspace(listProducts),
+		archivedProducts: archived ? await locals.withWorkspace(listArchivedProducts) : [],
+		archivedCount: await locals.withWorkspace(countArchivedProducts),
+		locations: await locals.withWorkspace(listLocations),
+		buckets: await locals.withWorkspace(listStockBuckets)
+	};
+};
 
 export const actions: Actions = {
 	createProduct: (event) =>
@@ -47,5 +59,6 @@ export const actions: Actions = {
 			{ qtyDelta: 'qty', reason: 'direction' }
 		),
 	importProducts: (event) => handleCatalogImportAction(event, 'catalog.import_products'),
-	archiveProduct: (event) => handleUserForm(event, 'product.archive')
+	archiveProduct: (event) => handleUserForm(event, 'product.archive'),
+	restoreProduct: (event) => handleUserForm(event, 'product.restore')
 };

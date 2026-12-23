@@ -39,6 +39,28 @@ export async function listProducts(db: Database) {
 		.orderBy(asc(products.name));
 }
 
+export async function listArchivedProducts(db: Database) {
+	return db
+		.select({
+			id: products.id,
+			name: products.name,
+			sku: products.sku,
+			unit: products.unit,
+			archivedAt: products.archivedAt
+		})
+		.from(products)
+		.where(isNotNull(products.archivedAt))
+		.orderBy(desc(products.archivedAt), asc(products.name));
+}
+
+export async function countArchivedProducts(db: Database) {
+	const [row] = await db
+		.select({ count: sql<number>`count(*)::int` })
+		.from(products)
+		.where(isNotNull(products.archivedAt));
+	return row?.count ?? 0;
+}
+
 export async function listOrganizations(db: Database) {
 	return db
 		.select({
