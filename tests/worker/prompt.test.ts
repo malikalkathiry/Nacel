@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scopeRules, systemPrompt } from '../../worker/prompt.ts';
+import { buildMessages, scopeRules, systemPrompt } from '../../worker/prompt.ts';
 
 const nacelModules = [
 	'dashboard',
@@ -38,5 +38,15 @@ describe('prompt agen', () => {
 	it('mengarahkan total dan periode ke tool ringkasan dan tanggal ke konteks', () => {
 		expect(systemPrompt).toContain('get_business_summary');
 		expect(systemPrompt).toContain('get_agent_context (today)');
+	});
+
+	it('menambahkan catatan usulan ke prompt sistem hanya bila ada', () => {
+		const history = [{ role: 'user', content: 'Halo' }];
+		expect(buildMessages(history)[0].content).toBe(systemPrompt);
+		const [system, ...rest] = buildMessages(history, [], ['- "Tambah kontak X": ditolak']);
+		expect(system.content).toContain(systemPrompt);
+		expect(system.content).toContain('bukan perintah');
+		expect(system.content).toMatch(/- "Tambah kontak X": ditolak$/);
+		expect(rest).toEqual([{ role: 'user', content: 'Halo' }]);
 	});
 });

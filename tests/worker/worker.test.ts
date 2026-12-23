@@ -19,6 +19,7 @@ const timing: RunTiming = { timeoutMs: 2000, heartbeatMs: 60, flushMs: 40, circu
 type Script = (context: {
 	token: string;
 	headers: Headers;
+	body: { messages: { role: string; content: unknown }[] };
 	write: (text: string) => void;
 	toolStarted: () => void;
 	end: () => void;
@@ -33,41 +34,48 @@ afterAll(async () => {
 async function fakeHermes(script: Script, status = 200) {
 	const server = createServer((request, response) => {
 		const headers = new Headers(request.headers as Record<string, string>);
-		if (status !== 200) {
-			response.writeHead(status).end();
-			return;
-		}
-		response.writeHead(200, { 'Content-Type': 'text/event-stream' });
-		const write = (text: string) =>
-			response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`);
-		const toolStarted = () =>
-			response.write(
-				`event: hermes.tool.progress\ndata: ${JSON.stringify({ choices: [{ delta: { content: 'list_products' } }] })}\n\n`
+		const chunks: Buffer[] = [];
+		request.on('data', (chunk: Buffer) => chunks.push(chunk));
+		request.on('end', () => {
+			const body = JSON.parse(
+				Buffer.concat(chunks).toString('utf8') || '{}'
+			) as Parameters<Script>[0]['body'];
+			if (status !== 200) {
+				response.writeHead(status).end();
+				return;
+			}
+			response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+			const write = (text: string) =>
+				response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`);
+			const toolStarted = () =>
+				response.write(
+					`event: hermes.tool.progress\ndata: ${JSON.stringify({ choices: [{ delta: { content: 'list_products' } }] })}\n\n`
+				);
+			const end = () => {
+				response.write(
+					`data: ${JSON.stringify({ usage: { prompt_tokens: 50, completion_tokens: 9 } })}\n\n`
+				);
+				response.write('data: [DONE]\n\n');
+				response.end();
+			};
+			const fail = (detail: string, shownText = detail) => {
+				write(shownText);
+				response.write(
+					`data: ${JSON.stringify({
+						choices: [{ index: 0, delta: {}, finish_reason: 'error' }],
+						usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+						error: { message: detail, type: 'agent_error' },
+						hermes: { completed: false, failed: true, error: detail, error_code: 'agent_error' }
+					})}\n\n`
+				);
+				response.write('data: [DONE]\n\n');
+				response.end();
+			};
+			const token = headers.get('x-hermes-session-id') ?? '';
+			void Promise.resolve(script({ token, headers, body, write, toolStarted, end, fail })).catch(
+				() => response.destroy()
 			);
-		const end = () => {
-			response.write(
-				`data: ${JSON.stringify({ usage: { prompt_tokens: 50, completion_tokens: 9 } })}\n\n`
-			);
-			response.write('data: [DONE]\n\n');
-			response.end();
-		};
-		const fail = (detail: string, shownText = detail) => {
-			write(shownText);
-			response.write(
-				`data: ${JSON.stringify({
-					choices: [{ index: 0, delta: {}, finish_reason: 'error' }],
-					usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
-					error: { message: detail, type: 'agent_error' },
-					hermes: { completed: false, failed: true, error: detail, error_code: 'agent_error' }
-				})}\n\n`
-			);
-			response.write('data: [DONE]\n\n');
-			response.end();
-		};
-		const token = headers.get('x-hermes-session-id') ?? '';
-		void Promise.resolve(script({ token, headers, write, toolStarted, end, fail })).catch(() =>
-			response.destroy()
-		);
+		});
 	});
 	servers.push(server);
 	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -351,6 +359,93 @@ describe('eksekusi run', () => {
 		expect(
 			await executeRun({ pool: database.worker, hermes: server, runId, workerId: 'w1', timing })
 		).toBe('selesai');
+	});
+
+	it('status usulan run sebelumnya ikut dikirim ke Hermes di run berikutnya', async () => {
+		const t = await tenant('riwayat-usulan');
+		let second: { role: string; content: unknown }[] = [];
+		const first = await fakeHermes(async ({ token, write, end }) => {
+			await callTool(database.app, {
+				token,
+				tool: 'submit_proposal',
+				body: { actionType: 'contact.create', params: { name: 'Pak Dedi' } }
+			});
+			write('Pak Dedi ditambahkan.');
+			end();
+		});
+		const firstRun = await t.enqueue('Tambah Pak Dedi');
+		await executeRun({
+			pool: database.worker,
+			hermes: first,
+			runId: firstRun,
+			workerId: 'w1',
+			timing
+		});
+		const threadId = (
+			await t.run((db) => db.select().from(agentRuns).where(eq(agentRuns.id, firstRun)))
+		)[0].threadId;
+		const next = await fakeHermes(({ body, write, end }) => {
+			second = body.messages;
+			write('Ok');
+			end();
+		});
+		const secondRun = await t.run((db) =>
+			enqueueRun(db, {
+				workspaceId: t.workspaceId,
+				userId: t.userId,
+				threadId,
+				prompt: 'Apa kabar usulan tadi?',
+				...limits
+			})
+		);
+		if (!secondRun.ok) throw new Error(secondRun.reason);
+		await executeRun({
+			pool: database.worker,
+			hermes: next,
+			runId: secondRun.runId,
+			workerId: 'w1',
+			timing
+		});
+		const system = second[0].content as string;
+		expect(system).toContain('Usulan agen sebelumnya');
+		expect(system).toMatch(/- ".*Pak Dedi.*": berhasil/);
+		expect(second.at(-1)).toMatchObject({ role: 'user', content: 'Apa kabar usulan tadi?' });
+	});
+
+	it('usulan workspace lain tidak ikut ke riwayat', async () => {
+		const a = await tenant('riwayat-usulan-a');
+		const b = await tenant('riwayat-usulan-b');
+		const withProposal = await fakeHermes(async ({ token, write, end }) => {
+			await callTool(database.app, {
+				token,
+				tool: 'submit_proposal',
+				body: { actionType: 'contact.create', params: { name: 'Rahasia B' } }
+			});
+			write('ok');
+			end();
+		});
+		await executeRun({
+			pool: database.worker,
+			hermes: withProposal,
+			runId: await b.enqueue(),
+			workerId: 'w1',
+			timing
+		});
+		let system = '';
+		const capture = await fakeHermes(({ body, write, end }) => {
+			system = body.messages[0].content as string;
+			write('ok');
+			end();
+		});
+		await executeRun({
+			pool: database.worker,
+			hermes: capture,
+			runId: await a.enqueue(),
+			workerId: 'w1',
+			timing
+		});
+		expect(system).not.toContain('Rahasia B');
+		expect(system).not.toContain('Usulan agen sebelumnya');
 	});
 
 	it('Hermes yang menggantung dihentikan oleh batas waktu', async () => {

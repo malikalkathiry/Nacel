@@ -27,6 +27,39 @@ export type RunOutcome = 'skipped' | 'selesai' | 'gagal' | 'dihentikan';
 
 const estimateTokens = (text: string) => Math.ceil(text.length / 4);
 
+const maxProposalNotes = 8;
+const proposalNoteChars = 160;
+
+async function loadProposalNotes(pool: pg.Pool, workspaceId: string, runId: string) {
+	const client = await pool.connect();
+	try {
+		await client.query('BEGIN');
+		await client.query("SELECT set_config('app.workspace_id', $1, true)", [workspaceId]);
+		const { rows } = await client.query<{ summary: string; status: string }>(
+			`SELECT p.summary, p.status FROM proposals p
+			WHERE p.run_id IN (
+				SELECT r.id FROM agent_runs r
+				WHERE r.id <> $1 AND r.thread_id = (SELECT x.thread_id FROM agent_runs x WHERE x.id = $1)
+			)
+			ORDER BY p.created_at DESC LIMIT $2`,
+			[runId, maxProposalNotes]
+		);
+		await client.query('COMMIT');
+		return rows
+			.reverse()
+			.map(
+				(row) =>
+					`- "${row.summary.replace(/\s+/g, ' ').slice(0, proposalNoteChars)}": ${row.status}`
+			);
+	} catch (error) {
+		console.error('riwayat usulan', runId, (error as Error).message);
+		await client.query('ROLLBACK').catch(() => undefined);
+		return [];
+	} finally {
+		client.release();
+	}
+}
+
 export async function executeRun(input: {
 	pool: pg.Pool;
 	hermes: HermesClient;
@@ -38,18 +71,17 @@ export async function executeRun(input: {
 	const timing = input.timing ?? defaultTiming;
 	const token = newRunToken();
 
-	const claimed = await pool.query('SELECT run_id FROM claim_agent_run($1, $2, $3, $4)', [
-		runId,
-		workerId,
-		hashRunToken(token),
-		runTokenTtlSeconds
-	]);
+	const claimed = await pool.query<{ workspace_id: string }>(
+		'SELECT workspace_id FROM claim_agent_run($1, $2, $3, $4)',
+		[runId, workerId, hashRunToken(token), runTokenTtlSeconds]
+	);
 	if (claimed.rowCount === 0) return 'skipped';
 
 	const history = await pool.query<{ role: string; content: string }>(
 		'SELECT role, content FROM agent_run_history($1, 12)',
 		[runId]
 	);
+	const proposalNotes = await loadProposalNotes(pool, claimed.rows[0].workspace_id, runId);
 	const attachments = await pool.query<RunAttachment>(
 		'SELECT name, mime, bytes FROM agent_run_attachments($1)',
 		[runId]
@@ -96,7 +128,7 @@ export async function executeRun(input: {
 	let tokensOut = 0;
 	try {
 		const result = await hermes({
-			messages: buildMessages(history.rows, attachments.rows),
+			messages: buildMessages(history.rows, attachments.rows, proposalNotes),
 			sessionToken: token,
 			signal: controller.signal,
 			onText: (chunk) => {
