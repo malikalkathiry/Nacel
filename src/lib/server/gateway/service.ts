@@ -475,7 +475,10 @@ export async function executeProposal(
 			entityId: row.id,
 			proposalId: row.id
 		});
-		return reject('stale', 'Data berubah sejak usulan dibuat. Usulan dibatalkan.');
+		return reject(
+			'stale',
+			'Data berubah sejak usulan dibuat, jadi usulan ini digantikan. Minta agen membuat usulan baru.'
+		);
 	}
 
 	const proposer = proposerOf(row);
