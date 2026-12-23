@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
 import {
 	cashAccountBalances,
@@ -97,6 +97,8 @@ export type CashTransactionFilters = {
 	status?: CashTransactionStatus;
 	direction?: 'masuk' | 'keluar';
 	query?: string;
+	from?: string;
+	to?: string;
 	limit?: number;
 };
 
@@ -135,6 +137,8 @@ export async function listCashTransactions(
 	if (filters.tab === 'belum') conditions.push(eq(cashTransactions.status, 'draf'));
 	if (filters.status) conditions.push(eq(cashTransactions.status, filters.status));
 	if (filters.direction) conditions.push(eq(cashTransactions.direction, filters.direction));
+	if (filters.from) conditions.push(gte(cashTransactions.trxDate, filters.from));
+	if (filters.to) conditions.push(lte(cashTransactions.trxDate, filters.to));
 	const term = filters.query?.trim();
 	if (term) {
 		const pattern = `%${escapeLike(term)}%`;

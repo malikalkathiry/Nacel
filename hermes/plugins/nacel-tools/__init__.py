@@ -73,8 +73,17 @@ _SEARCH = {
     "additionalProperties": False,
 }
 
+_DATE_RANGE = {
+    "from": {"type": "string", "description": "Tanggal awal, format YYYY-MM-DD (termasuk)."},
+    "to": {"type": "string", "description": "Tanggal akhir, format YYYY-MM-DD (termasuk)."},
+}
+
 _TOOLS = [
-    ("get_agent_context", "Ringkasan usaha: jumlah produk, kontak, dan usulan yang menunggu persetujuan. Hanya baca.", _NO_PARAMS),
+    ("get_agent_context", "Tanggal hari ini menurut zona waktu usaha (today) serta jumlah produk, kontak, dan usulan yang menunggu persetujuan. Pakai today untuk semua perhitungan tanggal. Hanya baca.", _NO_PARAMS),
+    ("get_business_summary", "Ringkasan angka usaha untuk satu periode: jumlah dan total penjualan (tanpa pesanan dibatalkan, per hari bila periode paling lama 31 hari), uang masuk, uang keluar, dan arus kas bersih (transaksi terbit), serta kondisi saat ini (saldo kas, pesanan terbuka, usulan menunggu, stok menipis, PO terbuka). Pakai ini untuk total dan perbandingan periode; jangan menjumlahkan daftar yang dibatasi 25 baris. Tanpa parameter: 30 hari terakhir sampai hari ini. Pilih from/to atau days (jumlah hari berakhir di to atau hari ini), maksimal 366 hari. Hanya baca.",
+     {"type": "object", "properties": {
+         **_DATE_RANGE,
+         "days": {"type": "integer", "minimum": 1, "maximum": 366}}, "additionalProperties": False}),
     ("list_products", "Daftar produk aktif dengan stok saat ini. Hanya baca.", _SEARCH),
     ("get_stock", "Stok satu produk beserta lima pergerakan terakhir. Hanya baca.",
      {"type": "object", "properties": {"productId": {"type": "string", "format": "uuid", "description": "UUID produk dari list_products, bukan SKU"}}, "required": ["productId"], "additionalProperties": False}),
@@ -105,11 +114,12 @@ _TOOLS = [
          "status": {"type": "string", "enum": ["draf", "dirilis"]},
          "limit": {"type": "integer", "minimum": 1, "maximum": 1000}},
       "required": ["month"], "additionalProperties": False}),
-    ("list_sales_orders", "Daftar pesanan penjualan terbaru; nomor telepon pembeli disensor dan handle kanal disembunyikan (pakai get_sales_order untuk detail penuh). Hanya baca.",
+    ("list_sales_orders", "Daftar pesanan penjualan terbaru (maksimal 25 baris; saring tanggal pesan dengan from/to, dan untuk total pakai get_business_summary); nomor telepon pembeli disensor dan handle kanal disembunyikan (pakai get_sales_order untuk detail penuh). Hanya baca.",
      {"type": "object", "properties": {
          "channel": {"type": "string", "enum": ["shopee", "tokopedia", "tiktok_shop", "whatsapp", "toko", "lainnya"]},
          "status": {"type": "string", "enum": ["menunggu", "diproses", "dikirim", "ditahan", "selesai", "dibatalkan", "diretur"]},
          "search": {"type": "string"},
+         **_DATE_RANGE,
          "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("get_sales_order", "Detail satu pesanan penjualan termasuk data pembeli, baris item, dan pergerakan stok. Hanya baca.",
      {"type": "object", "properties": {"orderId": {"type": "string"}}, "required": ["orderId"], "additionalProperties": False}),
@@ -123,12 +133,13 @@ _TOOLS = [
          "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("list_cash_accounts", "Daftar rekening kas aktif beserta saldo awal, saldo terbit, dan jumlah transaksi belum dikategorikan. Hanya baca.",
      {"type": "object", "properties": {}, "additionalProperties": False}),
-    ("list_cash_transactions", "Daftar transaksi kas terbaru beserta status, jenis, kategori, nominal, dan status rekonsiliasi. Hanya baca.",
+    ("list_cash_transactions", "Daftar transaksi kas terbaru (maksimal 25 baris; saring tanggal dengan from/to, dan untuk total pakai get_business_summary) beserta status, jenis, kategori, nominal, dan status rekonsiliasi. Hanya baca.",
      {"type": "object", "properties": {
          "accountId": {"type": "string"},
          "status": {"type": "string", "enum": ["draf", "terbit", "dicocokkan", "dibatalkan"]},
          "direction": {"type": "string", "enum": ["masuk", "keluar"]},
          "search": {"type": "string"},
+         **_DATE_RANGE,
          "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("list_cash_categories", "Daftar kategori uang masuk dan uang keluar yang aktif. Hanya baca.",
      {"type": "object", "properties": {

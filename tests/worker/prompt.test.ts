@@ -33,3 +33,10 @@ describe('lingkup agen', () => {
 		expect(scopeRules[3]).toContain('Mau mulai dari mana?');
 	});
 });
+
+describe('prompt agen', () => {
+	it('mengarahkan total dan periode ke tool ringkasan dan tanggal ke konteks', () => {
+		expect(systemPrompt).toContain('get_business_summary');
+		expect(systemPrompt).toContain('get_agent_context (today)');
+	});
+});
