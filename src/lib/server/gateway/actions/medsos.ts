@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
 	channelMonitoringCapabilities,
 	medsosOAuthSecretKind,
+	platformRuleError,
 	requiresPageSelection,
 	socialChannelSettableStatuses,
 	socialChannelStatusLabels,
@@ -66,6 +67,34 @@ async function requireOAuthToken(db: Database, workspaceId: string, channelId: s
 	if (!connected) {
 		throw new ActionError('Sambungkan OAuth kanal ini di Koneksi sebelum mengaktifkannya');
 	}
+}
+
+async function assertPlatformRules(
+	db: Database,
+	workspaceId: string,
+	input: { channelIds: string[]; caption: string; posterId: string | null; requireRender: boolean }
+) {
+	if (input.channelIds.length === 0) return;
+	const channels = await db
+		.select({ platform: socialChannels.platform })
+		.from(socialChannels)
+		.where(
+			and(eq(socialChannels.workspaceId, workspaceId), inArray(socialChannels.id, input.channelIds))
+		);
+	let hasImage = input.posterId !== null;
+	if (input.posterId && input.requireRender) {
+		const [poster] = await db
+			.select({ renderFileId: posters.renderFileId })
+			.from(posters)
+			.where(and(eq(posters.workspaceId, workspaceId), eq(posters.id, input.posterId)));
+		hasImage = Boolean(poster?.renderFileId);
+	}
+	const messages = new Set<string>();
+	for (const channel of channels) {
+		const message = platformRuleError(channel.platform as SocialPlatform, input.caption, hasImage);
+		if (message) messages.add(message);
+	}
+	if (messages.size > 0) throw new ActionError([...messages].join(' '));
 }
 
 const socialChannelCreate = define({
@@ -633,6 +662,13 @@ const socialPostCreateDraft = define({
 			if (!poster) throw new ActionError('Poster Studio tidak ditemukan');
 		}
 
+		await assertPlatformRules(db, context.workspaceId, {
+			channelIds: params.channelIds,
+			caption: params.caption,
+			posterId: params.posterId ?? null,
+			requireRender: false
+		});
+
 		const [inserted] = await db
 			.insert(socialPosts)
 			.values({
@@ -762,6 +798,12 @@ const socialPostUpdateDraft = define({
 
 		const nextTitle = params.title ?? existing.title;
 		const nextCaption = params.caption ?? existing.caption;
+		await assertPlatformRules(db, context.workspaceId, {
+			channelIds: targetChannelIds,
+			caption: nextCaption,
+			posterId: nextPosterId,
+			requireRender: false
+		});
 		const nextScheduledAt =
 			params.scheduledAt !== undefined
 				? params.scheduledAt
@@ -838,7 +880,7 @@ const socialPostSchedule = define({
 		return {
 			summary: `Jadwalkan posting "${row?.title ?? ''}"`,
 			impacts: [
-				'Menandai posting Terjadwal pada jadwal internal (tanpa posting keluar nyata pada MVP).',
+				'Menandai posting Terjadwal; worker menerbitkannya otomatis ke kanal target saat jam tayang.',
 				'Mengikat isi, poster, kanal target, dan waktu tayang; tanpa persetujuan sebelum jam tayang, tidak dijadwalkan.'
 			]
 		};
@@ -919,6 +961,13 @@ const socialPostSchedule = define({
 				);
 			}
 		}
+
+		await assertPlatformRules(db, context.workspaceId, {
+			channelIds,
+			caption: existing.caption,
+			posterId: existing.posterId,
+			requireRender: true
+		});
 
 		const effectiveIso = params.scheduledAt ?? existing.scheduledAt?.toISOString() ?? null;
 		if (!effectiveIso) {
@@ -1039,7 +1088,7 @@ const socialPostPublish = define({
 			summary: `Terbitkan posting "${row?.title ?? ''}" ke media sosial sekarang`,
 			impacts: [
 				'Mengirim posting keluar secara nyata ke kanal yang dipilih (IG/FB via Composio, Threads/TikTok via Zernio).',
-				'Setelah disetujui, posting langsung tayang ke publik.'
+				'Setelah disetujui, posting langsung tayang ke publik. Kanal yang sudah terbit tidak diterbitkan ulang.'
 			]
 		};
 	},
@@ -1053,7 +1102,7 @@ const socialPostPublish = define({
 			entityType: 'social_post',
 			entityId: params.postId,
 			before: { status: outcome.previousStatus, version: outcome.previousVersion },
-			after: { status: 'terbit', results: outcome.results, version: outcome.nextVersion }
+			after: { status: outcome.status, results: outcome.results, version: outcome.nextVersion }
 		};
 	}
 });

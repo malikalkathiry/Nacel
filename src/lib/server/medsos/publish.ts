@@ -1,9 +1,15 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import type pg from 'pg';
 import { z } from 'zod';
-import { socialPlatformLabels, type SocialPlatform } from '../../medsos/posts.js';
+import {
+	platformRuleError,
+	socialPlatformLabels,
+	type SocialPlatform,
+	type SocialPostStatus
+} from '../../medsos/posts.js';
 import { config } from '../config.js';
-import type { Database } from '../db/context.js';
+import { withWorkspaceAsSystem, type Database } from '../db/context.js';
 import { posters, socialChannels, socialPosts, socialPostTargets } from '../db/schema.js';
 import { ActionError } from '../gateway/types.js';
 import type { SecretsKeyRing } from '../vault/crypto.js';
@@ -47,165 +53,501 @@ export function verifyMediaToken(
 	return null;
 }
 
-export async function publishSocialPost(
-	db: Database,
-	input: {
-		workspaceId: string;
-		postId: string;
-		imageUrl?: string;
-		publicOrigin?: string;
+export type PublishRunner = <T>(work: (db: Database) => Promise<T>) => Promise<T>;
+
+export type PublishInput = {
+	workspaceId: string;
+	postId: string;
+	imageUrl?: string;
+	publicOrigin?: string;
+};
+
+export type PublishTargetResult = {
+	channelId: string;
+	platform: SocialPlatform;
+	status: 'terbit' | 'gagal';
+	externalId: string | null;
+	error: string | null;
+};
+
+export type PublishOutcome = {
+	previousStatus: SocialPostStatus;
+	previousVersion: number;
+	nextVersion: number;
+	status: SocialPostStatus;
+	message: string | null;
+	results: PublishTargetResult[];
+};
+
+const publishableStatuses = ['draf', 'terjadwal', 'gagal'];
+const retryableTargetStatuses = ['menunggu', 'gagal'];
+const errorLimit = 280;
+const uncertainMessage =
+	'Tidak diketahui apakah sudah terbit; periksa di platform sebelum mencoba lagi';
+
+function errorText(error: unknown) {
+	const message = error instanceof Error ? error.message : 'Galat tidak dikenal';
+	return message.slice(0, errorLimit);
+}
+
+function findId(value: unknown, keys: readonly string[], depth = 0): string | null {
+	if (depth > 4 || value === null || value === undefined) return null;
+	if (typeof value === 'string') {
+		try {
+			return findId(JSON.parse(value), keys, depth + 1);
+		} catch {
+			return null;
+		}
 	}
+	if (typeof value !== 'object') return null;
+	const record = value as Record<string, unknown>;
+	for (const key of keys) {
+		const found = record[key];
+		if (typeof found === 'string' && found.trim()) return found.trim();
+		if (typeof found === 'number') return String(found);
+	}
+	for (const nested of Object.values(record)) {
+		const found = findId(nested, keys, depth + 1);
+		if (found) return found;
+	}
+	return null;
+}
+
+type Channel = typeof socialChannels.$inferSelect;
+type PublishPlan = { channel: Channel; accountId: string };
+type PublishContext = {
+	workspaceId: string;
+	caption: string;
+	imageUrl: string | undefined;
+	composioKey: string | undefined;
+	zernioKey: string | undefined;
+};
+
+async function publishToFacebook(plan: PublishPlan, context: PublishContext) {
+	const { channel, accountId } = plan;
+	const res = await executeComposioTool(context.composioKey!, {
+		slug: context.imageUrl ? 'FACEBOOK_CREATE_PHOTO_POST' : 'FACEBOOK_CREATE_POST',
+		userId: context.workspaceId,
+		arguments: context.imageUrl
+			? { page_id: accountId, message: context.caption, url: context.imageUrl }
+			: { page_id: accountId, message: context.caption }
+	});
+	if (!res.ok) throw new Error(res.error ?? `Gagal terbit ke Facebook (${channel.displayName})`);
+	return findId(res.data, ['post_id', 'id']);
+}
+
+async function publishToInstagram(plan: PublishPlan, context: PublishContext) {
+	const { channel, accountId } = plan;
+	const container = await executeComposioTool(context.composioKey!, {
+		slug: 'INSTAGRAM_CREATE_MEDIA_CONTAINER',
+		userId: context.workspaceId,
+		arguments: { ig_user_id: accountId, image_url: context.imageUrl, caption: context.caption }
+	});
+	const creationId = findId(container.data, ['id', 'creation_id']);
+	if (!container.ok || !creationId) {
+		throw new Error(
+			container.error ?? `Gagal membuat kontainer media Instagram (${channel.displayName})`
+		);
+	}
+	const published = await executeComposioTool(context.composioKey!, {
+		slug: 'INSTAGRAM_CREATE_POST',
+		userId: context.workspaceId,
+		arguments: { ig_user_id: accountId, creation_id: creationId }
+	});
+	if (!published.ok) {
+		throw new Error(published.error ?? `Gagal terbit ke Instagram (${channel.displayName})`);
+	}
+	return findId(published.data, ['id', 'media_id']);
+}
+
+type ZernioEntry = {
+	platform?: unknown;
+	status?: unknown;
+	error?: unknown;
+	platformPostId?: unknown;
+};
+
+async function publishViaZernio(plan: PublishPlan, context: PublishContext) {
+	const { channel, accountId } = plan;
+	const platform = channel.platform as SocialPlatform;
+	const label = socialPlatformLabels[platform];
+	const res = await fetch('https://zernio.com/api/v1/posts', {
+		method: 'POST',
+		headers: { Authorization: `Bearer ${context.zernioKey}`, 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			content: context.caption,
+			platforms: [{ platform, accountId }],
+			...(context.imageUrl ? { mediaItems: [{ type: 'image', url: context.imageUrl }] } : {}),
+			publishNow: true
+		}),
+		signal: AbortSignal.timeout(15_000)
+	});
+	const raw = await res.text().catch(() => '');
+	let body: Record<string, unknown>;
+	try {
+		body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+	} catch {
+		body = {};
+	}
+	const post = (body.post ?? {}) as { platforms?: unknown };
+	const listed = (value: unknown) => (Array.isArray(value) ? (value as ZernioEntry[]) : []);
+	const entries = [...listed(post.platforms), ...listed(body.platformResults)].filter(
+		(entry) => entry.platform === platform
+	);
+	const failed = entries.find((entry) => entry.status === 'failed' || entry.status === 'error');
+	const unconfirmed = res.status === 207 && !entries.some((entry) => entry.status === 'published');
+	if (!res.ok || failed || unconfirmed) {
+		const reason =
+			(typeof failed?.error === 'string' && failed.error) ||
+			(typeof body.error === 'string' && body.error) ||
+			(typeof body.message === 'string' && body.message) ||
+			raw.slice(0, 120);
+		throw new Error(`Gagal terbit ke ${label} (${res.status}): ${reason}`.slice(0, errorLimit));
+	}
+	const id = entries.map((entry) => entry.platformPostId).find((v) => typeof v === 'string' && v);
+	return typeof id === 'string' ? id : null;
+}
+
+function publishToChannel(plan: PublishPlan, context: PublishContext) {
+	const platform = plan.channel.platform as SocialPlatform;
+	if (platform === 'facebook') return publishToFacebook(plan, context);
+	if (platform === 'instagram') return publishToInstagram(plan, context);
+	return publishViaZernio(plan, context);
+}
+
+async function loadTargets(db: Database, workspaceId: string, postId: string) {
+	return db
+		.select({
+			channelId: socialPostTargets.channelId,
+			status: socialPostTargets.status,
+			externalId: socialPostTargets.externalId,
+			errorReason: socialPostTargets.errorReason,
+			displayName: socialChannels.displayName
+		})
+		.from(socialPostTargets)
+		.innerJoin(
+			socialChannels,
+			and(
+				eq(socialChannels.workspaceId, socialPostTargets.workspaceId),
+				eq(socialChannels.id, socialPostTargets.channelId)
+			)
+		)
+		.where(
+			and(eq(socialPostTargets.workspaceId, workspaceId), eq(socialPostTargets.postId, postId))
+		)
+		.orderBy(asc(socialPostTargets.channelId));
+}
+
+async function resolveImageUrl(db: Database, input: PublishInput, posterId: string | null) {
+	if (input.imageUrl || !posterId) return input.imageUrl;
+	const [poster] = await db
+		.select({ renderFileId: posters.renderFileId })
+		.from(posters)
+		.where(and(eq(posters.workspaceId, input.workspaceId), eq(posters.id, posterId)));
+	if (!poster?.renderFileId) return undefined;
+	const origin = (input.publicOrigin ?? 'https://nacell-id.vercel.app').replace(/\/$/, '');
+	return `${origin}/api/medsos/media/${signMediaToken(input.workspaceId, poster.renderFileId)}`;
+}
+
+async function failPost(db: Database, workspaceId: string, postId: string, message: string) {
+	const [updated] = await db
+		.update(socialPosts)
+		.set({
+			status: 'gagal',
+			errorReason: message.slice(0, errorLimit),
+			version: sql`${socialPosts.version} + 1`,
+			updatedAt: sql`now()`
+		})
+		.where(
+			and(
+				eq(socialPosts.workspaceId, workspaceId),
+				eq(socialPosts.id, postId),
+				eq(socialPosts.status, 'menerbitkan')
+			)
+		)
+		.returning({ id: socialPosts.id });
+	return Boolean(updated);
+}
+
+export async function failClaimedPost(
+	db: Database,
+	workspaceId: string,
+	postId: string,
+	message: string
 ) {
-	const [existing] = await db
+	const failed = await failPost(db, workspaceId, postId, message);
+	if (!failed) return false;
+	await db
+		.update(socialPostTargets)
+		.set({ status: 'gagal', errorReason: uncertainMessage })
+		.where(
+			and(
+				eq(socialPostTargets.workspaceId, workspaceId),
+				eq(socialPostTargets.postId, postId),
+				eq(socialPostTargets.status, 'menerbitkan')
+			)
+		);
+	return true;
+}
+
+type Prepared =
+	| {
+			kind: 'ready';
+			previousStatus: SocialPostStatus;
+			previousVersion: number;
+			context: PublishContext;
+			plans: PublishPlan[];
+	  }
+	| { kind: 'invalid'; previousStatus: SocialPostStatus; previousVersion: number; message: string };
+
+async function prepare(
+	db: Database,
+	input: PublishInput,
+	mode: 'direct' | 'claimed'
+): Promise<Prepared> {
+	const [post] = await db
 		.select()
 		.from(socialPosts)
 		.where(and(eq(socialPosts.workspaceId, input.workspaceId), eq(socialPosts.id, input.postId)))
 		.for('update');
-	if (!existing) throw new ActionError('Posting tidak ditemukan');
-	if (existing.status !== 'draf' && existing.status !== 'terjadwal') {
-		throw new ActionError('Hanya posting Draf atau Terjadwal yang bisa diterbitkan');
+	if (!post) throw new ActionError('Posting tidak ditemukan');
+	if (mode === 'claimed' && post.status !== 'menerbitkan') {
+		throw new ActionError('Posting ini tidak sedang diantrekan untuk diterbitkan');
 	}
-
-	let resolvedImageUrl = input.imageUrl;
-	if (!resolvedImageUrl && existing.posterId) {
-		const [poster] = await db
-			.select({ renderFileId: posters.renderFileId })
-			.from(posters)
-			.where(and(eq(posters.workspaceId, input.workspaceId), eq(posters.id, existing.posterId)));
-		if (poster?.renderFileId) {
-			const origin = (input.publicOrigin ?? 'https://nacell-id.vercel.app').replace(/\/$/, '');
-			const token = signMediaToken(input.workspaceId, poster.renderFileId);
-			resolvedImageUrl = `${origin}/api/medsos/media/${token}`;
-		}
-	}
-
-	const targetRows = await db
-		.select({ channelId: socialPostTargets.channelId })
-		.from(socialPostTargets)
-		.where(
-			and(
-				eq(socialPostTargets.workspaceId, input.workspaceId),
-				eq(socialPostTargets.postId, input.postId)
-			)
+	if (mode === 'direct' && !publishableStatuses.includes(post.status)) {
+		throw new ActionError(
+			post.status === 'menerbitkan'
+				? 'Posting ini sedang diterbitkan'
+				: 'Hanya posting Draf, Terjadwal, atau Gagal yang bisa diterbitkan'
 		);
-	const channelIds = [...new Set(targetRows.map((r) => r.channelId))];
-	if (channelIds.length === 0) {
+	}
+
+	const targets = await loadTargets(db, input.workspaceId, input.postId);
+	if (targets.length === 0) {
 		throw new ActionError('Pilih minimal satu kanal target sebelum menerbitkan');
 	}
-
-	const channels = await db
-		.select()
-		.from(socialChannels)
-		.where(
-			and(eq(socialChannels.workspaceId, input.workspaceId), inArray(socialChannels.id, channelIds))
-		);
-	if (channels.length !== channelIds.length) {
+	const pendingIds = targets
+		.filter((target) => retryableTargetStatuses.includes(target.status))
+		.map((target) => target.channelId);
+	const channels = pendingIds.length
+		? await db
+				.select()
+				.from(socialChannels)
+				.where(
+					and(
+						eq(socialChannels.workspaceId, input.workspaceId),
+						inArray(socialChannels.id, pendingIds)
+					)
+				)
+				.orderBy(asc(socialChannels.id))
+		: [];
+	if (channels.length !== pendingIds.length) {
 		throw new ActionError('Satu atau lebih kanal target tidak ditemukan');
 	}
 
+	const imageUrl = await resolveImageUrl(db, input, post.posterId);
 	const composioKey = config.oauthEnv.COMPOSIO_API_KEY;
 	const zernioKey = config.oauthEnv.ZERNIO_API_KEY;
-	const results: Array<{ channelId: string; platform: string; externalId?: string }> = [];
-
-	for (const ch of channels) {
-		if (ch.status !== 'aktif') {
-			throw new ActionError(
-				`Kanal ${ch.displayName} (${socialPlatformLabels[ch.platform as SocialPlatform]}) belum aktif`
-			);
-		}
-		const accountId = ch.externalPageId ?? ch.externalAccountId;
-		if (!accountId) {
-			throw new ActionError(`Kanal ${ch.displayName} belum memiliki ID akun/halaman`);
-		}
-
-		if (ch.platform === 'facebook') {
-			if (!composioKey) throw new ActionError('COMPOSIO_API_KEY belum dikonfigurasi');
-			const res = await executeComposioTool(composioKey, {
-				slug: resolvedImageUrl ? 'FACEBOOK_CREATE_PHOTO_POST' : 'FACEBOOK_CREATE_POST',
-				userId: input.workspaceId,
-				arguments: resolvedImageUrl
-					? { page_id: accountId, message: existing.caption, url: resolvedImageUrl }
-					: { page_id: accountId, message: existing.caption }
-			});
-			if (!res.ok) {
-				throw new ActionError(res.error ?? `Gagal terbit ke Facebook (${ch.displayName})`);
-			}
-			results.push({ channelId: ch.id, platform: ch.platform });
-		} else if (ch.platform === 'instagram') {
-			if (!composioKey) throw new ActionError('COMPOSIO_API_KEY belum dikonfigurasi');
-			if (!resolvedImageUrl) {
-				throw new ActionError('Instagram mewajibkan gambar/poster terender untuk diterbitkan');
-			}
-			const container = await executeComposioTool(composioKey, {
-				slug: 'INSTAGRAM_CREATE_MEDIA_CONTAINER',
-				userId: input.workspaceId,
-				arguments: {
-					ig_user_id: accountId,
-					image_url: resolvedImageUrl,
-					caption: existing.caption
-				}
-			});
-			const containerData = (container.data.data ?? container.data) as Record<string, unknown>;
-			const creationId =
-				typeof containerData.id === 'string'
-					? containerData.id
-					: typeof containerData.creation_id === 'string'
-						? containerData.creation_id
-						: null;
-			if (!container.ok || !creationId) {
-				throw new ActionError(
-					container.error ?? `Gagal membuat kontainer media Instagram (${ch.displayName})`
-				);
-			}
-			const pub = await executeComposioTool(composioKey, {
-				slug: 'INSTAGRAM_CREATE_POST',
-				userId: input.workspaceId,
-				arguments: { ig_user_id: accountId, creation_id: creationId }
-			});
-			if (!pub.ok) {
-				throw new ActionError(pub.error ?? `Gagal terbit ke Instagram (${ch.displayName})`);
-			}
-			results.push({ channelId: ch.id, platform: ch.platform, externalId: creationId });
-		} else if (ch.platform === 'threads' || ch.platform === 'tiktok') {
-			if (!zernioKey) throw new ActionError('ZERNIO_API_KEY belum dikonfigurasi');
-			const res = await fetch('https://zernio.com/api/v1/posts', {
-				method: 'POST',
-				headers: {
-					Authorization: `Bearer ${zernioKey}`,
-					'Content-Type': 'application/json'
-				},
-				body: JSON.stringify({
-					content: existing.caption,
-					platforms: [{ platform: ch.platform, accountId }],
-					...(resolvedImageUrl ? { mediaItems: [{ type: 'image', url: resolvedImageUrl }] } : {}),
-					publishNow: true
-				}),
-				signal: AbortSignal.timeout(15_000)
-			});
-			if (!res.ok) {
-				const errText = await res.text().catch(() => '');
-				throw new ActionError(
-					`Gagal terbit ke ${socialPlatformLabels[ch.platform as SocialPlatform]} (${res.status}): ${errText.slice(0, 120)}`
-				);
-			}
-			results.push({ channelId: ch.id, platform: ch.platform });
-		}
+	const problems: Array<{ channelId: string; message: string }> = [];
+	const plans: PublishPlan[] = [];
+	for (const channel of channels) {
+		const platform = channel.platform as SocialPlatform;
+		const accountId = channel.externalPageId ?? channel.externalAccountId;
+		const keyMissing =
+			platform === 'facebook' || platform === 'instagram'
+				? !composioKey && 'COMPOSIO_API_KEY belum dikonfigurasi'
+				: !zernioKey && 'ZERNIO_API_KEY belum dikonfigurasi';
+		const message =
+			(channel.status !== 'aktif' &&
+				`Kanal ${channel.displayName} (${socialPlatformLabels[platform]}) belum aktif`) ||
+			(!accountId && `Kanal ${channel.displayName} belum memiliki ID akun/halaman`) ||
+			platformRuleError(platform, post.caption, Boolean(imageUrl)) ||
+			keyMissing ||
+			null;
+		if (message) problems.push({ channelId: channel.id, message });
+		else plans.push({ channel, accountId: accountId! });
 	}
 
+	if (problems.length > 0) {
+		const summary = problems.map((problem) => problem.message).join('; ');
+		if (mode === 'direct') throw new ActionError(summary.slice(0, errorLimit));
+		for (const problem of problems) {
+			await db
+				.update(socialPostTargets)
+				.set({ status: 'gagal', errorReason: problem.message.slice(0, errorLimit) })
+				.where(
+					and(
+						eq(socialPostTargets.workspaceId, input.workspaceId),
+						eq(socialPostTargets.postId, input.postId),
+						eq(socialPostTargets.channelId, problem.channelId)
+					)
+				);
+		}
+		await failPost(db, input.workspaceId, input.postId, summary);
+		return {
+			kind: 'invalid',
+			previousStatus: post.status as SocialPostStatus,
+			previousVersion: post.version,
+			message: summary.slice(0, errorLimit)
+		};
+	}
+
+	if (mode === 'direct') {
+		await db
+			.update(socialPosts)
+			.set({ status: 'menerbitkan', updatedAt: sql`now()` })
+			.where(and(eq(socialPosts.workspaceId, input.workspaceId), eq(socialPosts.id, input.postId)));
+	}
+	return {
+		kind: 'ready',
+		previousStatus: post.status as SocialPostStatus,
+		previousVersion: post.version,
+		context: {
+			workspaceId: input.workspaceId,
+			caption: post.caption,
+			imageUrl,
+			composioKey,
+			zernioKey
+		},
+		plans
+	};
+}
+
+async function claimTarget(db: Database, workspaceId: string, postId: string, channelId: string) {
+	const claimed = await db
+		.update(socialPostTargets)
+		.set({ status: 'menerbitkan', errorReason: null })
+		.where(
+			and(
+				eq(socialPostTargets.workspaceId, workspaceId),
+				eq(socialPostTargets.postId, postId),
+				eq(socialPostTargets.channelId, channelId),
+				inArray(socialPostTargets.status, retryableTargetStatuses)
+			)
+		)
+		.returning({ channelId: socialPostTargets.channelId });
+	if (claimed.length === 0) return false;
 	await db
 		.update(socialPosts)
+		.set({ updatedAt: sql`now()` })
+		.where(and(eq(socialPosts.workspaceId, workspaceId), eq(socialPosts.id, postId)));
+	return true;
+}
+
+async function recordTarget(
+	db: Database,
+	workspaceId: string,
+	postId: string,
+	result: PublishTargetResult
+) {
+	await db
+		.update(socialPostTargets)
 		.set({
-			status: 'terbit',
-			errorReason: null,
+			status: result.status,
+			externalId: result.externalId,
+			errorReason: result.error,
+			publishedAt: result.status === 'terbit' ? sql`now()` : null
+		})
+		.where(
+			and(
+				eq(socialPostTargets.workspaceId, workspaceId),
+				eq(socialPostTargets.postId, postId),
+				eq(socialPostTargets.channelId, result.channelId),
+				eq(socialPostTargets.status, 'menerbitkan')
+			)
+		);
+}
+
+async function finalize(db: Database, workspaceId: string, postId: string) {
+	const targets = await loadTargets(db, workspaceId, postId);
+	if (targets.some((target) => target.status === 'menerbitkan')) {
+		return { status: 'menerbitkan' as SocialPostStatus, message: null, version: null };
+	}
+	const failures = targets.filter((target) => target.status !== 'terbit');
+	const published = targets.length - failures.length;
+	const message =
+		failures.length === 0
+			? null
+			: `${published > 0 ? `Terbit di ${published} dari ${targets.length} kanal. ` : ''}Gagal: ${failures
+					.map((target) => `${target.displayName}: ${target.errorReason ?? 'belum diterbitkan'}`)
+					.join('; ')}`.slice(0, errorLimit);
+	const status: SocialPostStatus = failures.length === 0 ? 'terbit' : 'gagal';
+	const [updated] = await db
+		.update(socialPosts)
+		.set({
+			status,
+			errorReason: message,
 			version: sql`${socialPosts.version} + 1`,
 			updatedAt: sql`now()`
 		})
-		.where(and(eq(socialPosts.workspaceId, input.workspaceId), eq(socialPosts.id, existing.id)));
+		.where(
+			and(
+				eq(socialPosts.workspaceId, workspaceId),
+				eq(socialPosts.id, postId),
+				eq(socialPosts.status, 'menerbitkan')
+			)
+		)
+		.returning({ version: socialPosts.version });
+	return { status, message, version: updated?.version ?? null };
+}
 
+async function runPublish(
+	run: PublishRunner,
+	input: PublishInput,
+	mode: 'direct' | 'claimed'
+): Promise<PublishOutcome> {
+	const prepared = await run((db) => prepare(db, input, mode));
+	if (prepared.kind === 'invalid') {
+		return {
+			previousStatus: prepared.previousStatus,
+			previousVersion: prepared.previousVersion,
+			nextVersion: prepared.previousVersion + 1,
+			status: 'gagal',
+			message: prepared.message,
+			results: []
+		};
+	}
+
+	const results: PublishTargetResult[] = [];
+	for (const plan of prepared.plans) {
+		const channelId = plan.channel.id;
+		const platform = plan.channel.platform as SocialPlatform;
+		const claimed = await run((db) => claimTarget(db, input.workspaceId, input.postId, channelId));
+		if (!claimed) continue;
+		let result: PublishTargetResult;
+		try {
+			const externalId = await publishToChannel(plan, prepared.context);
+			result = { channelId, platform, status: 'terbit', externalId, error: null };
+		} catch (error) {
+			result = { channelId, platform, status: 'gagal', externalId: null, error: errorText(error) };
+		}
+		await run((db) => recordTarget(db, input.workspaceId, input.postId, result));
+		results.push(result);
+	}
+
+	const final = await run((db) => finalize(db, input.workspaceId, input.postId));
 	return {
-		previousStatus: existing.status,
-		previousVersion: existing.version,
-		nextVersion: existing.version + 1,
+		previousStatus: prepared.previousStatus,
+		previousVersion: prepared.previousVersion,
+		nextVersion: final.version ?? prepared.previousVersion + 1,
+		status: final.status,
+		message: final.message,
 		results
 	};
+}
+
+export async function publishSocialPost(db: Database, input: PublishInput) {
+	const outcome = await runPublish((work) => work(db), input, 'direct');
+	if (outcome.status === 'gagal' && !outcome.results.some((result) => result.status === 'terbit')) {
+		throw new ActionError(outcome.message ?? 'Posting gagal diterbitkan');
+	}
+	return outcome;
+}
+
+export function publishClaimedPost(pool: pg.Pool, input: PublishInput) {
+	return runPublish(
+		(work) => withWorkspaceAsSystem(pool, input.workspaceId, work),
+		input,
+		'claimed'
+	);
 }

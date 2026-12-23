@@ -127,10 +127,8 @@ export async function startWorker(options: WorkerOptions) {
 		const webUrl = process.env.NACEL_WEB_URL?.replace(/\/$/, '');
 		const toolKey = process.env.NACEL_TOOL_KEY;
 		if (!webUrl || !toolKey) return;
-		const due = await pool.query<{ id: string; workspace_id: string }>(
-			`SELECT id, workspace_id FROM social_posts
-			 WHERE status = 'terjadwal' AND scheduled_at IS NOT NULL AND scheduled_at <= now()
-			 ORDER BY scheduled_at ASC LIMIT 5`
+		const due = await pool.query<{ post_id: string; workspace_id: string }>(
+			'SELECT post_id, workspace_id FROM claim_due_social_posts(5)'
 		);
 		for (const row of due.rows) {
 			await fetch(`${webUrl}/api/medsos/publish-scheduled`, {
@@ -139,9 +137,9 @@ export async function startWorker(options: WorkerOptions) {
 					'Content-Type': 'application/json',
 					'x-nacel-tool-key': toolKey
 				},
-				body: JSON.stringify({ workspaceId: row.workspace_id, postId: row.id }),
-				signal: AbortSignal.timeout(30_000)
-			}).catch((e: Error) => console.error('publish scheduled', row.id, e.message));
+				body: JSON.stringify({ workspaceId: row.workspace_id, postId: row.post_id }),
+				signal: AbortSignal.timeout(120_000)
+			}).catch((e: Error) => console.error('publish scheduled', row.post_id, e.message));
 		}
 	};
 
@@ -156,6 +154,7 @@ export async function startWorker(options: WorkerOptions) {
 		if (now < graceEndsAt) return recordHeartbeat();
 		await pool.query('SELECT reap_stale_agent_runs()');
 		await pool.query('SELECT reap_stale_posters()');
+		await pool.query('SELECT reap_stale_social_posts()');
 		await recordHeartbeat();
 	};
 	await recordHeartbeat().catch(() => undefined);
