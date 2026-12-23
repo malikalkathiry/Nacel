@@ -47,8 +47,7 @@ export const socialChannelStatuses = [
 	'aktif',
 	'nonaktif',
 	'perlu_sambung_ulang',
-	'pilih_halaman',
-	'perlu_verifikasi'
+	'pilih_halaman'
 ] as const;
 export type SocialChannelStatus = (typeof socialChannelStatuses)[number];
 
@@ -59,16 +58,14 @@ export const socialChannelStatusLabels: Record<SocialChannelStatus, string> = {
 	aktif: 'Aktif',
 	nonaktif: 'Nonaktif',
 	perlu_sambung_ulang: 'Perlu disambung ulang',
-	pilih_halaman: 'Pilih Page',
-	perlu_verifikasi: 'Perlu verifikasi'
+	pilih_halaman: 'Pilih Page'
 };
 
 export const socialChannelStatusClasses: Record<SocialChannelStatus, string> = {
 	aktif: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
 	nonaktif: 'bg-muted text-muted-foreground',
 	perlu_sambung_ulang: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
-	pilih_halaman: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
-	perlu_verifikasi: 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200'
+	pilih_halaman: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
 };
 
 export const socialPostStatuses = [
@@ -186,34 +183,9 @@ export function parseOAuthScopes(oauthScopes: string | null | undefined): Set<st
 export function channelMonitoringCapabilities(channel: {
 	platform: SocialPlatform;
 	status: SocialChannelStatus;
-	connectionMode?: 'oauth' | 'browser_eksperimen';
 	hasOAuthToken: boolean;
-	hasBrowserSession?: boolean;
-	hasCompanionToken?: boolean;
 	oauthScopes: string | null;
 }): ChannelMonitoringCapabilities {
-	if (channel.connectionMode === 'browser_eksperimen') {
-		const isActiveBrowser =
-			channel.status === 'aktif' &&
-			(Boolean(channel.hasBrowserSession) || Boolean(channel.hasCompanionToken));
-		const browserCap: MonitoringCapability = isActiveBrowser
-			? { available: true, missingScopes: [], reason: null }
-			: {
-					available: false,
-					missingScopes: [],
-					reason:
-						channel.status === 'perlu_verifikasi'
-							? 'Selesaikan verifikasi/checkpoint sesi browser terlebih dahulu'
-							: 'Sambungkan sesi browser eksperimen yang aktif terlebih dahulu'
-				};
-		return {
-			comments: browserCap,
-			mentions: browserCap,
-			weeklyInsights: browserCap,
-			schedulePosts: { available: true, missingScopes: [], reason: null }
-		};
-	}
-
 	const granted = parseOAuthScopes(channel.oauthScopes);
 	const isActiveOAuth = channel.status === 'aktif' && channel.hasOAuthToken;
 

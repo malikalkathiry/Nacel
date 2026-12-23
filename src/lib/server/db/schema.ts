@@ -790,38 +790,6 @@ export const cashReconciliationItems = pgTable(
 	]
 );
 
-export const workspaceConnectors = pgTable(
-	'workspace_connectors',
-	{
-		id: uuid('id').notNull().defaultRandom(),
-		workspaceId: uuid('workspace_id').notNull(),
-		domain: text('domain').notNull().default('kas'),
-		connectorKey: text('connector_key').notNull().default('kas_email_notifikasi'),
-		cashAccountId: uuid('cash_account_id').notNull(),
-		mailboxHint: text('mailbox_hint'),
-		senderFilter: text('sender_filter').notNull(),
-		effectiveFrom: date('effective_from').notNull(),
-		status: text('status').notNull().default('menunggu_server'),
-		imapHost: text('imap_host'),
-		imapPort: integer('imap_port'),
-		imapEmail: text('imap_email'),
-		imapSecure: boolean('imap_secure').notNull().default(true),
-		imapUidValidity: bigint('imap_uid_validity', { mode: 'number' }),
-		imapLastUid: bigint('imap_last_uid', { mode: 'number' }),
-		lastErrorReason: text('last_error_reason'),
-		lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
-		lastImportedCount: integer('last_imported_count').notNull().default(0),
-		lastSkippedCount: integer('last_skipped_count').notNull().default(0),
-		version: integer('version').notNull().default(1),
-		createdByType: text('created_by_type'),
-		createdById: uuid('created_by_id'),
-		createdByProposalId: uuid('created_by_proposal_id'),
-		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
-	},
-	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
-);
-
 export const socialChannels = pgTable(
 	'social_channels',
 	{
@@ -846,14 +814,6 @@ export const socialChannels = pgTable(
 		monitorMentions: boolean('monitor_mentions').notNull().default(false),
 		monitorWeeklyInsights: boolean('monitor_weekly_insights').notNull().default(false),
 		allowSchedulePosts: boolean('allow_schedule_posts').notNull().default(true),
-		connectionMode: text('connection_mode').notNull().default('oauth'),
-		browserCheckpointReason: text('browser_checkpoint_reason'),
-		browserLastSyncAt: timestamp('browser_last_sync_at', { withTimezone: true }),
-		browserDailyCount: integer('browser_daily_count').notNull().default(0),
-		browserDailyDate: date('browser_daily_date'),
-		browserSnapshot: jsonb('browser_snapshot').$type<Record<string, unknown> | null>(),
-		companionLastSeenAt: timestamp('companion_last_seen_at', { withTimezone: true }),
-		companionStatusReason: text('companion_status_reason'),
 		version: integer('version').notNull().default(1),
 		createdByType: text('created_by_type'),
 		createdById: uuid('created_by_id'),
@@ -929,39 +889,6 @@ export const socialOauthStates = pgTable(
 		redirectUri: text('redirect_uri').notNull(),
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		consumedAt: timestamp('consumed_at', { withTimezone: true }),
-		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
-	},
-	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
-);
-
-export const socialBrowserConnectCodes = pgTable(
-	'social_browser_connect_codes',
-	{
-		id: uuid('id').notNull().defaultRandom(),
-		workspaceId: uuid('workspace_id').notNull(),
-		channelId: uuid('channel_id').notNull(),
-		createdBy: uuid('created_by').notNull(),
-		purpose: text('purpose').notNull().default('upload'),
-		codeHash: text('code_hash').notNull(),
-		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-		consumedAt: timestamp('consumed_at', { withTimezone: true }),
-		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
-	},
-	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
-);
-
-export const socialCompanionTokens = pgTable(
-	'social_companion_tokens',
-	{
-		id: uuid('id').notNull().defaultRandom(),
-		workspaceId: uuid('workspace_id').notNull(),
-		channelId: uuid('channel_id').notNull(),
-		createdBy: uuid('created_by').notNull(),
-		tokenPrefix: text('token_prefix').notNull(),
-		tokenHash: text('token_hash').notNull(),
-		label: text('label').notNull(),
-		lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
-		revokedAt: timestamp('revoked_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]

@@ -22,7 +22,6 @@ import {
 	socialChannels,
 	socialPosts,
 	staffMembers,
-	workspaceConnectors,
 	workspaces
 } from '../db/schema.js';
 import { cancelWorkspaceRuns } from '../agent/enqueue.js';
@@ -76,7 +75,6 @@ const versionTables = {
 	cash_transactions: cashTransactions,
 	cash_import_batches: cashImportBatches,
 	cash_reconciliations: cashReconciliations,
-	workspace_connectors: workspaceConnectors,
 	social_channels: socialChannels,
 	social_posts: socialPosts
 };

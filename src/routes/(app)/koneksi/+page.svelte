@@ -54,15 +54,10 @@
 			.map((platform) => data.oauthProviders.find((p) => p.platform === platform))
 			.filter((p): p is NonNullable<typeof p> => Boolean(p))
 	);
-	const visibleChannels = $derived(
-		data.channels.filter((c) => c.connectionMode !== 'browser_eksperimen')
-	);
 	const channelCountsByPlatform = $derived(
 		Object.fromEntries(
 			activeProviderOrder.map((platform) => {
-				const list = data.channels.filter(
-					(c) => c.platform === platform && c.connectionMode !== 'browser_eksperimen'
-				);
+				const list = data.channels.filter((c) => c.platform === platform);
 				return [
 					platform,
 					{
@@ -712,56 +707,21 @@
 					{/each}
 				</div>
 
-				{#if visibleChannels.length > 0}
+				{#if data.channels.length > 0}
 					<Separator />
 					<ul class="flex flex-col gap-2">
-						{#each visibleChannels as ch (ch.id)}
+						{#each data.channels as ch (ch.id)}
 							<li class="flex flex-col gap-2 rounded-lg border p-3 text-sm">
 								<div class="flex flex-wrap items-start justify-between gap-2">
 									<div class="min-w-0">
 										<div class="flex flex-wrap items-center gap-2">
 											<p class="truncate font-medium">{ch.displayName}</p>
-											{#if ch.connectionMode === 'browser_eksperimen'}
-												<span
-													class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
-												>
-													Eksperimen
-												</span>
-											{/if}
 										</div>
 										<p class="truncate text-xs text-muted-foreground">
 											{socialPlatformLabels[ch.platform]} · {ch.handle}
 											{ch.pageName ? ` · Page: ${ch.pageName}` : ''}
 										</p>
-										{#if ch.connectionMode === 'browser_eksperimen'}
-											<p class="text-xs text-muted-foreground">
-												{#if ch.hasCompanionToken}
-													Pendamping terhubung · terakhir aktif
-													{ch.companionLastSeenAt
-														? formatDateTime(ch.companionLastSeenAt)
-														: 'baru saja'} · sesi tetap lokal (belum terbukti terhadap Instagram sungguhan)
-												{:else if ch.hasBrowserSession}
-													Sesi cookie terenkripsi tersimpan di brankas (mode F) · belum terbukti
-													terhadap Instagram sungguhan
-												{:else}
-													Belum ada pendamping lokal atau sesi browser tersimpan
-												{/if}
-											</p>
-											{#if ch.status === 'perlu_verifikasi'}
-												<p class="text-xs text-orange-700 dark:text-orange-300">
-													Verifikasi dibutuhkan: {ch.browserCheckpointReason ??
-														'Selesaikan checkpoint di browser pendampingmu (--login) lalu coba lagi.'}
-												</p>
-											{:else if ch.companionStatusReason}
-												<p class="text-xs text-muted-foreground">
-													Keadaan pendamping: {ch.companionStatusReason}
-												</p>
-											{:else if ch.browserCheckpointReason}
-												<p class="text-xs text-muted-foreground">
-													Keadaan pembaca: {ch.browserCheckpointReason}
-												</p>
-											{/if}
-										{:else if ch.hasOAuthToken}
+										{#if ch.hasOAuthToken}
 											<p class="text-xs text-muted-foreground">
 												OAuth tersimpan terenkripsi
 												{#if ch.tokenExpiresAt}
@@ -791,23 +751,7 @@
 								</div>
 
 								<div class="flex flex-wrap gap-2">
-									{#if ch.connectionMode === 'browser_eksperimen'}
-										{#if ch.hasCompanionToken || ch.hasBrowserSession}
-											<ActionSheet
-												label={ch.hasCompanionToken ? 'Putuskan pendamping' : 'Putuskan sesi'}
-												size="sm"
-												variant="ghost"
-												title={`Putuskan ${ch.displayName}?`}
-												description="Mencabut token pendamping lokal serta menghapus sesi terenkripsi dan mematikan pantauan browser kanal ini."
-												action="?/disconnectBrowser"
-												submitLabel={ch.hasCompanionToken ? 'Putuskan pendamping' : 'Putuskan sesi'}
-											>
-												{#snippet fields()}
-													<input type="hidden" name="channelId" value={ch.id} />
-												{/snippet}
-											</ActionSheet>
-										{/if}
-									{:else if ch.status === 'pilih_halaman'}
+									{#if ch.status === 'pilih_halaman'}
 										<ActionSheet
 											label="Pilih Page"
 											size="sm"

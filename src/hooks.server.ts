@@ -8,8 +8,6 @@ import { withWorkspace } from '#lib/server/db/context.js';
 import { getPool } from '#lib/server/db/index.js';
 
 const toolApiPrefix = '/api/agent/tools/';
-const browserUploadPath = '/api/koneksi/browser/upload';
-const companionApiPrefix = '/api/pendamping/';
 const publicPaths = new Set([
 	'/masuk',
 	'/demo/enter',
@@ -19,11 +17,7 @@ const publicPaths = new Set([
 ]);
 
 export const handle: Handle = async ({ event, resolve }) => {
-	if (
-		event.url.pathname.startsWith(toolApiPrefix) ||
-		event.url.pathname === browserUploadPath ||
-		event.url.pathname.startsWith(companionApiPrefix)
-	) {
+	if (event.url.pathname.startsWith(toolApiPrefix)) {
 		event.locals.secureCookies = event.url.protocol === 'https:';
 		event.locals.session = null;
 		event.locals.withWorkspace = () => Promise.reject(new Error('API token tidak memakai sesi'));

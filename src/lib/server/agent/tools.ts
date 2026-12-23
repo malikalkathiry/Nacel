@@ -67,13 +67,6 @@ const notesLimit = 300;
 
 const clip = (value: string | null) =>
 	value && value.length > notesLimit ? `${value.slice(0, notesLimit)}…` : value;
-const maskSenderFilter = (value: string) => {
-	const trimmed = value.trim();
-	const at = trimmed.indexOf('@');
-	if (at < 0) return maskTail(trimmed);
-	if (at === 0) return clip(trimmed);
-	return clip(`***${trimmed.slice(at)}`);
-};
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 
 const schemas = {
@@ -679,17 +672,6 @@ async function listConnectionsTool(db: Database) {
 			agentPaused: overview.health.agentPaused,
 			circuitSeconds: overview.health.circuitSeconds
 		},
-		connectors: overview.connectors.map((row) => ({
-			id: row.id,
-			domain: row.domain,
-			connectorKey: row.connectorKey,
-			cashAccountId: row.cashAccountId,
-			accountName: clip(row.accountName),
-			senderFilter: maskSenderFilter(row.senderFilter),
-			effectiveFrom: row.effectiveFrom,
-			status: row.status,
-			version: row.version
-		})),
 		latestImports: {
 			kas: overview.latestCashImport
 				? {

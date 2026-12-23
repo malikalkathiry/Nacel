@@ -66,8 +66,6 @@ class NacelToolsTest(unittest.TestCase):
         submit_desc = self.ctx.tools["submit_proposal"][1]["description"]
         self.assertNotIn("cash_import.create", submit_desc)
         self.assertNotIn("sales_import.create", submit_desc)
-        self.assertIn("connector.configure_bank_email", submit_desc)
-        self.assertIn("connector.set_status", submit_desc)
         self.assertIn("gmail.send", submit_desc)
         self.assertIn("whatsapp.send", submit_desc)
         self.assertIn("catalog.import_products", submit_desc)

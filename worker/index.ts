@@ -2,17 +2,12 @@ import { createServer, type Server } from 'node:http';
 import { hostname } from 'node:os';
 import { PgBoss } from 'pg-boss';
 import pg from 'pg';
-import type { SecretsKeyRing } from '../src/lib/server/vault/crypto.ts';
 import { createHermesClient, type HermesClient } from './hermes.ts';
-import { syncImapConnectorById } from './imap.ts';
 import { executeRender } from './render.ts';
 import { defaultTiming, executeRun, type RunTiming } from './run.ts';
-import { syncExperimentalBrowserChannel } from './social-browser.ts';
 
 const queue = 'agent-run';
 const posterQueue = 'poster-render';
-const imapQueue = 'imap-sync';
-const socialBrowserQueue = 'social-browser-sync';
 
 export type WorkerOptions = {
 	databaseUrl: string;
@@ -24,17 +19,6 @@ export type WorkerOptions = {
 	timing?: RunTiming;
 	pollMs?: number;
 	reapMs?: number;
-	secretsKeyRing?: SecretsKeyRing;
-	imapPollMs?: number;
-	imapMinIntervalSeconds?: number;
-	imapMaxMessages?: number;
-	imapTimeoutMs?: number;
-	imapAllowPlaintextForTest?: boolean;
-	medsosBrowserEnabled?: () => boolean;
-	medsosBrowserAllowNoSandbox?: () => boolean;
-	socialBrowserPollMs?: number;
-	socialBrowserMinIntervalSeconds?: number;
-	socialBrowserAllowLocalhostForTest?: boolean;
 	healthPort?: number;
 };
 
@@ -108,34 +92,6 @@ export async function startWorker(options: WorkerOptions) {
 		}
 	);
 
-	await boss.createQueue(imapQueue, { policy: 'short' });
-	await boss.work<{ connectorId: string }>(
-		imapQueue,
-		{ localConcurrency: 1, pollingIntervalSeconds: 1 },
-		async ([job]) => {
-			await syncImapConnectorById(pool, job.data.connectorId, {
-				keyRing: options.secretsKeyRing,
-				maxMessages: options.imapMaxMessages,
-				timeoutMs: options.imapTimeoutMs,
-				allowPlaintextForTest: options.imapAllowPlaintextForTest
-			});
-		}
-	);
-
-	await boss.createQueue(socialBrowserQueue, { policy: 'short' });
-	await boss.work<{ channelId: string }>(
-		socialBrowserQueue,
-		{ localConcurrency: 1, pollingIntervalSeconds: 1 },
-		async ([job]) => {
-			await syncExperimentalBrowserChannel(pool, job.data.channelId, {
-				enabled: options.medsosBrowserEnabled,
-				allowNoSandbox: options.medsosBrowserAllowNoSandbox,
-				keyRing: options.secretsKeyRing,
-				allowLocalhostForTest: options.socialBrowserAllowLocalhostForTest
-			});
-		}
-	);
-
 	const dispatchPosters = async () => {
 		const queued = await pool.query<{ poster_id: string; version: number }>(
 			'SELECT poster_id, version FROM list_queued_poster_renders(10)'
@@ -163,39 +119,6 @@ export async function startWorker(options: WorkerOptions) {
 					retryLimit: 0,
 					expireInSeconds: 150
 				}
-			);
-		}
-	};
-
-	const dispatchImap = async () => {
-		const minInterval = options.imapMinIntervalSeconds ?? 60;
-		const due = await pool.query<{ id: string }>(
-			'SELECT id FROM list_due_imap_connectors(10, $1)',
-			[minInterval]
-		);
-		for (const row of due.rows) {
-			await boss.send(
-				imapQueue,
-				{ connectorId: row.id },
-				{ singletonKey: row.id, retryLimit: 0, expireInSeconds: 120 }
-			);
-		}
-	};
-
-	const dispatchSocialBrowser = async () => {
-		const isBrowserEnabled =
-			options.medsosBrowserEnabled ?? (() => process.env.MEDSOS_BROWSER_ENABLED === 'true');
-		if (!isBrowserEnabled()) return;
-		const minInterval = options.socialBrowserMinIntervalSeconds ?? 45;
-		const due = await pool.query<{ id: string }>(
-			'SELECT id FROM list_due_social_browser_channels(5, $1)',
-			[minInterval]
-		);
-		for (const row of due.rows) {
-			await boss.send(
-				socialBrowserQueue,
-				{ channelId: row.id },
-				{ singletonKey: row.id, retryLimit: 0, expireInSeconds: 120 }
 			);
 		}
 	};
@@ -245,17 +168,6 @@ export async function startWorker(options: WorkerOptions) {
 		() => void dispatchPosters().catch((e: Error) => console.error('dispatch poster', e.message)),
 		options.pollMs ?? 1000
 	);
-	const imapDispatcher = setInterval(
-		() => void dispatchImap().catch((e: Error) => console.error('dispatch imap', e.message)),
-		options.imapPollMs ?? 60_000
-	);
-	const socialBrowserDispatcher = setInterval(
-		() =>
-			void dispatchSocialBrowser().catch((e: Error) =>
-				console.error('dispatch browser', e.message)
-			),
-		options.socialBrowserPollMs ?? 60_000
-	);
 	const scheduledPostDispatcher = setInterval(
 		() =>
 			void dispatchScheduledPosts().catch((e: Error) =>
@@ -288,8 +200,6 @@ export async function startWorker(options: WorkerOptions) {
 			stopped = true;
 			clearInterval(dispatcher);
 			clearInterval(posterDispatcher);
-			clearInterval(imapDispatcher);
-			clearInterval(socialBrowserDispatcher);
 			clearInterval(scheduledPostDispatcher);
 			clearInterval(reaper);
 			if (healthServer) {
@@ -317,8 +227,6 @@ if (import.meta.main) {
 		}),
 		figcraftBin: process.env.FIGCRAFT_BIN,
 		enabled: () => process.env.AGENT_GLOBAL_ENABLED !== 'false',
-		medsosBrowserEnabled: () => process.env.MEDSOS_BROWSER_ENABLED === 'true',
-		medsosBrowserAllowNoSandbox: () => process.env.MEDSOS_BROWSER_ALLOW_NO_SANDBOX === 'true',
 		healthPort: Number(process.env.WORKER_HEALTH_PORT ?? 8787)
 	});
 	const shutdown = () => void worker.stop().then(() => process.exit(0));

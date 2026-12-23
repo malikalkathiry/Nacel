@@ -44,7 +44,6 @@ export type BaseTarget = {
 		| 'cash_transactions'
 		| 'cash_import_batches'
 		| 'cash_reconciliations'
-		| 'workspace_connectors'
 		| 'social_channels'
 		| 'social_posts';
 	id: string;

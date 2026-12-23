@@ -45,24 +45,16 @@
 		statusFilter = data.status;
 	});
 
-	const visibleChannels = $derived(
-		data.channels.filter((c) => c.connectionMode !== 'browser_eksperimen')
-	);
 	const attentionChannels = $derived(
-		visibleChannels.filter(
-			(c) =>
-				c.status === 'perlu_sambung_ulang' ||
-				c.status === 'pilih_halaman' ||
-				c.status === 'perlu_verifikasi'
-		)
+		data.channels.filter((c) => c.status === 'perlu_sambung_ulang' || c.status === 'pilih_halaman')
 	);
-	const activeChannelsCount = $derived(visibleChannels.filter((c) => c.status === 'aktif').length);
+	const activeChannelsCount = $derived(data.channels.filter((c) => c.status === 'aktif').length);
 	const monitoringEnabledCount = $derived(
-		visibleChannels.filter((c) => c.monitorComments || c.monitorMentions || c.monitorWeeklyInsights)
+		data.channels.filter((c) => c.monitorComments || c.monitorMentions || c.monitorWeeklyInsights)
 			.length
 	);
 	const schedulableChannelsCount = $derived(
-		visibleChannels.filter((c) => c.status === 'aktif' && c.allowSchedulePosts).length
+		data.channels.filter((c) => c.status === 'aktif' && c.allowSchedulePosts).length
 	);
 	const postStatusCounts = $derived({
 		draf: data.posts.filter((p) => p.status === 'draf').length,
@@ -181,18 +173,16 @@
 					>
 						{ch.status === 'pilih_halaman'
 							? `Pilih Page (${ch.displayName})`
-							: ch.status === 'perlu_verifikasi'
-								? `Verifikasi (${ch.displayName})`
-								: `Sambung ulang (${ch.displayName})`}
+							: `Sambung ulang (${ch.displayName})`}
 					</Button>
 				{/each}
 			</div>
 		</div>
 	{/if}
 
-	{#if visibleChannels.length > 0}
+	{#if data.channels.length > 0}
 		<div class="flex flex-wrap items-center gap-2" aria-label="Kanal terhubung">
-			{#each visibleChannels as ch (ch.id)}
+			{#each data.channels as ch (ch.id)}
 				<div class="flex items-center gap-2 rounded-full border bg-card py-1 pr-1.5 pl-3 text-xs">
 					<SocialPlatformIcon platform={ch.platform} class="size-4 shrink-0" />
 					<span class="font-medium">{ch.displayName}</span>
@@ -341,7 +331,7 @@
 					onchange={() => void applyQuery({ kanal: channelFilter })}
 				>
 					<option value="">Semua kanal</option>
-					{#each visibleChannels as ch (ch.id)}
+					{#each data.channels as ch (ch.id)}
 						<option value={ch.id}>{ch.displayName}</option>
 					{/each}
 				</Select>
@@ -372,7 +362,7 @@
 						? 'Coba ubah kata kunci atau filter kanal dan status.'
 						: 'Buat draf posting pertama, tautkan poster Studio, lalu ajukan penjadwalan.'}
 				</p>
-				{#if !hasActiveFilters && visibleChannels.length > 0}
+				{#if !hasActiveFilters && data.channels.length > 0}
 					{@render addPostSheet()}
 				{/if}
 			</section>

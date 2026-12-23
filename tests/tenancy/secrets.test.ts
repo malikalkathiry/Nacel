@@ -6,8 +6,7 @@ import { hashRunToken, newRunToken } from '../../src/lib/server/agent/run-token.
 import { callTool } from '../../src/lib/server/agent/tool-call.ts';
 import { listConnectionsOverview } from '../../src/lib/server/connections/read.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
-import { auditEvents, cashAccounts, workspaceSecrets } from '../../src/lib/server/db/schema.ts';
-import { submitProposal } from '../../src/lib/server/gateway/service.ts';
+import { auditEvents, workspaceSecrets } from '../../src/lib/server/db/schema.ts';
 import {
 	createSecretsKeyRing,
 	createSecretsKeyRingFromEnv,
@@ -53,7 +52,10 @@ describe('brankas kredensial terenkripsi', () => {
 		const wsB = crypto.randomUUID();
 		const plaintext = 'sandi-palsu-uji-βeta-123';
 
-		const encrypted = encryptSecret({ workspaceId: wsA, kind: 'kas_imap:test', plaintext }, ringV1);
+		const encrypted = encryptSecret(
+			{ workspaceId: wsA, kind: 'uji_rahasia:test', plaintext },
+			ringV1
+		);
 		expect(encrypted.keyVersion).toBe(1);
 		expect(encrypted.nonce).toHaveLength(12);
 		expect(encrypted.ciphertext.toString('utf8')).not.toContain(plaintext);
@@ -62,7 +64,7 @@ describe('brankas kredensial terenkripsi', () => {
 			decryptSecret(
 				{
 					workspaceId: wsA,
-					kind: 'kas_imap:test',
+					kind: 'uji_rahasia:test',
 					ciphertext: encrypted.ciphertext,
 					nonce: encrypted.nonce,
 					keyVersion: encrypted.keyVersion
@@ -75,7 +77,7 @@ describe('brankas kredensial terenkripsi', () => {
 			decryptSecret(
 				{
 					workspaceId: wsA,
-					kind: 'kas_imap:test',
+					kind: 'uji_rahasia:test',
 					ciphertext: encrypted.ciphertext,
 					nonce: encrypted.nonce,
 					keyVersion: encrypted.keyVersion
@@ -88,7 +90,7 @@ describe('brankas kredensial terenkripsi', () => {
 			decryptSecret(
 				{
 					workspaceId: wsB,
-					kind: 'kas_imap:test',
+					kind: 'uji_rahasia:test',
 					ciphertext: encrypted.ciphertext,
 					nonce: encrypted.nonce,
 					keyVersion: encrypted.keyVersion
@@ -101,7 +103,7 @@ describe('brankas kredensial terenkripsi', () => {
 			decryptSecret(
 				{
 					workspaceId: wsA,
-					kind: 'kas_imap:lain',
+					kind: 'uji_rahasia:lain',
 					ciphertext: encrypted.ciphertext,
 					nonce: encrypted.nonce,
 					keyVersion: encrypted.keyVersion
@@ -114,7 +116,7 @@ describe('brankas kredensial terenkripsi', () => {
 			decryptSecret(
 				{
 					workspaceId: wsA,
-					kind: 'kas_imap:test',
+					kind: 'uji_rahasia:test',
 					ciphertext: encrypted.ciphertext,
 					nonce: encrypted.nonce,
 					keyVersion: encrypted.keyVersion
@@ -127,7 +129,7 @@ describe('brankas kredensial terenkripsi', () => {
 			decryptSecret(
 				{
 					workspaceId: wsA,
-					kind: 'kas_imap:test',
+					kind: 'uji_rahasia:test',
 					ciphertext: encrypted.ciphertext,
 					nonce: encrypted.nonce,
 					keyVersion: encrypted.keyVersion
@@ -142,7 +144,7 @@ describe('brankas kredensial terenkripsi', () => {
 			decryptSecret(
 				{
 					workspaceId: wsA,
-					kind: 'kas_imap:test',
+					kind: 'uji_rahasia:test',
 					ciphertext: tampered,
 					nonce: encrypted.nonce,
 					keyVersion: encrypted.keyVersion
@@ -152,7 +154,7 @@ describe('brankas kredensial terenkripsi', () => {
 		).toThrow();
 
 		const encryptedV2 = encryptSecret(
-			{ workspaceId: wsA, kind: 'kas_imap:test', plaintext: 'sandi-baru-v2' },
+			{ workspaceId: wsA, kind: 'uji_rahasia:test', plaintext: 'sandi-baru-v2' },
 			ringV2
 		);
 		expect(encryptedV2.keyVersion).toBe(2);
@@ -160,7 +162,7 @@ describe('brankas kredensial terenkripsi', () => {
 			decryptSecret(
 				{
 					workspaceId: wsA,
-					kind: 'kas_imap:test',
+					kind: 'uji_rahasia:test',
 					ciphertext: encryptedV2.ciphertext,
 					nonce: encryptedV2.nonce,
 					keyVersion: encryptedV2.keyVersion
@@ -183,7 +185,7 @@ describe('brankas kredensial terenkripsi', () => {
 		});
 		const ringWrong = createSecretsKeyRing({ key: makeBase64Key(), version: 1 });
 
-		const kind = 'kas_imap:utama';
+		const kind = 'uji_rahasia:utama';
 		const secretOne = 'rahasia-dummy-pertama-xyz';
 		const secretTwo = 'rahasia-dummy-kedua-rotasi';
 
@@ -193,14 +195,14 @@ describe('brankas kredensial terenkripsi', () => {
 				{
 					workspaceId: a.workspaceId,
 					kind,
-					label: 'Mailbox BCA Uji',
+					label: 'Rahasia Uji',
 					plaintext: secretOne
 				},
 				ringV1
 			)
 		);
 		expect(saved.kind).toBe(kind);
-		expect(saved.label).toBe('Mailbox BCA Uji');
+		expect(saved.label).toBe('Rahasia Uji');
 		expect(saved.keyVersion).toBe(1);
 		expect(saved.rotatedAt).toBeNull();
 		expect(JSON.stringify(saved)).not.toContain(secretOne);
@@ -272,7 +274,7 @@ describe('brankas kredensial terenkripsi', () => {
 		);
 		expect(decryptedOne).toMatchObject({
 			kind,
-			label: 'Mailbox BCA Uji',
+			label: 'Rahasia Uji',
 			plaintext: secretOne,
 			keyVersion: 1
 		});
@@ -297,7 +299,7 @@ describe('brankas kredensial terenkripsi', () => {
 				{
 					workspaceId: a.workspaceId,
 					kind,
-					label: 'Mailbox BCA Uji v2',
+					label: 'Rahasia Uji v2',
 					plaintext: secretTwo
 				},
 				ringV2
@@ -350,41 +352,12 @@ describe('brankas kredensial terenkripsi', () => {
 
 		try {
 			await withWorkspace(database.app, a, async (db) => {
-				const [acc] = await db
-					.insert(cashAccounts)
-					.values({
-						workspaceId: a.workspaceId,
-						name: 'Rekening Kas Uji',
-						accountType: 'bank',
-						accountNumberLast4: '4321',
-						openingBalanceIdr: 0,
-						createdByType: 'user',
-						createdById: a.userId
-					})
-					.returning({ id: cashAccounts.id });
-
-				await submitProposal(
-					db,
-					{ workspaceId: a.workspaceId, actor: { type: 'user', id: a.userId } },
-					{
-						actionType: 'connector.configure_bank_email',
-						params: {
-							cashAccountId: acc.id,
-							senderFilter: '@bca.co.id',
-							mailboxHint: 'Kas Toko',
-							effectiveFrom: '2026-12-01'
-						},
-						idempotencyKey: crypto.randomUUID(),
-						mode: 'direct'
-					}
-				);
-
 				await putSecret(
 					db,
 					{
 						workspaceId: a.workspaceId,
-						kind: `kas_imap:${acc.id}`,
-						label: 'BCA Kas Toko',
+						kind: 'uji_rahasia:kebocoran',
+						label: 'Rahasia Uji Kebocoran',
 						plaintext: canarySecret
 					},
 					ring
@@ -465,7 +438,11 @@ describe('brankas kredensial terenkripsi', () => {
 		const tenant = await database.createTenant('sec-paralel');
 		const ring = createSecretsKeyRing({ key: makeBase64Key(), version: 1 });
 		const save = (db: Parameters<typeof putSecret>[0], plaintext: string) =>
-			putSecret(db, { workspaceId: tenant.workspaceId, kind: 'kas_imap:paralel', plaintext }, ring);
+			putSecret(
+				db,
+				{ workspaceId: tenant.workspaceId, kind: 'uji_rahasia:paralel', plaintext },
+				ring
+			);
 		let firstSaved!: () => void;
 		let releaseFirst!: () => void;
 		const firstSavedSignal = new Promise<void>((resolve) => (firstSaved = resolve));

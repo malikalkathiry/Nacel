@@ -1,16 +1,11 @@
-import { and, desc, eq, isNull, like, ne, sql } from 'drizzle-orm';
-import {
-	classifyWorkerHeartbeat,
-	imapSecretKind,
-	type ConnectorStatus
-} from '../../connections/connectors.js';
+import { desc, eq, isNull, ne, sql } from 'drizzle-orm';
+import { classifyWorkerHeartbeat } from '../../connections/connectors.js';
 import type { Database } from '../db/context.js';
 import { listSocialChannels } from '../medsos/read.js';
 import {
 	cashAccounts,
 	cashImportBatches,
 	salesImportBatches,
-	workspaceConnectors,
 	workspaceSecrets,
 	workspaces
 } from '../db/schema.js';
@@ -70,61 +65,9 @@ export async function readWorkerHealth(db: Database): Promise<WorkerHeartbeatSum
 	};
 }
 
-export async function listWorkspaceConnectors(db: Database) {
-	const [rows, secretKinds] = await Promise.all([
-		db
-			.select({
-				id: workspaceConnectors.id,
-				domain: workspaceConnectors.domain,
-				connectorKey: workspaceConnectors.connectorKey,
-				cashAccountId: workspaceConnectors.cashAccountId,
-				accountName: cashAccounts.name,
-				accountType: cashAccounts.accountType,
-				accountNumberLast4: cashAccounts.accountNumberLast4,
-				accountArchivedAt: cashAccounts.archivedAt,
-				mailboxHint: workspaceConnectors.mailboxHint,
-				senderFilter: workspaceConnectors.senderFilter,
-				effectiveFrom: workspaceConnectors.effectiveFrom,
-				status: workspaceConnectors.status,
-				imapHost: workspaceConnectors.imapHost,
-				imapPort: workspaceConnectors.imapPort,
-				imapEmail: workspaceConnectors.imapEmail,
-				imapSecure: workspaceConnectors.imapSecure,
-				lastErrorReason: workspaceConnectors.lastErrorReason,
-				lastSyncedAt: workspaceConnectors.lastSyncedAt,
-				lastImportedCount: workspaceConnectors.lastImportedCount,
-				lastSkippedCount: workspaceConnectors.lastSkippedCount,
-				version: workspaceConnectors.version,
-				updatedAt: workspaceConnectors.updatedAt
-			})
-			.from(workspaceConnectors)
-			.innerJoin(
-				cashAccounts,
-				and(
-					eq(cashAccounts.workspaceId, workspaceConnectors.workspaceId),
-					eq(cashAccounts.id, workspaceConnectors.cashAccountId)
-				)
-			)
-			.orderBy(desc(workspaceConnectors.updatedAt), desc(workspaceConnectors.createdAt)),
-		db
-			.select({ kind: workspaceSecrets.kind })
-			.from(workspaceSecrets)
-			.where(like(workspaceSecrets.kind, 'kas_imap:%'))
-	]);
-
-	const storedKinds = new Set(secretKinds.map((row) => row.kind));
-
-	return rows.map((row) => ({
-		...row,
-		status: row.status as ConnectorStatus,
-		hasMailboxPassword: storedKinds.has(imapSecretKind(row.id))
-	}));
-}
-
 export async function listConnectionsOverview(db: Database) {
 	const [
 		health,
-		connectors,
 		gmailSecrets,
 		canvaSecrets,
 		figmaSecrets,
@@ -135,7 +78,6 @@ export async function listConnectionsOverview(db: Database) {
 		channels
 	] = await Promise.all([
 		readWorkerHealth(db),
-		listWorkspaceConnectors(db),
 		db
 			.select({ label: workspaceSecrets.label })
 			.from(workspaceSecrets)
@@ -199,7 +141,6 @@ export async function listConnectionsOverview(db: Database) {
 
 	return {
 		health,
-		connectors,
 		gmailConnected: Boolean(gmailSecret),
 		gmailLabel: gmailSecret?.label ?? null,
 		canvaConnected: Boolean(canvaSecret),

@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { eq, sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { applyMigrations } from '../../scripts/lib/migrations.ts';
@@ -13,7 +12,6 @@ import { startWorker } from '../../worker/index.ts';
 import { classifyWorkerHeartbeat } from '../../src/lib/connections/connectors.ts';
 import { listConnectionsOverview } from '../../src/lib/server/connections/read.ts';
 import { createWorkspaceForUser, withWorkspace } from '../../src/lib/server/db/context.ts';
-import { cashAccounts, proposals, workspaceConnectors } from '../../src/lib/server/db/schema.ts';
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
 import {
 	decideAndExecute,
@@ -25,7 +23,6 @@ import {
 	listSocialChannels,
 	listSocialPosts
 } from '../../src/lib/server/medsos/read.ts';
-import { actions } from '../../src/routes/(app)/koneksi/+page.server.ts';
 import { useDatabase } from '../support/database.ts';
 import { failureCode } from '../support/errors.ts';
 
@@ -155,174 +152,6 @@ describe('koneksi dan detak jantung worker', () => {
 		} finally {
 			await worker.stop();
 		}
-	});
-
-	it('mengisolasi workspace_connectors, menolak FK silang & GRANT terlarang, serta menegakkan R2/stale approval', async () => {
-		const a = await setupTenant('conn-a');
-		const b = await setupTenant('conn-b');
-
-		const [accA] = await a.run((db) =>
-			db
-				.insert(cashAccounts)
-				.values({
-					workspaceId: a.workspaceId,
-					name: 'BCA Utama A',
-					accountType: 'bank',
-					accountNumberLast4: '8899',
-					openingBalanceIdr: 100000,
-					createdByType: 'user',
-					createdById: a.userId
-				})
-				.returning()
-		);
-		const [accB] = await b.run((db) =>
-			db
-				.insert(cashAccounts)
-				.values({
-					workspaceId: b.workspaceId,
-					name: 'Mandiri B',
-					accountType: 'bank',
-					openingBalanceIdr: 50000,
-					createdByType: 'user',
-					createdById: b.userId
-				})
-				.returning()
-		);
-
-		const crossFk = await failureCode(() =>
-			b.run((db) =>
-				db.insert(workspaceConnectors).values({
-					workspaceId: b.workspaceId,
-					cashAccountId: accA.id,
-					senderFilter: '@bca.co.id',
-					effectiveFrom: '2026-12-01'
-				})
-			)
-		);
-		expect(crossFk).toBe('23503');
-
-		const invalidSender = await a.submit(a.user, 'connector.configure_bank_email', {
-			cashAccountId: accA.id,
-			senderFilter: 'bukan-domain',
-			effectiveFrom: '2026-12-01'
-		});
-		expect(invalidSender.kind).toBe('rejected');
-
-		const invalidMailbox = await a.submit(a.user, 'connector.configure_bank_email', {
-			cashAccountId: accA.id,
-			senderFilter: '@bca.co.id',
-			mailboxHint: 'ab',
-			effectiveFrom: '2026-12-01'
-		});
-		expect(invalidMailbox).toMatchObject({
-			kind: 'rejected',
-			code: 'invalid_params',
-			fields: ['mailboxHint']
-		});
-
-		const uiSave = (await a.postAction(actions.configureBankEmail, {
-			cashAccountId: accA.id,
-			senderFilter: '@bca.co.id',
-			mailboxHint: 'Mutasi BCA Toko',
-			effectiveFrom: '2026-12-01'
-		})) as { done?: string };
-		expect(uiSave.done).toContain('BCA Utama A');
-
-		const overviewA = await a.run((db) => listConnectionsOverview(db));
-		const overviewB = await b.run((db) => listConnectionsOverview(db));
-		expect(overviewA.connectors).toHaveLength(1);
-		expect(overviewA.connectors[0]).toMatchObject({
-			cashAccountId: accA.id,
-			senderFilter: '@bca.co.id',
-			mailboxHint: 'Mutasi BCA Toko',
-			status: 'menunggu_server',
-			version: 1
-		});
-		expect(overviewB.connectors).toEqual([]);
-
-		const connectorId = overviewA.connectors[0].id;
-		const delErr = await failureCode(() =>
-			a.run((db) => db.delete(workspaceConnectors).where(eq(workspaceConnectors.id, connectorId)))
-		);
-		expect(delErr).toBe('42501');
-
-		const moveAccErr = await failureCode(() =>
-			a.run((db) =>
-				db.execute(
-					sql`UPDATE workspace_connectors SET cash_account_id = ${accB.id} WHERE id = ${connectorId}`
-				)
-			)
-		);
-		expect(moveAccErr).toBe('42501');
-
-		const agentDisable = await a.submit(a.agent, 'connector.set_status', {
-			connectorId,
-			status: 'nonaktif'
-		});
-		expect(agentDisable.kind).toBe('executed');
-
-		const uiReactivate = (await a.postAction(actions.setStatus, {
-			connectorId,
-			status: 'menunggu_server'
-		})) as { done?: string };
-		expect(uiReactivate.done).toContain('Menunggu IMAP');
-
-		const agentReactivate = await a.submit(a.agent, 'connector.set_status', {
-			connectorId,
-			status: 'menunggu_server'
-		});
-		expect(agentReactivate.kind).toBe('pending');
-		if (agentReactivate.kind !== 'pending') throw new Error('expected pending');
-
-		const archived = await a.submit(a.user, 'cash_account.archive', { accountId: accA.id });
-		expect(archived.kind).toBe('executed');
-
-		const staleReactivate = await a.approve(
-			agentReactivate.proposal.id,
-			agentReactivate.proposal.payloadHash
-		);
-		expect(staleReactivate).toMatchObject({ kind: 'rejected', code: 'stale' });
-		const [reactivateProp] = await a.run((db) =>
-			db
-				.select({ status: proposals.status })
-				.from(proposals)
-				.where(eq(proposals.id, agentReactivate.proposal.id))
-		);
-		expect(reactivateProp.status).toBe('digantikan');
-
-		const crossConfigure = await a.submit(a.agent, 'connector.configure_bank_email', {
-			cashAccountId: accB.id,
-			senderFilter: '@bankmandiri.co.id',
-			effectiveFrom: '2026-12-05'
-		});
-		expect(crossConfigure.kind).toBe('rejected');
-
-		const concurrentSave = await b.submit(b.agent, 'connector.configure_bank_email', {
-			cashAccountId: accB.id,
-			senderFilter: 'notifikasi@bankmandiri.co.id',
-			effectiveFrom: '2026-12-05'
-		});
-		expect(concurrentSave.kind).toBe('pending');
-
-		const archiveB = await b.submit(b.user, 'cash_account.archive', { accountId: accB.id });
-		expect(archiveB.kind).toBe('executed');
-		const staleB = await b.approve(
-			concurrentSave.kind === 'pending' ? concurrentSave.proposal.id : '',
-			concurrentSave.kind === 'pending' ? concurrentSave.proposal.payloadHash : ''
-		);
-		expect(staleB.kind).toBe('rejected');
-		if (staleB.kind === 'rejected') expect(staleB.code).toBe('stale');
-
-		const [propRow] = await b.run((db) =>
-			db
-				.select({ status: proposals.status })
-				.from(proposals)
-				.where(
-					eq(proposals.id, concurrentSave.kind === 'pending' ? concurrentSave.proposal.id : '')
-				)
-		);
-		expect(propRow.status).toBe('digantikan');
-		expect(await a.run((db) => verifyAuditChain(db))).toMatchObject({ valid: true });
 	});
 
 	it('menghapus objek MCP lewat migrasi 0042 secara idempoten dan menolak jika tabel masih berisi baris', async () => {

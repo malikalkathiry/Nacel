@@ -19,11 +19,8 @@
 		displayName: string;
 		handle: string;
 		status: SocialChannelStatus;
-		connectionMode?: 'oauth' | 'browser_eksperimen';
 		oauthScopes: string | null;
 		hasOAuthToken: boolean;
-		hasBrowserSession?: boolean;
-		hasCompanionToken?: boolean;
 		monitorComments: boolean;
 		monitorMentions: boolean;
 		monitorWeeklyInsights: boolean;
@@ -62,8 +59,7 @@
 			sandbox: true
 		}
 	);
-	const isBrowserMode = $derived(channel.connectionMode === 'browser_eksperimen');
-	const canStartOAuth = $derived(!isBrowserMode && provider.oauthSupported && provider.configured);
+	const canStartOAuth = $derived(provider.oauthSupported && provider.configured);
 
 	const monitoringItems = $derived([
 		{
@@ -116,21 +112,10 @@
 				class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-3 text-xs"
 			>
 				<span class="text-muted-foreground">
-					{#if isBrowserMode}
-						Mode eksperimen browser ·
-						<span class="font-medium text-foreground">
-							{channel.hasCompanionToken
-								? 'pendamping lokal terhubung (belum terbukti terhadap Instagram sungguhan)'
-								: channel.hasBrowserSession
-									? 'sesi terenkripsi tersimpan (belum terbukti terhadap Instagram sungguhan)'
-									: 'belum ada pendamping atau sesi tersimpan'}
-						</span>
-					{:else}
-						Izin OAuth tercatat:
-						<span class="font-medium text-foreground">
-							{channel.oauthScopes ? channel.oauthScopes : 'Belum ada izin OAuth'}
-						</span>
-					{/if}
+					Izin OAuth tercatat:
+					<span class="font-medium text-foreground">
+						{channel.oauthScopes ? channel.oauthScopes : 'Belum ada izin OAuth'}
+					</span>
 				</span>
 				<span
 					class="rounded-full px-2 py-0.5 font-medium {socialChannelStatusClasses[channel.status]}"
@@ -219,16 +204,7 @@
 						{/each}
 					</ul>
 
-					{#if isBrowserMode}
-						<Button
-							href={`${resolve('/(app)/koneksi')}#medsos-eksperimen`}
-							variant="outline"
-							size="sm"
-							class="h-11 w-full"
-						>
-							Sambungkan ulang di Koneksi (Eksperimen)
-						</Button>
-					{:else if canStartOAuth}
+					{#if canStartOAuth}
 						<form method="POST" action={`${resolve('/(app)/koneksi')}?/startOAuth`}>
 							<input type="hidden" name="platform" value={channel.platform} />
 							<input type="hidden" name="channelId" value={channel.id} />
