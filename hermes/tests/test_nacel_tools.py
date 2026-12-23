@@ -72,6 +72,10 @@ class NacelToolsTest(unittest.TestCase):
         self.assertIn("social_post.schedule", submit_desc)
         self.assertIn("social_post.publish", submit_desc)
         self.assertIn("social_post.cancel", submit_desc)
+        self.assertIn("contactId (+ channelId?", submit_desc)
+        self.assertIn("buyerHandleKind?", submit_desc)
+        self.assertIn("datang_langsung", submit_desc)
+        self.assertIn("channels", self.ctx.tools["get_contact"][1]["description"])
         for name, (toolset, schema, _) in self.ctx.tools.items():
             self.assertEqual(toolset, "nacel")
             self.assertNotIn("workspaceId", json.dumps(schema["parameters"]), name)

@@ -37,6 +37,7 @@ import {
 	STUDIO_SHAPE_TYPES,
 	studioOpsBatchSchema
 } from '../../studio/scene.js';
+import { channelsOf } from '../channels.js';
 import {
 	listCashAccounts,
 	listCashCategories,
@@ -479,7 +480,8 @@ async function getContact(db: Database, input: z.infer<typeof schemas.get_contac
 			email: contacts.email,
 			source: contacts.source,
 			notes: contacts.notes,
-			version: contacts.version
+			version: contacts.version,
+			channels: channelsOf('contacts')
 		})
 		.from(contacts)
 		.where(and(eq(contacts.id, input.contactId), isNull(contacts.archivedAt)));
@@ -574,7 +576,8 @@ async function getLead(db: Database, input: z.infer<typeof schemas.get_lead>) {
 			notes: leads.notes,
 			convertedContactId: leads.convertedContactId,
 			convertedDealId: leads.convertedDealId,
-			version: leads.version
+			version: leads.version,
+			channels: channelsOf('leads')
 		})
 		.from(leads)
 		.where(eq(leads.id, input.leadId));

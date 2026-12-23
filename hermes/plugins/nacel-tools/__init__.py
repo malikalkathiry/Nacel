@@ -94,10 +94,10 @@ _TOOLS = [
      {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("list_contacts", "Daftar kontak aktif; archived=true untuk kontak yang diarsipkan. Hanya baca.",
      {**_SEARCH, "properties": {**_SEARCH["properties"], "archived": {"type": "boolean"}}}),
-    ("get_contact", "Detail satu kontak. Hanya baca.",
+    ("get_contact", "Detail satu kontak beserta channels (kind, value, primary, verified; kind: whatsapp|telepon|email|instagram|facebook|threads|tiktok|marketplace). Hanya baca.",
      {"type": "object", "properties": {"contactId": {"type": "string"}}, "required": ["contactId"], "additionalProperties": False}),
     ("list_leads", "Daftar lead terbaru dengan status. Hanya baca.", _SEARCH),
-    ("get_lead", "Detail satu lead. Hanya baca.",
+    ("get_lead", "Detail satu lead beserta channels (kind, value, primary, verified). Hanya baca.",
      {"type": "object", "properties": {"leadId": {"type": "string"}}, "required": ["leadId"], "additionalProperties": False}),
     ("list_deals", "Daftar deal terbaru dengan tahap dan nilai; bisa disaring per tahap. Hanya baca.",
      {"type": "object", "properties": {
@@ -208,20 +208,20 @@ _TOOLS = [
       "required": ["posterId", "expectedVersion"], "additionalProperties": False}),
     ("submit_proposal",
      "Satu-satunya cara mengubah data. Parameter per aksi: "
-     "contact.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?, organizationId?}; "
-     "contact.update {contactId, version, name?, businessName?, phoneE164?, email?, source?, notes?, organizationId? (null mengosongkan)}; "
+     "contact.create {name, businessName?, phoneE164? (nomor WhatsApp +62...), email?, telepon? (+62...), instagram?, facebook?, threads?, tiktok? (akun tanpa spasi), source? (instagram|facebook|tiktok|threads|whatsapp|marketplace|website|rekomendasi|datang_langsung|pameran|lainnya), notes?, organizationId?}; "
+     "contact.update {contactId, version, name?, businessName?, phoneE164?, email?, telepon? (+62...), instagram?, facebook?, threads?, tiktok? (akun tanpa spasi), source?, notes?, organizationId? (null mengosongkan)}; "
      "contact.archive {contactId, version}; "
      "contact.restore {contactId, version} (kembalikan kontak dari arsip; cari lewat list_contacts archived=true); "
      "organization.create {name, industry?, website?, notes?}; "
      "organization.update {organizationId, version, name?, industry?, website?, notes? (null mengosongkan)}; "
      "organization.archive {organizationId, version}; "
-     "lead.create {name, businessName?, phoneE164? (+62...), email?, source?, notes?}; "
+     "lead.create {name, businessName?, phoneE164? (nomor WhatsApp +62...), email?, telepon? (+62...), instagram?, facebook?, threads?, tiktok? (akun tanpa spasi), source? (instagram|facebook|tiktok|threads|whatsapp|marketplace|website|rekomendasi|datang_langsung|pameran|lainnya), notes?}; "
      "lead.set_status {leadId, version, status: baru|dihubungi|tertarik|tidak_cocok}; "
      "lead.convert {leadId, version, dealTitle? (bila diisi, deal ikut dibuat), valueIdr?, expectedCloseDate? (YYYY-MM-DD)} (lead menjadi kontak); "
      "deal.create {title, contactId?, organizationId?, valueIdr? (angka rupiah), expectedCloseDate? (YYYY-MM-DD)}; "
      "deal.move_stage {dealId, version, stage: kualifikasi|kirim_contoh|penawaran|negosiasi|siap_ditutup|menang|kalah, lostReason? (wajib bila kalah)}; "
-     "staff.create {name, phoneE164? (+62...), roleTitle?, notes?}; "
-     "staff.update {staffId, version, name?, phoneE164?, roleTitle?, notes? (null mengosongkan)}; "
+     "staff.create {name, phoneE164? (nomor WhatsApp +62...), email?, telepon? (+62...), instagram?, facebook?, threads?, tiktok? (akun tanpa spasi), roleTitle?, notes?}; "
+     "staff.update {staffId, version, name?, phoneE164?, email?, telepon? (+62...), instagram?, facebook?, threads?, tiktok? (akun tanpa spasi), roleTitle?, notes? (null mengosongkan)}; "
      "staff.archive {staffId, version}; "
      "shift_type.create {name, startTime (HH:MM), endTime (HH:MM, beda dari mulai; lebih awal dari mulai berarti lewat tengah malam)}; "
      "shift_type.update {shiftTypeId, version, name?, startTime?, endTime?} (jam baru hanya berlaku untuk shift berikutnya); "
@@ -247,12 +247,12 @@ _TOOLS = [
      "studio.render {posterId, expectedVersion}; "
      "stock.adjust {productId, qtyDelta (angka desimal sebagai string, boleh negatif, bukan nol), reason: penyesuaian|rusak, note?, locationId?, batch?, expiresOn? (YYYY-MM-DD)}; "
      "stock_location.create {name, parentId?}; "
-     "supplier.create {name, phoneE164? (+62...), email?, address?, leadTimeDays? (angka), notes?}; "
+     "supplier.create {name, phoneE164? (nomor WhatsApp +62...), email?, telepon? (+62...), instagram?, facebook?, threads?, tiktok? (akun tanpa spasi), address?, leadTimeDays? (angka), notes?}; "
      "supplier_price.set {supplierId, productId, unitPriceIdr (angka rupiah), minQty? (string)}; "
      "po.create_draft {supplierId, lines: [{productId, qty (string), unitPriceIdr (angka rupiah)}], expectedOn?, note?}; "
      "po.place {poId} (Draf menjadi Dipesan, tidak mengirim apa pun ke pemasok); "
      "po.receive {poId, lines: [{lineId, qty (string), locationId?, batch?, expiresOn?}]}; "
-     "sales_order.create {channel (shopee|tokopedia|tiktok_shop|whatsapp|toko|lainnya), externalRef?, contactId?, buyerName?, buyerPhone?, buyerHandle?, orderedOn? (YYYY-MM-DD), targetOn? (YYYY-MM-DD), note?, lines: [{productId, qty (string), unitPriceIdr (angka rupiah)}]}; "
+     "sales_order.create {channel (shopee|tokopedia|tiktok_shop|whatsapp|toko|lainnya), externalRef?, contactId?, buyerName?, buyerPhone?, buyerHandle?, buyerHandleKind? (whatsapp|telepon|email|instagram|facebook|threads|tiktok|shopee|tokopedia|tiktok_shop|toko|lainnya; default sama dengan channel, wajib ada buyerHandle), orderedOn? (YYYY-MM-DD), targetOn? (YYYY-MM-DD), note?, lines: [{productId, qty (string), unitPriceIdr (angka rupiah)}]}; "
      "sales_order.set_status {orderId, status: menunggu|diproses|ditahan|selesai|dibatalkan}; "
      "sales_order.ship {orderId, lines: [{lineId, qty (string), locationId?, batch?, expiresOn?}]}; "
      "sales_order.return {orderId, lines: [{lineId, qty (string), locationId?, batch?, expiresOn?}]}; "
@@ -276,8 +276,8 @@ _TOOLS = [
      "cash_reconciliation.toggle {reconciliationId, transactionId, checked (boolean)}; "
      "cash_reconciliation.cancel {reconciliationId}; "
      "cash_reconciliation.complete {reconciliationId}; "
-     "gmail.send {to (email), subject, body, cc? (email)} (R2, kirim email lewat Gmail terhubung); "
-     "whatsapp.send {toNumber (E.164 mis. +62812...), message, phoneNumberId?} (R2, kirim pesan WhatsApp lewat WhatsApp Business terhubung); "
+     "gmail.send {to (email) ATAU contactId (+ channelId? dari channels get_contact), subject, body, cc? (email)} (R2, kirim email lewat Gmail terhubung; pakai contactId bila penerima adalah kontak); "
+     "whatsapp.send {toNumber (E.164 mis. +62812...) ATAU contactId (+ channelId? dari channels get_contact), message, phoneNumberId?} (R2, kirim pesan WhatsApp lewat WhatsApp Business terhubung; pakai contactId bila penerima adalah kontak); "
      "social_channel.create {platform (facebook|instagram|threads|tiktok), displayName, handle, pageName?, note?} (kanal baru berstatus perlu_sambung_ulang atau pilih_halaman sampai OAuth tersambung di Koneksi); "
      "social_channel.select_page {channelId, pageName} (butuh OAuth tersambung); "
      "social_channel.set_status {channelId, status: aktif|nonaktif|perlu_sambung_ulang, note? (null mengosongkan)} (aktif butuh OAuth tersambung); "
