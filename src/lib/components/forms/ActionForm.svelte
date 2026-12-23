@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
+	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.js';
 
 	let {
@@ -20,6 +21,10 @@
 		onsuccess: (done?: string) => void | Promise<void>;
 		class?: string;
 	} = $props();
+
+	const submitAction = $derived(
+		action.startsWith('?/') && page.url.search ? `${page.url.search}&${action.slice(1)}` : action
+	);
 
 	let busy = $state(false);
 	let message = $state('');
@@ -98,7 +103,7 @@
 <form
 	method="POST"
 	enctype="multipart/form-data"
-	{action}
+	action={submitAction}
 	use:enhance={submit}
 	bind:this={form}
 	oninput={clearInvalid}

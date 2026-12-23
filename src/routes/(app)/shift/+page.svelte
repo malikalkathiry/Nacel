@@ -262,7 +262,11 @@
 									</span>
 								</div>
 								{#if shift.status === 'draf'}
-									<form method="POST" action="?/removeShift" use:enhance={removeSubmit}>
+									<form
+										method="POST"
+										action="?bulan={data.month}&/removeShift"
+										use:enhance={removeSubmit}
+									>
 										<input type="hidden" name="shiftId" value={shift.id} />
 										<input type="hidden" name="version" value={shift.version} />
 										<Button type="submit" variant="outline" size="sm" class="h-11">Hapus</Button>
