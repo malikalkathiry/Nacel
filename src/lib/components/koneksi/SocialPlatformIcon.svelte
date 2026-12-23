@@ -8,7 +8,14 @@
 {#if platform === 'instagram'}
 	<svg viewBox="0 0 24 24" class={className} fill="none" aria-hidden="true">
 		<defs>
-			<linearGradient id="nacel-ig-grad" x1="2" y1="22" x2="22" y2="2" gradientUnits="userSpaceOnUse">
+			<linearGradient
+				id="nacel-ig-grad"
+				x1="2"
+				y1="22"
+				x2="22"
+				y2="2"
+				gradientUnits="userSpaceOnUse"
+			>
 				<stop offset="0" stop-color="#f58529" />
 				<stop offset="0.35" stop-color="#dd2a7b" />
 				<stop offset="0.7" stop-color="#8134af" />
