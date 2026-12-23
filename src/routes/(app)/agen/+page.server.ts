@@ -71,6 +71,7 @@ export const actions: Actions = {
 		}
 
 		const result = await locals.withWorkspace(async (db) => {
+			await db.execute(sql`SAVEPOINT agent_send`);
 			const studioNotes = await copyImagesToStudio(db, attachments.items);
 			const enqueued = await enqueueRun(db, {
 				workspaceId: session.workspaceId,
@@ -80,7 +81,12 @@ export const actions: Actions = {
 				workspaceDailyLimit: config.agentDailyLimitWorkspace,
 				globalDailyLimit: config.agentDailyLimitGlobal
 			});
-			if (enqueued.ok) await attachFiles(db, enqueued.runId, attachments.items);
+			if (!enqueued.ok) {
+				await db.execute(sql`ROLLBACK TO SAVEPOINT agent_send`);
+				return enqueued;
+			}
+			await attachFiles(db, enqueued.runId, attachments.items);
+			await db.execute(sql`RELEASE SAVEPOINT agent_send`);
 			return enqueued;
 		});
 		if (!result.ok) return fail(409, { message: refusalMessages[result.reason] });
