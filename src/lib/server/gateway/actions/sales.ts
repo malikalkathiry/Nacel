@@ -1398,12 +1398,11 @@ const contactIdentityLink = define({
 				${prov.createdById},
 				${prov.createdByProposalId}
 			)
-			ON CONFLICT (workspace_id, channel, lower(handle))
-			DO NOTHING
+			ON CONFLICT DO NOTHING
 			RETURNING id
 		`);
 		const row = inserted.rows[0];
-		if (!row) throw new ActionError('Handle pada kanal ini sudah ditautkan ke kontak lain');
+		if (!row) throw new ActionError('Handle pada kanal ini sudah ditautkan ke kontak');
 
 		return {
 			entityType: 'contact_identity',
