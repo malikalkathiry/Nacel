@@ -269,7 +269,7 @@ export async function listContactIdentities(db: Database, filters: ContactIdenti
 			channel: contactIdentities.channel as unknown as typeof contactIdentities.channel & {
 				_: { data: SalesChannel };
 			},
-			handle: contactIdentities.handle,
+			handle: sql<string>`ltrim(${contactIdentities.handle}, '@')`,
 			verified: contactIdentities.verified,
 			createdAt: contactIdentities.createdAt
 		})

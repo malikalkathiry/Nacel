@@ -65,6 +65,24 @@ async function tenant(label: string) {
 }
 
 describe('identitas kanal pelanggan', () => {
+	it('menampilkan handle lama yang tersimpan dengan awalan @ tanpa @ ganda', async () => {
+		const t = await tenant('id-legacy-at');
+		const created = await t.gateway('contact.create', { name: 'Butik Rina' });
+		const contactId = (
+			(created as Extract<typeof created, { kind: 'executed' }>).proposal.result as {
+				entityId: string;
+			}
+		).entityId;
+		await t.run((db) =>
+			db.execute(sql`
+				INSERT INTO contact_identities (workspace_id, contact_id, channel, handle)
+				VALUES (${t.workspaceId}, ${contactId}, 'toko', '@butikrina.id')
+			`)
+		);
+		const [row] = await t.run((db) => listContactIdentities(db));
+		expect(row.handle).toBe('butikrina.id');
+	});
+
 	it('menautkan handle tidak tersensor, menolak sensor/duplikat/kontak arsip, dan melepas tautan', async () => {
 		const t = await tenant('id-crud');
 		const c1 = await t.gateway('contact.create', { name: 'Budi Santoso' });
