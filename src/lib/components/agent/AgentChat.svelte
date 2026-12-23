@@ -417,7 +417,7 @@
 		}}
 		ondragleave={() => (dragging = false)}
 		ondrop={dropFiles}
-		class="relative flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto rounded-xl border bg-card p-4 {dragging
+		class="relative flex min-h-32 flex-1 flex-col gap-3 overflow-y-auto rounded-xl border bg-card p-4 {dragging
 			? 'border-primary ring-2 ring-ring'
 			: ''}"
 		aria-live="polite"
@@ -628,6 +628,7 @@
 		<textarea
 			id="prompt"
 			bind:value={draft}
+			oninput={() => (formError = null)}
 			onkeydown={sendOnEnter}
 			onpaste={pasteFiles}
 			rows="1"
