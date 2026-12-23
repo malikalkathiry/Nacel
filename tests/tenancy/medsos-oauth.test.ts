@@ -1150,6 +1150,26 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 			});
 			expect(res.status).toBe(200);
 		}
+
+		for (const [machinePath, method] of [
+			['/api/medsos/publish-scheduled', 'POST'],
+			['/api/medsos/check-channels', 'POST'],
+			['/api/medsos/media/token', 'GET']
+		]) {
+			const event = (headers: Record<string, string>) =>
+				({
+					request: new Request(`https://app.nacel.test${machinePath}`, { method, headers }),
+					url: new URL(`https://app.nacel.test${machinePath}`),
+					cookies: { get: () => undefined, set: () => {}, delete: () => {}, serialize: () => '' },
+					locals: {}
+				}) as never;
+			const resolve = () => Promise.resolve(new Response('ok', { status: 200 }));
+			const res = await hooksHandle({ event: event({}), resolve });
+			expect(res.status).toBe(200);
+			await expect(
+				hooksHandle({ event: event({ origin: 'https://evil.test' }), resolve })
+			).rejects.toMatchObject({ status: 403 });
+		}
 	});
 
 	it('menjalankan OAuth Threads dengan env terpisah, memvalidasi state/tenant/kode ditolak tanpa bocor rahasia, menyegarkan token, dan mendeteksi kedaluwarsa', async () => {

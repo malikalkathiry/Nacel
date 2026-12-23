@@ -7,7 +7,7 @@ import { config } from '#lib/server/config.js';
 import { withWorkspace } from '#lib/server/db/context.js';
 import { getPool } from '#lib/server/db/index.js';
 
-const toolApiPrefix = '/api/agent/tools/';
+const machineApiPrefixes = ['/api/agent/tools/', '/api/medsos/'];
 const publicPaths = new Set([
 	'/masuk',
 	'/demo/enter',
@@ -17,7 +17,7 @@ const publicPaths = new Set([
 ]);
 
 export const handle: Handle = async ({ event, resolve }) => {
-	if (event.url.pathname.startsWith(toolApiPrefix)) {
+	if (machineApiPrefixes.some((prefix) => event.url.pathname.startsWith(prefix))) {
 		event.locals.secureCookies = event.url.protocol === 'https:';
 		event.locals.session = null;
 		event.locals.withWorkspace = () => Promise.reject(new Error('API token tidak memakai sesi'));
