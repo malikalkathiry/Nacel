@@ -183,7 +183,7 @@ describe('form Stok', () => {
 		const twinSku = await t.submit(stokActions.createProduct, { name: 'Kain Lain', sku: 'KS-1' });
 		expect(twinSku).toMatchObject({
 			status: 422,
-			data: { message: 'SKU ini sudah dipakai produk lain. Pakai SKU yang berbeda.' }
+			data: { message: 'SKU "KS-1" sudah dipakai produk "Kain Satin". Pakai SKU yang berbeda.' }
 		});
 		expect(await t.run(verifyAuditChain)).toMatchObject({ valid: true });
 	});
