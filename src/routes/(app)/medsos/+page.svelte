@@ -585,13 +585,13 @@
 			<fieldset class="flex flex-col gap-2">
 				<legend class="text-sm font-medium">Kanal target</legend>
 				<div class="flex flex-col gap-1.5 rounded-lg border p-2">
-					{#each data.channels as ch, idx (ch.id)}
+					{#each data.channels as ch (ch.id)}
 						<label class="flex min-h-11 cursor-pointer items-center gap-2 px-2 text-sm">
 							<input
 								type="checkbox"
 								name="channelIds"
 								value={ch.id}
-								checked={ch.status === 'aktif' || idx === 0}
+								checked={ch.status === 'aktif'}
 								class="size-4"
 							/>
 							<span class="min-w-0 flex-1 truncate">{ch.displayName}</span>
