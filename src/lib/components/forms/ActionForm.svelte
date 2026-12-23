@@ -43,7 +43,9 @@
 			if (field.type === 'tel') return 'diawali 08 atau +62, misalnya 0812 3456 7890';
 			if (field.type === 'email') return 'contohnya nama@toko.com';
 			if (field.inputMode === 'numeric' && field.name.endsWith('Idr'))
-				return 'tulis angka saja, misalnya 1.500.000';
+				return /^0+$/.test(field.value.trim())
+					? 'harus lebih dari 0'
+					: 'tulis angka saja, misalnya 1.500.000';
 			if (field.inputMode === 'numeric') return 'tulis angka bulat saja';
 			if (field.inputMode === 'decimal') return 'tulis angka saja, misalnya 2 atau 2,5';
 		}
