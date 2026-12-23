@@ -66,6 +66,17 @@
 		antre_kedaluwarsa: 'Agen tidak aktif saat ini. Coba lagi sebentar lagi.',
 		hermes_gagal: 'Agen tidak dapat dihubungi saat ini. Coba lagi sebentar lagi.'
 	};
+	const progressText = $derived.by(() => {
+		const tool = data.activeTool;
+		if (!tool) return 'Agen sedang berpikir…';
+		const done =
+			tool === 'submit_proposal'
+				? 'Usulan sudah diajukan'
+				: tool.startsWith('studio_')
+					? 'Desain sudah diproses'
+					: 'Data sudah dibaca';
+		return `${done}, menyusun jawaban…`;
+	});
 	const failureText = $derived(
 		data.run && ['gagal', 'dihentikan'].includes(data.run.status)
 			? (failureMessages[data.run.errorCode ?? ''] ?? 'Agen gagal menyelesaikan pesan ini.')
@@ -549,7 +560,7 @@
 						<p class="break-words whitespace-pre-wrap text-foreground">{data.liveText}</p>
 					{:else}
 						<span class="animate-pulse">
-							{data.run?.status === 'antre' ? 'Menunggu giliran…' : 'Agen sedang berpikir…'}
+							{data.run?.status === 'antre' ? 'Menunggu giliran…' : progressText}
 						</span>
 					{/if}
 				</div>

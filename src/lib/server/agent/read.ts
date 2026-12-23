@@ -42,6 +42,7 @@ export async function chatState(db: Database, userId: string, requestedThreadId?
 			attachments: [],
 			run: null,
 			liveText: '',
+			activeTool: null,
 			proposals: []
 		};
 	}
@@ -93,6 +94,17 @@ export async function chatState(db: Database, userId: string, requestedThreadId?
 		liveText = chunks.map((chunk) => (chunk.payload as { text?: string }).text ?? '').join('');
 	}
 
+	let activeTool: string | null = null;
+	if (run && activeStatuses.includes(run.status)) {
+		const [lastTool] = await db
+			.select({ payload: agentEvents.payload })
+			.from(agentEvents)
+			.where(and(eq(agentEvents.runId, run.id), eq(agentEvents.type, 'tool')))
+			.orderBy(desc(agentEvents.seq))
+			.limit(1);
+		activeTool = (lastTool?.payload as { tool?: string } | undefined)?.tool ?? null;
+	}
+
 	const threadRuns = db
 		.select({ id: agentRuns.id })
 		.from(agentRuns)
@@ -122,6 +134,7 @@ export async function chatState(db: Database, userId: string, requestedThreadId?
 		attachments,
 		run,
 		liveText,
+		activeTool,
 		proposals: linked.map((row) => ({ ...row, impacts: row.impacts as string[] }))
 	};
 }

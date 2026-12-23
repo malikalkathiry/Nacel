@@ -399,6 +399,31 @@ describe('Tool API', () => {
 		}
 	});
 
+	it('mencatat alasan galat tool dan memperingatkan setelah 3 gagal beruntun', async () => {
+		const t = await tenant('gagal-beruntun');
+		const { runId, token } = await t.start();
+		const invalid = { workspaceId: crypto.randomUUID() };
+		const errorOf = async () =>
+			((await t.tool(token, 'list_products', invalid)).body as { error: string }).error;
+
+		expect(await errorOf()).not.toContain('Berhenti memanggil tool');
+		expect(await errorOf()).not.toContain('Berhenti memanggil tool');
+		expect(await errorOf()).toContain('Berhenti memanggil tool');
+
+		await t.tool(token, 'get_agent_context');
+		expect(await errorOf()).not.toContain('Berhenti memanggil tool');
+
+		const payloads = (await t.events(runId))
+			.filter((event) => event.type === 'tool')
+			.map((event) => event.payload as { tool: string; ok: boolean; error?: string });
+		expect(payloads.map((payload) => payload.ok)).toEqual([false, false, false, true, false]);
+		expect(payloads[0].tool).toBe('list_products');
+		expect(payloads[0].error).toContain('unrecognized_keys');
+		expect(payloads[0].error).not.toContain(invalid.workspaceId);
+		expect(payloads[2].error).not.toContain('Berhenti memanggil tool');
+		expect(Object.keys(payloads[3]).sort()).toEqual(['ok', 'tool']);
+	});
+
 	it('token satu workspace tidak bisa membaca data workspace lain', async () => {
 		const a = await tenant('iso-a');
 		const b = await tenant('iso-b');

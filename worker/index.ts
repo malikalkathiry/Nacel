@@ -72,7 +72,7 @@ export async function startWorker(options: WorkerOptions) {
 
 	await boss.work<{ runId: string }>(
 		queue,
-		{ localConcurrency: options.concurrency ?? 2, pollingIntervalSeconds: 1 },
+		{ localConcurrency: options.concurrency ?? 2, pollingIntervalSeconds: 0.5 },
 		async ([job]) => {
 			if (!options.enabled()) return;
 			const outcome = await executeRun({
@@ -239,7 +239,7 @@ export async function startWorker(options: WorkerOptions) {
 
 	const dispatcher = setInterval(
 		() => void dispatch().catch((e: Error) => console.error('dispatch', e.message)),
-		options.pollMs ?? 1000
+		options.pollMs ?? 250
 	);
 	const posterDispatcher = setInterval(
 		() => void dispatchPosters().catch((e: Error) => console.error('dispatch poster', e.message)),
