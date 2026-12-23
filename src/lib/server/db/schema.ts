@@ -852,7 +852,11 @@ export const socialPostTargets = pgTable(
 	{
 		workspaceId: uuid('workspace_id').notNull(),
 		postId: uuid('post_id').notNull(),
-		channelId: uuid('channel_id').notNull()
+		channelId: uuid('channel_id').notNull(),
+		status: text('status').notNull().default('menunggu'),
+		externalId: text('external_id'),
+		errorReason: text('error_reason'),
+		publishedAt: timestamp('published_at', { withTimezone: true })
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.postId, table.channelId] })]
 );
