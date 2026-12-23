@@ -29,6 +29,7 @@ import {
 	products,
 	proposals,
 	salesImportBatches,
+	salesOrders,
 	shiftAssignments,
 	shiftTypes,
 	staffMembers
@@ -1418,5 +1419,179 @@ describe('Tool API', () => {
 			params: { postId: postA2Id }
 		});
 		expect(cancelSchedR2).toMatchObject({ ok: true, data: { status: 'menunggu' } });
+	});
+});
+
+describe('ringkasan usaha dan saringan tanggal', () => {
+	async function seeded(label: string) {
+		const t = await tenant(label);
+		const day = async (back: number) =>
+			(
+				await t.run((db) =>
+					db.execute<{ d: string }>(sql`SELECT (workspace_today() - ${back}::int)::text AS d`)
+				)
+			).rows[0].d;
+		const [account] = await t.run((db) =>
+			db
+				.insert(cashAccounts)
+				.values({
+					workspaceId: t.workspaceId,
+					name: 'Kas',
+					accountType: 'kas',
+					openingBalanceIdr: 10000,
+					createdByType: 'user',
+					createdById: t.userId
+				})
+				.returning()
+		);
+		const order = (seq: number, back: number, totalIdr: number, status: string) => ({
+			workspaceId: t.workspaceId,
+			seq,
+			number: `SO-${seq}`,
+			channel: 'toko',
+			buyerName: `Pembeli ${seq}`,
+			totalIdr,
+			status,
+			orderedOn: sql`(workspace_today() - ${back}::int)`
+		});
+		const trx = (
+			seq: number,
+			back: number,
+			direction: 'masuk' | 'keluar',
+			amountIdr: number,
+			status: string
+		) => ({
+			workspaceId: t.workspaceId,
+			seq,
+			number: `KT-${seq}`,
+			accountId: account.id,
+			direction,
+			trxKind: direction === 'masuk' ? 'pendapatan_lain' : 'beban_lain',
+			amountIdr,
+			trxDate: sql`(workspace_today() - ${back}::int)`,
+			description: `Transaksi ${seq}`,
+			status,
+			createdByType: 'user' as const,
+			createdById: t.userId
+		});
+		await t.run(async (db) => {
+			await db
+				.insert(salesOrders)
+				.values([
+					order(1, 0, 100000, 'menunggu'),
+					order(2, 3, 200000, 'selesai'),
+					order(3, 40, 400000, 'selesai'),
+					order(4, 0, 900000, 'dibatalkan')
+				]);
+			await db
+				.insert(cashTransactions)
+				.values([
+					trx(1, 1, 'masuk', 500000, 'terbit'),
+					trx(2, 2, 'keluar', 120000, 'terbit'),
+					trx(3, 0, 'masuk', 77000, 'draf'),
+					trx(4, 60, 'masuk', 1000000, 'terbit')
+				]);
+		});
+		const { token } = await t.start();
+		const call = async <T = Record<string, unknown>>(name: string, input: unknown = {}) =>
+			(await t.tool(token, name, input)).body as { ok: boolean; data?: T; error?: string };
+		return { t, day, call };
+	}
+
+	it('get_agent_context memuat tanggal hari ini menurut zona waktu workspace', async () => {
+		const { day, call } = await seeded('ringkas-konteks');
+		const context = await call<{ today: string }>('get_agent_context');
+		expect(context.data?.today).toBe(await day(0));
+	});
+
+	it('get_business_summary menjumlahkan penjualan dan kas satu periode tanpa batas 25 baris', async () => {
+		const { day, call } = await seeded('ringkas-total');
+		const month = await call<{
+			period: { from: string; to: string; days: number };
+			sales: { orderCount: number; totalIdr: number; byDay?: unknown[] };
+			cash: { inIdr: number; outIdr: number; netIdr: number };
+			now: { cashBalanceIdr: number };
+		}>('get_business_summary');
+		expect(month.ok).toBe(true);
+		expect(month.data?.period).toEqual({ from: await day(29), to: await day(0), days: 30 });
+		expect(month.data?.sales).toMatchObject({ orderCount: 2, totalIdr: 300000 });
+		expect(month.data?.sales.byDay).toHaveLength(30);
+		expect(month.data?.cash).toEqual({ inIdr: 500000, outIdr: 120000, netIdr: 380000 });
+		expect(month.data?.now.cashBalanceIdr).toBe(10000 + 1500000 - 120000);
+
+		const week = await call<{ sales: { orderCount: number }; cash: { inIdr: number } }>(
+			'get_business_summary',
+			{ days: 7 }
+		);
+		expect(week.data?.sales.orderCount).toBe(2);
+		const twoDays = await call<{
+			sales: { orderCount: number; totalIdr: number };
+			cash: { inIdr: number; outIdr: number };
+		}>('get_business_summary', { days: 2 });
+		expect(twoDays.data?.sales).toMatchObject({ orderCount: 1, totalIdr: 100000 });
+		expect(twoDays.data?.cash).toMatchObject({ inIdr: 500000, outIdr: 0 });
+
+		const range = await call<{ sales: { totalIdr: number }; cash: { inIdr: number } }>(
+			'get_business_summary',
+			{ from: await day(45), to: await day(30) }
+		);
+		expect(range.data?.sales.totalIdr).toBe(400000);
+		expect(range.data?.cash.inIdr).toBe(0);
+		const long = await call<{ sales: { byDay?: unknown } }>('get_business_summary', { days: 90 });
+		expect(long.data?.sales.byDay).toBeUndefined();
+	});
+
+	it('get_business_summary menolak rentang atau tanggal yang tidak masuk akal', async () => {
+		const { day, call } = await seeded('ringkas-tolak');
+		for (const input of [
+			{ days: 400 },
+			{ days: 0 },
+			{ from: await day(1), days: 7 },
+			{ from: '2026-02-31' },
+			{ from: await day(0), to: await day(5) },
+			{ from: '2020-01-01', to: await day(0) },
+			{ workspaceId: crypto.randomUUID() }
+		]) {
+			expect((await call('get_business_summary', input)).ok).toBe(false);
+		}
+	});
+
+	it('get_business_summary tidak menghitung data workspace lain', async () => {
+		const a = await seeded('ringkas-iso-a');
+		const b = await seeded('ringkas-iso-b');
+		await b.t.run((db) =>
+			db.insert(salesOrders).values({
+				workspaceId: b.t.workspaceId,
+				seq: 50,
+				number: 'SO-50',
+				channel: 'toko',
+				buyerName: 'Besar',
+				totalIdr: 77_000_000,
+				status: 'selesai'
+			})
+		);
+		const summary = await a.call<{ sales: { totalIdr: number } }>('get_business_summary');
+		expect(summary.data?.sales.totalIdr).toBe(300000);
+	});
+
+	it('list_sales_orders dan list_cash_transactions menyaring dengan from dan to', async () => {
+		const { day, call } = await seeded('ringkas-saring');
+		const numbers = (result: { data?: unknown }) =>
+			(result.data as { number: string }[]).map((row) => row.number).sort();
+		expect(numbers(await call('list_sales_orders', { from: await day(5) }))).toEqual([
+			'SO-1',
+			'SO-2',
+			'SO-4'
+		]);
+		expect(numbers(await call('list_sales_orders', { to: await day(10) }))).toEqual(['SO-3']);
+		expect(
+			numbers(await call('list_sales_orders', { from: await day(5), to: await day(1) }))
+		).toEqual(['SO-2']);
+		expect(
+			numbers(await call('list_cash_transactions', { from: await day(5), to: await day(1) }))
+		).toEqual(['KT-1', 'KT-2']);
+		expect(numbers(await call('list_cash_transactions', { from: await day(0) }))).toEqual(['KT-3']);
+		expect((await call('list_sales_orders', { from: 'kemarin' })).ok).toBe(false);
+		expect((await call('list_cash_transactions', { to: '2026-13-01' })).ok).toBe(false);
 	});
 });

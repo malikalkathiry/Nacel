@@ -15,7 +15,6 @@ import {
 } from '../db/schema.js';
 import { listCashAccounts } from '../cash/read.js';
 import { pendingApprovalCount } from '../gateway/read.js';
-import type { DashboardPeriod } from '../../dashboard.js';
 
 export type DailySales = { date: string; totalIdr: number };
 
@@ -45,7 +44,7 @@ export type DashboardSummary = {
 export async function dashboardSummary(
 	db: Database,
 	today: string,
-	days: DashboardPeriod
+	days: number
 ): Promise<DashboardSummary> {
 	const since = sql`(${today}::date - ${days - 1}::int)`;
 	const [

@@ -59,6 +59,9 @@
 		waktu_habis: 'Agen terlalu lama menjawab dan dihentikan. Coba pesan yang lebih singkat.',
 		penyedia_penuh:
 			'Batas pemakaian layanan AI sedang penuh. Stok, PO, Persetujuan, dan Audit tetap berfungsi.',
+		penyedia_habis:
+			'Kuota layanan AI sedang habis. Stok, PO, Persetujuan, dan Audit tetap berfungsi.',
+		penyedia_galat: 'Layanan AI sedang bermasalah. Coba lagi sebentar lagi.',
 		dihentikan: 'Pekerjaan agen dihentikan.',
 		agen_dijeda: 'Agen dijeda saat sedang bekerja.',
 		jawaban_kosong: 'Agen tidak memberi jawaban. Coba kirim ulang.',

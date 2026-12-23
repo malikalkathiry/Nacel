@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
 import {
 	contactIdentities,
@@ -24,6 +24,8 @@ export type SalesOrderListFilters = {
 	query?: string;
 	channel?: string;
 	status?: string;
+	from?: string;
+	to?: string;
 	limit?: number;
 };
 
@@ -48,6 +50,8 @@ function salesOrderWhere(filters: SalesOrderListFilters) {
 	if (filters.status && (salesOrderStatuses as readonly string[]).includes(filters.status)) {
 		conditions.push(eq(salesOrders.status, filters.status));
 	}
+	if (filters.from) conditions.push(gte(salesOrders.orderedOn, filters.from));
+	if (filters.to) conditions.push(lte(salesOrders.orderedOn, filters.to));
 	return conditions.length > 0 ? and(...conditions) : undefined;
 }
 

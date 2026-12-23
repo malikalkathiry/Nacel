@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { eq } from 'drizzle-orm';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { enqueueRun, stopWorkspaceRuns } from '../../src/lib/server/agent/enqueue.ts';
 import { callTool } from '../../src/lib/server/agent/tool-call.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
@@ -9,6 +9,7 @@ import { agentEvents, agentMessages, agentRuns, contacts } from '../../src/lib/s
 import { setAgentPaused } from '../../src/lib/server/gateway/service.ts';
 import { createHermesClient } from '../../worker/hermes.ts';
 import { reapGraceEndsAt, startWorker } from '../../worker/index.ts';
+import { systemPrompt } from '../../worker/prompt.ts';
 import { executeRun, type RunTiming } from '../../worker/run.ts';
 import { useDatabase } from '../support/database.ts';
 
@@ -19,9 +20,16 @@ const timing: RunTiming = { timeoutMs: 2000, heartbeatMs: 60, flushMs: 40, circu
 type Script = (context: {
 	token: string;
 	headers: Headers;
+	body: { messages: { role: string; content: unknown }[] };
 	write: (text: string) => void;
 	toolStarted: () => void;
 	end: () => void;
+	fail: (
+		detail: string,
+		shownText?: string,
+		usage?: { prompt: number; completion: number }
+	) => void;
+	finish: (reason: string) => void;
 }) => Promise<void> | void;
 
 const servers: Server[] = [];
@@ -32,28 +40,58 @@ afterAll(async () => {
 async function fakeHermes(script: Script, status = 200) {
 	const server = createServer((request, response) => {
 		const headers = new Headers(request.headers as Record<string, string>);
-		if (status !== 200) {
-			response.writeHead(status).end();
-			return;
-		}
-		response.writeHead(200, { 'Content-Type': 'text/event-stream' });
-		const write = (text: string) =>
-			response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`);
-		const toolStarted = () =>
-			response.write(
-				`event: hermes.tool.progress\ndata: ${JSON.stringify({ choices: [{ delta: { content: 'list_products' } }] })}\n\n`
-			);
-		const end = () => {
-			response.write(
-				`data: ${JSON.stringify({ usage: { prompt_tokens: 50, completion_tokens: 9 } })}\n\n`
-			);
-			response.write('data: [DONE]\n\n');
-			response.end();
-		};
-		const token = headers.get('x-hermes-session-id') ?? '';
-		void Promise.resolve(script({ token, headers, write, toolStarted, end })).catch(() =>
-			response.destroy()
-		);
+		const chunks: Buffer[] = [];
+		request.on('data', (chunk: Buffer) => chunks.push(chunk));
+		request.on('end', () => {
+			const body = JSON.parse(
+				Buffer.concat(chunks).toString('utf8') || '{}'
+			) as Parameters<Script>[0]['body'];
+			if (status !== 200) {
+				response.writeHead(status).end();
+				return;
+			}
+			response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+			const write = (text: string) =>
+				response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`);
+			const toolStarted = () =>
+				response.write(
+					`event: hermes.tool.progress\ndata: ${JSON.stringify({ choices: [{ delta: { content: 'list_products' } }] })}\n\n`
+				);
+			const end = () => {
+				response.write(
+					`data: ${JSON.stringify({ usage: { prompt_tokens: 50, completion_tokens: 9 } })}\n\n`
+				);
+				response.write('data: [DONE]\n\n');
+				response.end();
+			};
+			const finish = (reason: string) => {
+				response.write(
+					`data: ${JSON.stringify({
+						choices: [{ index: 0, delta: {}, finish_reason: reason }],
+						usage: { prompt_tokens: 50, completion_tokens: 9 }
+					})}\n\n`
+				);
+				response.write('data: [DONE]\n\n');
+				response.end();
+			};
+			const fail = (detail: string, shownText = detail, usage = { prompt: 0, completion: 0 }) => {
+				write(shownText);
+				response.write(
+					`data: ${JSON.stringify({
+						choices: [{ index: 0, delta: {}, finish_reason: 'error' }],
+						usage: { prompt_tokens: usage.prompt, completion_tokens: usage.completion },
+						error: { message: detail, type: 'agent_error' },
+						hermes: { completed: false, failed: true, error: detail, error_code: 'agent_error' }
+					})}\n\n`
+				);
+				response.write('data: [DONE]\n\n');
+				response.end();
+			};
+			const token = headers.get('x-hermes-session-id') ?? '';
+			void Promise.resolve(
+				script({ token, headers, body, write, toolStarted, end, fail, finish })
+			).catch(() => response.destroy());
+		});
 	});
 	servers.push(server);
 	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -87,6 +125,10 @@ async function tenant(label: string) {
 }
 
 describe('eksekusi run', () => {
+	afterEach(async () => {
+		await database.admin.query("UPDATE agent_runtime SET open_until = now() - interval '1 second'");
+	});
+
 	it('menunda penyapu 5 menit setelah box bangun dari tidur', () => {
 		expect(reapGraceEndsAt(0, 30_000, 30_000, 0)).toBe(0);
 		expect(reapGraceEndsAt(0, 89_000, 30_000, 0)).toBe(0);
@@ -221,6 +263,218 @@ describe('eksekusi run', () => {
 		);
 		expect(next).toEqual({ ok: false, reason: 'circuit_open' });
 		await database.admin.query("UPDATE agent_runtime SET open_until = now() - interval '1 second'");
+	});
+
+	const providerRefusal = (t: Awaited<ReturnType<typeof tenant>>, runId: string) =>
+		t.run((db) => db.select().from(agentMessages).where(eq(agentMessages.runId, runId)));
+
+	it('402 yang dialirkan Hermes sebagai teks jawaban ditandai gagal, tidak disimpan, dan membuka sirkuit', async () => {
+		const t = await tenant('habis');
+		const detail = 'HTTP 402: Insufficient credits';
+		const hermes = await fakeHermes(({ fail }) =>
+			fail(
+				detail,
+				`Billing or credits exhausted: ${detail}\n\nYou can switch providers temporarily with /model <model> --provider <provider>.`
+			)
+		);
+		const runId = await t.enqueue();
+		expect(await executeRun({ pool: database.worker, hermes, runId, workerId: 'w1', timing })).toBe(
+			'gagal'
+		);
+		expect(await t.getRun(runId)).toMatchObject({
+			status: 'gagal',
+			errorCode: 'penyedia_habis'
+		});
+		const stored = await providerRefusal(t, runId);
+		expect(stored.map((m) => m.role)).toEqual(['user']);
+		const next = await t.run((db) =>
+			enqueueRun(db, {
+				workspaceId: t.workspaceId,
+				userId: t.userId,
+				threadId: null,
+				prompt: 'lagi',
+				...limits
+			})
+		);
+		expect(next).toEqual({ ok: false, reason: 'circuit_open' });
+	});
+
+	it('galat 5xx penyedia ditandai penyedia_galat dan membuka sirkuit', async () => {
+		const t = await tenant('galat5xx');
+		const hermes = await fakeHermes(({ fail }) =>
+			fail('HTTP 503: upstream unavailable', undefined, { prompt: 120, completion: 15 })
+		);
+		const runId = await t.enqueue();
+		await executeRun({ pool: database.worker, hermes, runId, workerId: 'w1', timing });
+		expect(await t.getRun(runId)).toMatchObject({ status: 'gagal', errorCode: 'penyedia_galat' });
+		expect((await providerRefusal(t, runId)).map((m) => m.role)).toEqual(['user']);
+		const usage = await database.admin.query(
+			'SELECT tokens_in, tokens_out FROM agent_runs WHERE id = $1',
+			[runId]
+		);
+		expect(usage.rows[0]).toEqual({ tokens_in: 120, tokens_out: 15 });
+		const next = await t.run((db) =>
+			enqueueRun(db, {
+				workspaceId: t.workspaceId,
+				userId: t.userId,
+				threadId: null,
+				prompt: 'lagi',
+				...limits
+			})
+		);
+		expect(next).toEqual({ ok: false, reason: 'circuit_open' });
+	});
+
+	it('429 yang dialirkan Hermes menjadi penyedia_penuh dan membuka sirkuit', async () => {
+		const t = await tenant('penuh-stream');
+		const hermes = await fakeHermes(({ fail }) => fail('HTTP 429: Rate limit reached'));
+		const runId = await t.enqueue();
+		await executeRun({ pool: database.worker, hermes, runId, workerId: 'w1', timing });
+		expect(await t.getRun(runId)).toMatchObject({ status: 'gagal', errorCode: 'penyedia_penuh' });
+		const next = await t.run((db) =>
+			enqueueRun(db, {
+				workspaceId: t.workspaceId,
+				userId: t.userId,
+				threadId: null,
+				prompt: 'lagi',
+				...limits
+			})
+		);
+		expect(next).toEqual({ ok: false, reason: 'circuit_open' });
+	});
+
+	it('galat penyedia lain (400, tanpa pesan) gagal tanpa membuka sirkuit', async () => {
+		const t = await tenant('galat-lain');
+		const bad = await fakeHermes(({ fail }) => fail('HTTP 400: context window exceeded'));
+		const first = await t.enqueue();
+		await executeRun({ pool: database.worker, hermes: bad, runId: first, workerId: 'w1', timing });
+		expect(await t.getRun(first)).toMatchObject({ status: 'gagal', errorCode: 'penyedia_galat' });
+		const silent = await fakeHermes(({ fail }) => fail(''));
+		const second = await t.enqueue();
+		await executeRun({
+			pool: database.worker,
+			hermes: silent,
+			runId: second,
+			workerId: 'w1',
+			timing
+		});
+		expect(await t.getRun(second)).toMatchObject({ status: 'gagal', errorCode: 'penyedia_galat' });
+		expect((await providerRefusal(t, second)).map((m) => m.role)).toEqual(['user']);
+		const next = await t.run((db) =>
+			enqueueRun(db, {
+				workspaceId: t.workspaceId,
+				userId: t.userId,
+				threadId: null,
+				prompt: 'lagi',
+				...limits
+			})
+		);
+		expect(next.ok).toBe(true);
+	});
+
+	it.each(['stop', 'length'])(
+		'finish_reason %s dari Hermes tetap menyimpan jawaban sebagai selesai',
+		async (reason) => {
+			const t = await tenant(`akhir-${reason}`);
+			const hermes = await fakeHermes(({ write, finish }) => {
+				write('Ringkasan akhir.');
+				finish(reason);
+			});
+			const runId = await t.enqueue();
+			expect(
+				await executeRun({ pool: database.worker, hermes, runId, workerId: 'w1', timing })
+			).toBe('selesai');
+			expect((await providerRefusal(t, runId)).map((m) => m.content)).toContain('Ringkasan akhir.');
+		}
+	);
+
+	it('status usulan run sebelumnya ikut dikirim ke Hermes di run berikutnya', async () => {
+		const t = await tenant('riwayat-usulan');
+		let second: { role: string; content: unknown }[] = [];
+		const first = await fakeHermes(async ({ token, write, end }) => {
+			await callTool(database.app, {
+				token,
+				tool: 'submit_proposal',
+				body: { actionType: 'contact.create', params: { name: 'Pak Dedi' } }
+			});
+			write('Pak Dedi ditambahkan.');
+			end();
+		});
+		const firstRun = await t.enqueue('Tambah Pak Dedi');
+		await executeRun({
+			pool: database.worker,
+			hermes: first,
+			runId: firstRun,
+			workerId: 'w1',
+			timing
+		});
+		const threadId = (
+			await t.run((db) => db.select().from(agentRuns).where(eq(agentRuns.id, firstRun)))
+		)[0].threadId;
+		const next = await fakeHermes(({ body, write, end }) => {
+			second = body.messages;
+			write('Ok');
+			end();
+		});
+		const secondRun = await t.run((db) =>
+			enqueueRun(db, {
+				workspaceId: t.workspaceId,
+				userId: t.userId,
+				threadId,
+				prompt: 'Apa kabar usulan tadi?',
+				...limits
+			})
+		);
+		if (!secondRun.ok) throw new Error(secondRun.reason);
+		await executeRun({
+			pool: database.worker,
+			hermes: next,
+			runId: secondRun.runId,
+			workerId: 'w1',
+			timing
+		});
+		expect(second[0].content).toBe(systemPrompt);
+		const last = second.at(-1);
+		expect(last?.role).toBe('user');
+		expect(last?.content).toContain('usulan agen sebelumnya');
+		expect(last?.content).toMatch(/- ".*Pak Dedi.*": berhasil/);
+		expect(last?.content).toMatch(/Pesan pengguna:\nApa kabar usulan tadi\?$/);
+	});
+
+	it('usulan workspace lain tidak ikut ke riwayat', async () => {
+		const a = await tenant('riwayat-usulan-a');
+		const b = await tenant('riwayat-usulan-b');
+		const withProposal = await fakeHermes(async ({ token, write, end }) => {
+			await callTool(database.app, {
+				token,
+				tool: 'submit_proposal',
+				body: { actionType: 'contact.create', params: { name: 'Rahasia B' } }
+			});
+			write('ok');
+			end();
+		});
+		await executeRun({
+			pool: database.worker,
+			hermes: withProposal,
+			runId: await b.enqueue(),
+			workerId: 'w1',
+			timing
+		});
+		let sent = '';
+		const capture = await fakeHermes(({ body, write, end }) => {
+			sent = JSON.stringify(body.messages);
+			write('ok');
+			end();
+		});
+		await executeRun({
+			pool: database.worker,
+			hermes: capture,
+			runId: await a.enqueue(),
+			workerId: 'w1',
+			timing
+		});
+		expect(sent).not.toContain('Rahasia B');
+		expect(sent).not.toContain('usulan agen sebelumnya');
 	});
 
 	it('Hermes yang menggantung dihentikan oleh batas waktu', async () => {

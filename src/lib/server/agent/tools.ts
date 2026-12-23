@@ -20,7 +20,14 @@ import { dealStages } from '../../crm/deals.js';
 import { socialChannelStatuses, socialPlatforms, socialPostStatuses } from '../../medsos/posts.js';
 import { maskTail } from '../../sales/censor.js';
 import { salesChannels, salesOrderStatuses } from '../../sales/orders.js';
-import { clock, monthPattern } from '../../shift/times.js';
+import {
+	clock,
+	datePattern,
+	dayNumber,
+	isRealDate,
+	monthPattern,
+	shiftDate
+} from '../../shift/times.js';
 import { sanitizePromptLabel } from '../../studio/agent-prompt.js';
 import {
 	hexColorSchema,
@@ -37,6 +44,7 @@ import {
 	listCashTransactions
 } from '../cash/read.js';
 import { getPoster, listPosterUploads } from '../catalog/read.js';
+import { dashboardSummary } from '../dashboard/read.js';
 import { listConnectionsOverview } from '../connections/read.js';
 import { config } from '../config.js';
 import { executeComposioTool } from '../medsos/managed-oauth.js';
@@ -63,6 +71,10 @@ export type ToolOutput =
 
 const limit = z.number().int().min(1).max(25).default(10);
 const search = z.string().trim().min(1).max(80).optional();
+const dateParam = z.string().regex(datePattern).refine(isRealDate, 'Tanggal tidak valid.');
+const maxSummaryDays = 366;
+const defaultSummaryDays = 30;
+const maxDailyBreakdownDays = 31;
 const notesLimit = 300;
 
 const clip = (value: string | null) =>
@@ -71,6 +83,14 @@ const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 
 const schemas = {
 	get_agent_context: z.object({}).strict(),
+	get_business_summary: z
+		.object({
+			from: dateParam.optional(),
+			to: dateParam.optional(),
+			days: z.number().int().min(1).max(maxSummaryDays).optional()
+		})
+		.strict()
+		.refine((value) => !(value.from && value.days), 'Pakai from/to atau days, jangan keduanya.'),
 	list_products: z.object({ search, limit }).strict(),
 	get_stock: z.object({ productId: z.uuid() }).strict(),
 	list_suppliers: z.object({ search, limit }).strict(),
@@ -97,6 +117,8 @@ const schemas = {
 			channel: z.enum(salesChannels).optional(),
 			status: z.enum(salesOrderStatuses).optional(),
 			search,
+			from: dateParam.optional(),
+			to: dateParam.optional(),
 			limit
 		})
 		.strict(),
@@ -117,6 +139,8 @@ const schemas = {
 			status: z.enum(cashTransactionStatuses).optional(),
 			direction: z.enum(['masuk', 'keluar']).optional(),
 			search,
+			from: dateParam.optional(),
+			to: dateParam.optional(),
 			limit
 		})
 		.strict(),
@@ -203,17 +227,73 @@ export function isToolName(value: string): value is ToolName {
 }
 
 async function getAgentContext(db: Database) {
-	const result = await db.execute<{ products: string; contacts: string; waiting: string }>(sql`
+	const result = await db.execute<{
+		today: string;
+		products: string;
+		contacts: string;
+		waiting: string;
+	}>(sql`
 		SELECT
+			workspace_today()::text AS today,
 			(SELECT count(*) FROM products WHERE archived_at IS NULL) AS products,
 			(SELECT count(*) FROM contacts WHERE archived_at IS NULL) AS contacts,
 			(SELECT count(*) FROM proposals WHERE status = 'menunggu' AND expires_at > now()) AS waiting
 	`);
 	const row = result.rows[0];
 	return {
+		today: row.today,
 		activeProducts: Number(row.products),
 		activeContacts: Number(row.contacts),
 		proposalsWaitingForApproval: Number(row.waiting)
+	};
+}
+
+async function getBusinessSummary(
+	db: Database,
+	input: z.infer<typeof schemas.get_business_summary>
+): Promise<ToolOutput> {
+	const {
+		rows: [{ today }]
+	} = await db.execute<{ today: string }>(sql`SELECT workspace_today()::text AS today`);
+	const to = input.to ?? today;
+	const from = input.from ?? shiftDate(to, 1 - (input.days ?? defaultSummaryDays));
+	const days = dayNumber(to) - dayNumber(from) + 1;
+	if (days < 1) return { ok: false, error: 'Tanggal from harus sebelum atau sama dengan to.' };
+	if (days > maxSummaryDays) {
+		return { ok: false, error: `Rentang maksimal ${maxSummaryDays} hari.` };
+	}
+	const summary = await dashboardSummary(db, to, days);
+	const cash = await db.execute<{ in_idr: string; out_idr: string }>(sql`
+		SELECT
+			COALESCE(SUM(amount_idr) FILTER (WHERE direction = 'masuk'), 0)::text AS in_idr,
+			COALESCE(SUM(amount_idr) FILTER (WHERE direction = 'keluar'), 0)::text AS out_idr
+		FROM cash_transactions
+		WHERE status = 'terbit' AND trx_date BETWEEN ${from}::date AND ${to}::date
+	`);
+	const cashIn = Number(cash.rows[0].in_idr);
+	const cashOut = Number(cash.rows[0].out_idr);
+	return {
+		ok: true,
+		data: {
+			period: { from, to, days },
+			sales: {
+				orderCount: summary.salesOrderCount,
+				totalIdr: summary.salesTotalIdr,
+				byDay: days <= maxDailyBreakdownDays ? summary.salesByDay : undefined
+			},
+			cash: { inIdr: cashIn, outIdr: cashOut, netIdr: cashIn - cashOut },
+			now: {
+				cashBalanceIdr: summary.cashBalanceIdr,
+				cashUncategorizedCount: summary.cashUncategorizedCount,
+				salesOpenCount: summary.salesOpenCount,
+				pendingApprovals: summary.pendingApprovals,
+				productCount: summary.productCount,
+				lowStockCount: summary.lowStockCount,
+				openPoCount: summary.openPoCount,
+				openLeadCount: summary.openLeadCount,
+				openDealCount: summary.openDealCount
+			}
+		}
 	};
 }
 
@@ -534,6 +614,8 @@ async function listSalesOrderTools(db: Database, input: z.infer<typeof schemas.l
 		query: input.search,
 		channel: input.channel,
 		status: input.status,
+		from: input.from,
+		to: input.to,
 		limit: input.limit
 	});
 	return rows.map((row) => ({
@@ -608,6 +690,8 @@ async function listCashTransactionsTool(
 		status: input.status,
 		direction: input.direction,
 		query: input.search,
+		from: input.from,
+		to: input.to,
 		limit: input.limit
 	});
 	return rows.map((row) => ({
@@ -986,6 +1070,8 @@ export async function runTool(
 	switch (tool) {
 		case 'get_agent_context':
 			return { ok: true, data: await getAgentContext(db) };
+		case 'get_business_summary':
+			return getBusinessSummary(db, input);
 		case 'list_products':
 			return { ok: true, data: await listProducts(db, input) };
 		case 'get_stock': {

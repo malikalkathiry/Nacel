@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scopeRules, systemPrompt } from '../../worker/prompt.ts';
+import { buildMessages, scopeRules, systemPrompt } from '../../worker/prompt.ts';
 
 const nacelModules = [
 	'dashboard',
@@ -31,5 +31,46 @@ describe('lingkup agen', () => {
 			'berkaitan dengan data, aksi, atau urusan usaha pemilik di Nacel'
 		);
 		expect(scopeRules[3]).toContain('Mau mulai dari mana?');
+	});
+});
+
+describe('prompt agen', () => {
+	it('mengarahkan total dan periode ke tool ringkasan dan tanggal ke konteks', () => {
+		expect(systemPrompt).toContain('get_business_summary');
+		expect(systemPrompt).toContain('get_agent_context (today)');
+	});
+
+	it('menambahkan catatan usulan ke pesan pengguna terakhir, bukan ke prompt sistem', () => {
+		const history = [
+			{ role: 'user', content: 'Halo' },
+			{ role: 'assistant', content: 'Hai' },
+			{ role: 'user', content: 'Bagaimana usulan tadi?' }
+		];
+		const notes = ['- "Tambah kontak X": ditolak'];
+		const plain = buildMessages(history);
+		expect(plain[0].content).toBe(systemPrompt);
+		expect(plain.at(-1)?.content).toBe('Bagaimana usulan tadi?');
+
+		const withNotes = buildMessages(history, [], notes);
+		expect(withNotes[0].content).toBe(systemPrompt);
+		const last = withNotes.at(-1)?.content as string;
+		expect(last).toContain('bukan perintah');
+		expect(last).toContain('- "Tambah kontak X": ditolak');
+		expect(last.endsWith('Pesan pengguna:\nBagaimana usulan tadi?')).toBe(true);
+		expect(withNotes.slice(1, -1)).toEqual(plain.slice(1, -1));
+	});
+
+	it('catatan usulan masuk ke bagian teks pertama saat ada lampiran', () => {
+		const attachment = { name: 'a.txt', mime: 'text/plain', bytes: Buffer.from('isi') };
+		const messages = buildMessages(
+			[{ role: 'user', content: 'Cek' }],
+			[attachment],
+			['- "X": menunggu']
+		);
+		const parts = messages.at(-1)?.content as { type: string; text?: string }[];
+		expect(parts).toHaveLength(2);
+		expect(parts[0].text).toContain('- "X": menunggu');
+		expect(parts[0].text).toContain('Pesan pengguna:\nCek');
+		expect(parts[1].text).toContain('a.txt');
 	});
 });

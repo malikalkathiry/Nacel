@@ -62,7 +62,7 @@ class NacelToolsTest(unittest.TestCase):
 
     def test_registers_only_read_tools_and_submit_proposal(self):
         self.assertEqual(sorted(self.ctx.tools), sorted(
-            ["get_agent_context", "list_products", "get_stock", "list_suppliers", "list_purchase_orders", "list_posters", "list_contacts", "get_contact", "list_leads", "get_lead", "list_deals", "get_deal", "list_staff", "list_shift_types", "list_shifts", "list_sales_orders", "get_sales_order", "list_sales_imports", "list_contact_identities", "list_cash_accounts", "list_cash_transactions", "list_cash_categories", "list_cash_reconciliations", "list_connections", "list_emails", "list_social_channels", "list_social_posts", "get_social_post", "studio_get_design", "studio_list_assets", "studio_create_design", "studio_apply_ops", "studio_render", "studio_delete_design", "submit_proposal"]))
+            ["get_agent_context", "get_business_summary", "list_products", "get_stock", "list_suppliers", "list_purchase_orders", "list_posters", "list_contacts", "get_contact", "list_leads", "get_lead", "list_deals", "get_deal", "list_staff", "list_shift_types", "list_shifts", "list_sales_orders", "get_sales_order", "list_sales_imports", "list_contact_identities", "list_cash_accounts", "list_cash_transactions", "list_cash_categories", "list_cash_reconciliations", "list_connections", "list_emails", "list_social_channels", "list_social_posts", "get_social_post", "studio_get_design", "studio_list_assets", "studio_create_design", "studio_apply_ops", "studio_render", "studio_delete_design", "submit_proposal"]))
         submit_desc = self.ctx.tools["submit_proposal"][1]["description"]
         self.assertNotIn("cash_import.create", submit_desc)
         self.assertNotIn("sales_import.create", submit_desc)
@@ -76,6 +76,27 @@ class NacelToolsTest(unittest.TestCase):
             self.assertEqual(toolset, "nacel")
             self.assertNotIn("workspaceId", json.dumps(schema["parameters"]), name)
             self.assertNotIn("workspace_id", json.dumps(schema["parameters"]), name)
+
+    def test_business_summary_and_date_filters_match_the_tool_api(self):
+        _, summary, _ = self.ctx.tools["get_business_summary"]
+        self.assertEqual(set(summary["parameters"]["properties"]), {"from", "to", "days"})
+        self.assertNotIn("required", summary["parameters"])
+        self.assertEqual(summary["parameters"]["properties"]["days"]["maximum"], 366)
+        self.assertIn("jangan menjumlahkan daftar", summary["description"])
+        for name in ("list_sales_orders", "list_cash_transactions"):
+            properties = self.ctx.tools[name][1]["parameters"]["properties"]
+            self.assertEqual(properties["from"]["type"], "string", name)
+            self.assertEqual(properties["to"]["type"], "string", name)
+            self.assertIn("get_business_summary", self.ctx.tools[name][1]["description"], name)
+        self.assertIn("today", self.ctx.tools["get_agent_context"][1]["description"])
+
+    def test_forwards_summary_and_filter_params_unchanged(self):
+        self.call("get_business_summary", {"from": "2026-12-01", "to": "2026-12-23"}, session_id=TOKEN)
+        self.call("list_sales_orders", {"from": "2026-12-20", "limit": 5}, session_id=TOKEN)
+        self.assertEqual([(entry["path"], entry["body"]) for entry in seen], [
+            ("/api/agent/tools/get_business_summary", {"from": "2026-12-01", "to": "2026-12-23"}),
+            ("/api/agent/tools/list_sales_orders", {"from": "2026-12-20", "limit": 5}),
+        ])
 
     def test_studio_apply_ops_uses_exported_schema_and_examples(self):
         schema_path = PLUGIN.parent / "studio_ops_schema.json"
