@@ -150,6 +150,11 @@
 						>
 							{formatRupiah(acc.balanceIdr)}
 						</span>
+						{#if acc.balanceIdr < 0}
+							<span class="text-xs text-red-600 dark:text-red-400">
+								Saldo minus. Periksa transaksi keluar.
+							</span>
+						{/if}
 					</button>
 					<div class="flex items-center justify-between gap-2 border-t pt-2.5">
 						{#if acc.uncategorizedCount > 0}
