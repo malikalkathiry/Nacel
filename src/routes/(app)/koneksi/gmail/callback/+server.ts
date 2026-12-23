@@ -14,7 +14,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 	const session = locals.session;
 	const errorParam = url.searchParams.get('error');
 	if (errorParam) {
-		redirect(303, '/koneksi?oauth_error=dibatalkan#bank-mutasi');
+		redirect(303, '/koneksi?oauth_error=dibatalkan#email-gmail');
 	}
 
 	try {
@@ -45,9 +45,9 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 	} catch (error) {
 		redirect(
 			303,
-			`/koneksi?oauth_error=${error instanceof ManagedConnectionError ? 'akun_belum_aktif' : 'gagal_tukar_token'}#bank-mutasi`
+			`/koneksi?oauth_error=${error instanceof ManagedConnectionError ? 'akun_belum_aktif' : 'gagal_tukar_token'}#email-gmail`
 		);
 	}
 
-	redirect(303, '/koneksi?gmail_done=1#bank-mutasi');
+	redirect(303, '/koneksi?gmail_done=1#email-gmail');
 };

@@ -23,6 +23,8 @@ export type ManagedOAuthExchanged = {
 
 export type ManagedBackend = 'composio' | 'zernio';
 
+export const managedOAuthScopes = ['composio_managed', 'zernio_managed'];
+
 export class ManagedConnectionError extends Error {
 	constructor(message: string) {
 		super(message);
@@ -78,6 +80,7 @@ async function verifyComposioAccount(
 	apiKey: string,
 	accountId: string,
 	workspaceId: string,
+	authConfigId: string,
 	label: string
 ): Promise<Record<string, unknown>> {
 	const { status, data } = await fetchJson(
@@ -96,10 +99,32 @@ async function verifyComposioAccount(
 		throw new ManagedConnectionError(`${label} belum aktif di Composio.`);
 	}
 	const owner = data.user_id ?? nested.user_id;
-	if (typeof owner === 'string' && owner !== workspaceId) {
+	if (owner !== workspaceId) {
 		throw new ManagedConnectionError(`${label} bukan milik workspace ini.`);
 	}
+	const configId = idOf(data.auth_config ?? nested.auth_config);
+	if (configId && configId !== authConfigId) {
+		throw new ManagedConnectionError(`${label} tidak berasal dari sambungan yang benar.`);
+	}
 	return nested;
+}
+
+async function listComposioAccounts(
+	apiKey: string,
+	workspaceId: string,
+	authConfigId: string
+): Promise<{ ok: boolean; items: Array<Record<string, unknown>> }> {
+	const listUrl = new URL(`${COMPOSIO_BASE}/connected_accounts`);
+	listUrl.searchParams.set('user_ids', workspaceId);
+	listUrl.searchParams.set('auth_config_ids', authConfigId);
+	const { status, data } = await fetchJson(listUrl.toString(), {
+		method: 'GET',
+		headers: { 'x-api-key': apiKey }
+	});
+	return {
+		ok: status >= 200 && status < 300,
+		items: Array.isArray(data.items) ? (data.items as Array<Record<string, unknown>>) : []
+	};
 }
 
 async function findActiveComposioAccountId(
@@ -107,32 +132,106 @@ async function findActiveComposioAccountId(
 	workspaceId: string,
 	authConfigId: string
 ): Promise<string> {
-	const listUrl = new URL(`${COMPOSIO_BASE}/connected_accounts`);
-	listUrl.searchParams.set('user_ids', workspaceId);
-	listUrl.searchParams.set('auth_config_ids', authConfigId);
-	const { data } = await fetchJson(listUrl.toString(), {
-		method: 'GET',
-		headers: { 'x-api-key': apiKey }
-	});
-	const items = Array.isArray(data.items) ? (data.items as Array<Record<string, unknown>>) : [];
+	const { items } = await listComposioAccounts(apiKey, workspaceId, authConfigId);
 	const active = items.find((item) => item.status === 'ACTIVE');
 	return typeof active?.id === 'string' ? active.id : '';
 }
 
-async function resolveZernioProfileId(apiKey: string): Promise<string> {
-	const { status, data } = await fetchJson(`${ZERNIO_BASE}/profiles`, {
-		method: 'GET',
-		headers: { Authorization: `Bearer ${apiKey}` }
-	});
-	const profiles = Array.isArray(data.profiles)
-		? (data.profiles as Array<Record<string, unknown>>)
-		: [];
-	const def = profiles.find((p) => p.isDefault === true) ?? profiles[0];
-	const id = typeof def?._id === 'string' ? def._id : typeof def?.id === 'string' ? def.id : null;
-	if (status < 200 || status >= 300 || !id) {
+function recordsOf(value: unknown): Array<Record<string, unknown>> {
+	return Array.isArray(value) ? (value as Array<Record<string, unknown>>) : [];
+}
+
+function idOf(value: unknown): string | null {
+	if (typeof value === 'string') return value || null;
+	if (value && typeof value === 'object') {
+		const record = value as Record<string, unknown>;
+		const nested = record._id ?? record.id;
+		return typeof nested === 'string' && nested ? nested : null;
+	}
+	return null;
+}
+
+const zernioHeaders = (apiKey: string) => ({ Authorization: `Bearer ${apiKey}` });
+
+async function findZernioProfileId(apiKey: string, workspaceId: string): Promise<string | null> {
+	const { status, data } = await fetchJson(
+		`${ZERNIO_BASE}/profiles?externalId=${encodeURIComponent(workspaceId)}`,
+		{ method: 'GET', headers: zernioHeaders(apiKey) }
+	);
+	if (status < 200 || status >= 300) {
 		throw new Error('Gagal membaca profil Zernio.');
 	}
-	return id;
+	const own = recordsOf(data.profiles).find((profile) => profile.externalId === workspaceId);
+	return own ? idOf(own) : null;
+}
+
+async function ensureZernioProfileId(apiKey: string, workspaceId: string): Promise<string> {
+	const existing = await findZernioProfileId(apiKey, workspaceId);
+	if (existing) return existing;
+	const { status, data } = await fetchJson(`${ZERNIO_BASE}/profiles`, {
+		method: 'POST',
+		headers: { ...zernioHeaders(apiKey), 'Content-Type': 'application/json' },
+		body: JSON.stringify({ name: `Nacel ${workspaceId}`, externalId: workspaceId })
+	});
+	const created = idOf(data.profile);
+	if (status >= 200 && status < 300 && created) return created;
+	if (status === 409 && data.code === 'profile_external_id_conflict') {
+		const raced = idOf((data.details as Record<string, unknown> | undefined)?.existingProfileId);
+		if (raced) return raced;
+	}
+	if (status === 402) {
+		throw new Error(
+			'Paket Zernio belum mengizinkan profil baru; periksa tagihan atau batas profil.'
+		);
+	}
+	throw new Error(`Gagal membuat profil Zernio untuk workspace ini (kode ${status}).`);
+}
+
+async function verifyZernioAccount(
+	apiKey: string,
+	workspaceId: string,
+	platform: 'threads' | 'tiktok',
+	accountId: string | null
+): Promise<{ profileId: string; accountId: string; username: string | null }> {
+	const label = platform === 'threads' ? 'Threads' : 'TikTok';
+	const profileId = await findZernioProfileId(apiKey, workspaceId);
+	if (!profileId) {
+		throw new ManagedConnectionError(`Akun ${label} belum tersambung di Zernio.`);
+	}
+	const { status, data } = await fetchJson(
+		`${ZERNIO_BASE}/accounts?profileId=${encodeURIComponent(profileId)}`,
+		{ method: 'GET', headers: zernioHeaders(apiKey) }
+	);
+	if (status < 200 || status >= 300) {
+		throw new Error('Gagal membaca akun Zernio.');
+	}
+	const owned = recordsOf(data.accounts).filter(
+		(account) =>
+			account.platform === platform &&
+			idOf(account.profileId) === profileId &&
+			account.isActive !== false
+	);
+	if (accountId) {
+		const match = owned.find((account) => idOf(account) === accountId);
+		if (!match) {
+			throw new ManagedConnectionError(
+				`Akun ${label} bukan milik workspace ini atau belum aktif di Zernio.`
+			);
+		}
+		return { profileId, accountId, username: stringOrNull(match.username) };
+	}
+	if (owned.length !== 1) {
+		throw new ManagedConnectionError(
+			owned.length === 0
+				? `Akun ${label} belum tersambung di Zernio.`
+				: `Ada lebih dari satu akun ${label} di Zernio; ulangi sambungan dari Koneksi.`
+		);
+	}
+	return { profileId, accountId: idOf(owned[0])!, username: stringOrNull(owned[0].username) };
+}
+
+function stringOrNull(value: unknown): string | null {
+	return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
 export async function startManagedSocialOAuth(
@@ -170,7 +269,7 @@ export async function startManagedSocialOAuth(
 	}
 
 	const zernioKey = env.ZERNIO_API_KEY!.trim();
-	const profileId = await resolveZernioProfileId(zernioKey);
+	const profileId = await ensureZernioProfileId(zernioKey, input.workspaceId);
 	const callbackUrl = buildCallbackWithParams(input.redirectUri, {
 		state: input.state,
 		via: 'zernio'
@@ -194,16 +293,12 @@ export async function completeManagedSocialOAuth(
 	env: ManagedOAuthEnv,
 	input: {
 		workspaceId: string;
-		via?: string | null;
-		code?: string | null;
 		connectedAccountId?: string | null;
 		accountId?: string | null;
 	}
 ): Promise<ManagedOAuthExchanged> {
-	if (
-		input.via === 'composio' ||
-		(!input.via && getManagedBackendForPlatform(platform, env) === 'composio')
-	) {
+	const backend = getManagedBackendForPlatform(platform, env);
+	if (backend === 'composio') {
 		const apiKey = env.COMPOSIO_API_KEY?.trim();
 		const authConfigId = composioAuthConfigFor(platform, env);
 		if (!apiKey || !authConfigId) {
@@ -216,7 +311,13 @@ export async function completeManagedSocialOAuth(
 		if (!accountId) {
 			throw new ManagedConnectionError(`${accountLabel} belum tersambung di Composio.`);
 		}
-		const fields = await verifyComposioAccount(apiKey, accountId, input.workspaceId, accountLabel);
+		const fields = await verifyComposioAccount(
+			apiKey,
+			accountId,
+			input.workspaceId,
+			authConfigId,
+			accountLabel
+		);
 		let handle = `@${platform}_tersambung`;
 		let displayName = `${accountLabel} (Composio)`;
 		const rawUser = fields.username;
@@ -243,69 +344,126 @@ export async function completeManagedSocialOAuth(
 	}
 
 	const zernioKey = env.ZERNIO_API_KEY?.trim();
-	if (!zernioKey) {
-		throw new Error('ZERNIO_API_KEY belum diisi.');
+	if (backend !== 'zernio' || !zernioKey || (platform !== 'threads' && platform !== 'tiktok')) {
+		throw new Error('Konfigurasi penyedia sambungan belum lengkap.');
 	}
-	const profileId = await resolveZernioProfileId(zernioKey);
-	let zernioAccountId = input.accountId?.trim() || '';
-	let handle = `@${platform}_tersambung`;
-	let displayName = `${platform === 'threads' ? 'Threads' : 'TikTok'} (Zernio)`;
-
-	if (input.code?.trim()) {
-		const { data } = await fetchJson(`${ZERNIO_BASE}/connect/${platform}/callback`, {
-			method: 'POST',
-			headers: {
-				Authorization: `Bearer ${zernioKey}`,
-				'Content-Type': 'application/json'
-			},
-			body: JSON.stringify({ code: input.code.trim(), profileId })
-		});
-		const acc = (data.account as Record<string, unknown> | undefined) ?? data;
-		if (typeof acc?._id === 'string') zernioAccountId = acc._id;
-		if (typeof acc?.id === 'string' && !zernioAccountId) zernioAccountId = acc.id;
-		if (typeof acc?.username === 'string' && acc.username.trim()) {
-			const clean = acc.username.trim().replace(/^@+/, '');
-			handle = `@${clean}`;
-			displayName = clean;
-		}
-	}
-
-	if (!zernioAccountId) {
-		const { data } = await fetchJson(
-			`${ZERNIO_BASE}/accounts?profileId=${encodeURIComponent(profileId)}`,
-			{ method: 'GET', headers: { Authorization: `Bearer ${zernioKey}` } }
-		);
-		const accounts = Array.isArray(data.accounts)
-			? (data.accounts as Array<Record<string, unknown>>)
-			: [];
-		const matched = accounts.find((a) => a.platform === platform);
-		if (typeof matched?._id === 'string') zernioAccountId = matched._id;
-		if (typeof matched?.username === 'string' && matched.username.trim()) {
-			const clean = matched.username.trim().replace(/^@+/, '');
-			handle = `@${clean}`;
-			displayName = clean;
-		}
-	}
-
-	if (!zernioAccountId) {
-		throw new ManagedConnectionError(
-			`Akun ${platform === 'threads' ? 'Threads' : 'TikTok'} belum tersambung di Zernio.`
-		);
-	}
+	const verified = await verifyZernioAccount(
+		zernioKey,
+		input.workspaceId,
+		platform,
+		input.accountId?.trim() || null
+	);
+	const clean = verified.username?.replace(/^@+/, '');
 
 	return {
-		displayName,
-		handle,
-		externalAccountId: zernioAccountId,
+		displayName: clean ?? `${platform === 'threads' ? 'Threads' : 'TikTok'} (Zernio)`,
+		handle: clean ? `@${clean}` : `@${platform}_tersambung`,
+		externalAccountId: verified.accountId,
 		availablePages: [],
 		oauthScopes: 'zernio_managed',
 		tokenExpiresAt: null,
 		tokenPayloadJson: JSON.stringify({
 			provider: 'zernio',
-			profileId,
-			accountId: zernioAccountId
+			profileId: verified.profileId,
+			accountId: verified.accountId
 		})
 	};
+}
+
+export type ChannelHealth = { verdict: 'ok' | 'reconnect' | 'unknown'; reason: string | null };
+
+const unknownHealth: ChannelHealth = { verdict: 'unknown', reason: null };
+
+async function composioPlatformHealth(
+	platform: SocialOAuthPlatform,
+	env: ManagedOAuthEnv,
+	workspaceId: string
+): Promise<ChannelHealth> {
+	const apiKey = env.COMPOSIO_API_KEY?.trim();
+	const authConfigId = composioAuthConfigFor(platform, env);
+	if (!apiKey || !authConfigId) return unknownHealth;
+	const { ok, items } = await listComposioAccounts(apiKey, workspaceId, authConfigId);
+	if (!ok) return unknownHealth;
+	return items.some((item) => item.status === 'ACTIVE')
+		? { verdict: 'ok', reason: null }
+		: { verdict: 'reconnect', reason: 'Akun di Composio sudah tidak aktif.' };
+}
+
+async function zernioChannelsHealth(
+	env: ManagedOAuthEnv,
+	workspaceId: string,
+	channels: Array<{ id: string; externalAccountId: string | null }>
+): Promise<Map<string, ChannelHealth>> {
+	const result = new Map<string, ChannelHealth>();
+	const apiKey = env.ZERNIO_API_KEY?.trim();
+	if (!apiKey) return result;
+	const profileId = await findZernioProfileId(apiKey, workspaceId);
+	const gone: ChannelHealth = {
+		verdict: 'reconnect',
+		reason: 'Akun tidak ditemukan di profil Zernio workspace ini.'
+	};
+	if (!profileId) {
+		for (const channel of channels) result.set(channel.id, gone);
+		return result;
+	}
+	const { status, data } = await fetchJson(
+		`${ZERNIO_BASE}/accounts/health?profileId=${encodeURIComponent(profileId)}`,
+		{ method: 'GET', headers: zernioHeaders(apiKey) }
+	);
+	if (status < 200 || status >= 300 || !Array.isArray(data.accounts)) return result;
+	const accounts = recordsOf(data.accounts);
+	for (const channel of channels) {
+		const entry = accounts.find((account) => idOf(account.accountId) === channel.externalAccountId);
+		const broken =
+			entry &&
+			(entry.needsReconnect === true || entry.tokenValid === false || entry.status === 'error');
+		result.set(
+			channel.id,
+			!entry
+				? gone
+				: broken
+					? { verdict: 'reconnect', reason: 'Zernio melaporkan akun perlu disambung ulang.' }
+					: { verdict: 'ok', reason: null }
+		);
+	}
+	return result;
+}
+
+export async function checkManagedChannelHealth(
+	env: ManagedOAuthEnv,
+	workspaceId: string,
+	channels: Array<{
+		id: string;
+		platform: SocialOAuthPlatform;
+		externalAccountId: string | null;
+	}>
+): Promise<Map<string, ChannelHealth>> {
+	const result = new Map<string, ChannelHealth>();
+	const composioPlatforms = [
+		...new Set(
+			channels
+				.filter((channel) => getManagedBackendForPlatform(channel.platform, env) === 'composio')
+				.map((channel) => channel.platform)
+		)
+	];
+	for (const platform of composioPlatforms) {
+		const health = await composioPlatformHealth(platform, env, workspaceId).catch(
+			() => unknownHealth
+		);
+		for (const channel of channels) {
+			if (channel.platform === platform) result.set(channel.id, health);
+		}
+	}
+	const zernioChannels = channels.filter(
+		(channel) => getManagedBackendForPlatform(channel.platform, env) === 'zernio'
+	);
+	if (zernioChannels.length > 0) {
+		const zernio = await zernioChannelsHealth(env, workspaceId, zernioChannels).catch(
+			() => new Map<string, ChannelHealth>()
+		);
+		for (const [id, health] of zernio) result.set(id, health);
+	}
+	return result;
 }
 
 type WorkspaceIntegrationKind = 'gmail' | 'canva' | 'figma' | 'whatsapp';
@@ -382,7 +540,13 @@ async function completeComposioWorkspaceOAuth(
 	if (!accountId) {
 		throw new ManagedConnectionError(`${label} belum tersambung di Composio.`);
 	}
-	const fields = await verifyComposioAccount(apiKey, accountId, input.workspaceId, label);
+	const fields = await verifyComposioAccount(
+		apiKey,
+		accountId,
+		input.workspaceId,
+		authConfigId,
+		label
+	);
 	const rawEmail = fields.email;
 	const email = typeof rawEmail === 'string' && rawEmail.includes('@') ? rawEmail.trim() : null;
 	const rawName = fields.display_name ?? fields.name ?? fields.username;

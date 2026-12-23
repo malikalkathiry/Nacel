@@ -335,28 +335,32 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 				label: 'Facebook',
 				oauthSupported: true,
 				configured: false,
-				sandbox: true
+				sandbox: true,
+				backend: null
 			},
 			{
 				platform: 'instagram',
 				label: 'Instagram',
 				oauthSupported: true,
 				configured: false,
-				sandbox: true
+				sandbox: true,
+				backend: null
 			},
 			{
 				platform: 'threads',
 				label: 'Threads',
 				oauthSupported: true,
 				configured: false,
-				sandbox: true
+				sandbox: true,
+				backend: null
 			},
 			{
 				platform: 'tiktok',
 				label: 'TikTok',
 				oauthSupported: true,
 				configured: false,
-				sandbox: true
+				sandbox: true,
+				backend: null
 			}
 		]);
 

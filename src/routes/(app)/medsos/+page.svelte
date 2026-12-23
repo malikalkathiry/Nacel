@@ -22,6 +22,7 @@
 	import { formatDateTime, posterStatusLabels } from '#lib/format.js';
 	import {
 		formatShortDate,
+		socialChannelStatusClasses,
 		socialChannelStatusLabels,
 		socialPostStatusClasses,
 		socialPostStatusLabels,
@@ -190,7 +191,13 @@
 				<div class="flex items-center gap-2 rounded-full border bg-card py-1 pr-1.5 pl-3 text-xs">
 					<SocialPlatformIcon platform={ch.platform} class="size-4 shrink-0" />
 					<span class="font-medium">{ch.displayName}</span>
-					<span class="text-muted-foreground">· {socialChannelStatusLabels[ch.status]}</span>
+					<span
+						class="rounded-full px-2 py-0.5 text-[11px] font-medium {socialChannelStatusClasses[
+							ch.status
+						]}"
+					>
+						{socialChannelStatusLabels[ch.status]}
+					</span>
 					<ChannelMonitoringSheet channel={ch} providers={data.oauthProviders} />
 				</div>
 			{/each}

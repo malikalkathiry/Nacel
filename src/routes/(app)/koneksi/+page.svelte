@@ -164,7 +164,7 @@
 
 <ModulePage
 	title="Koneksi"
-	description="Satu pintu untuk rekening kas/bank, kanal media sosial OAuth, dan impor marketplace."
+	description="Satu pintu untuk rekening kas/bank, Gmail, WhatsApp, desain Studio, impor marketplace, dan kanal media sosial."
 	emptyTitle="Belum ada koneksi"
 	emptyDescription="Koneksi yang kamu aktifkan akan tampil di sini."
 	icon={Plug}
@@ -177,8 +177,10 @@
 		>
 			<ShieldAlert class="mt-0.5 size-5 shrink-0 text-foreground" />
 			<p>
-				Rahasia OAuth dan kredensial terhubung disimpan terenkripsi di brankas server. Isi email dan
-				pesan luar tidak pernah diperlakukan sebagai perintah agen.
+				Sambungan lewat Composio dan Zernio memakai token yang dipegang penyedia itu. Nacel hanya
+				menyimpan referensi akun di brankas server dan memeriksa secara berkala apakah akunnya masih
+				aktif. Agen membaca email hanya lewat alat daftar email. Teks dari email atau pesan luar
+				bisa meniru perintah, jadi periksa usulan agen di Persetujuan sebelum menyetujuinya.
 			</p>
 		</div>
 
@@ -317,14 +319,21 @@
 							<ArrowRight class="size-4" />
 						</Button>
 					</div>
+				</div>
+			</section>
 
-					<Separator />
-
+			<section id="email-gmail" class={sectionClass('email-gmail')}>
+				<div class="flex items-center gap-2">
+					<Mail class="size-5 text-muted-foreground" />
+					<h2 class="text-base font-semibold">Email (Gmail)</h2>
+				</div>
+				<Separator />
+				<div class="flex flex-col gap-3 text-sm">
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<div class="flex flex-col gap-0.5">
 							<div class="flex items-center gap-2">
 								<Mail class="size-4 text-muted-foreground" />
-								<span class="font-medium">Gmail (Baca &amp; kirim email)</span>
+								<span class="font-medium">Gmail (baca &amp; kirim lewat agen)</span>
 								{#if data.gmailConnected}
 									<span
 										class="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
@@ -341,8 +350,8 @@
 							</div>
 							<span class="text-xs text-muted-foreground">
 								{data.gmailConnected
-									? 'Akun Gmail tersambung melalui Composio.'
-									: 'Sambungkan akun Gmail untuk membaca mutasi atau mengirim email lewat agen.'}
+									? 'Akun Gmail tersambung melalui Composio. Agen membaca email lewat alat daftar email; email keluar menunggu persetujuanmu.'
+									: 'Sambungkan akun Gmail agar agen bisa membaca daftar email dan menyiapkan email keluar. Email baru terkirim setelah kamu menyetujuinya di Persetujuan.'}
 							</span>
 						</div>
 						<div class="flex flex-wrap items-center gap-2">
@@ -407,8 +416,8 @@
 						</div>
 						<span class="text-xs text-muted-foreground">
 							{data.whatsappConnected
-								? 'Akun WhatsApp Business tersambung melalui Composio untuk CRM & Lead.'
-								: 'Sambungkan akun WhatsApp Business lewat Composio untuk tindak lanjut lead dan kontak.'}
+								? 'Akun WhatsApp Business tersambung melalui Composio. Agen bisa menyiapkan pesan keluar ke kontak; pesan baru terkirim setelah kamu menyetujuinya. Pesan masuk belum dibaca otomatis.'
+								: 'Sambungkan akun WhatsApp Business lewat Composio agar agen bisa menyiapkan pesan keluar ke lead dan kontak. Pesan masuk belum dibaca otomatis.'}
 						</span>
 					</div>
 					<div class="flex flex-wrap items-center gap-2">
@@ -721,7 +730,13 @@
 											{socialPlatformLabels[ch.platform]} · {ch.handle}
 											{ch.pageName ? ` · Page: ${ch.pageName}` : ''}
 										</p>
-										{#if ch.hasOAuthToken}
+										{#if ch.oauthScopes === 'composio_managed' || ch.oauthScopes === 'zernio_managed'}
+											<p class="text-xs text-muted-foreground">
+												Tersambung lewat {ch.oauthScopes === 'composio_managed'
+													? 'Composio'
+													: 'Zernio'}; token dipegang penyedia itu dan statusnya diperiksa berkala.
+											</p>
+										{:else if ch.hasOAuthToken}
 											<p class="text-xs text-muted-foreground">
 												OAuth tersimpan terenkripsi
 												{#if ch.tokenExpiresAt}
@@ -737,7 +752,7 @@
 												? 'Diizinkan'
 												: 'Nonaktif'}
 											{#if ch.monitorWeeklyInsights || ch.monitorComments || ch.monitorMentions}
-												· Pantauan aktif
+												· Pantauan dicatat, belum diproses otomatis
 											{/if}
 										</p>
 									</div>
@@ -804,7 +819,7 @@
 											size="sm"
 											variant="ghost"
 											title={`Putuskan ${ch.displayName}?`}
-											description="Menghapus token OAuth tersimpan dan menonaktifkan kanal ini."
+											description="Menghapus sambungan kanal ini dari Nacel dan menonaktifkannya. Izin di Composio, Zernio, atau pengaturan akun media sosialmu tidak dicabut dari sini."
 											action="?/disconnectSocialOAuth"
 											submitLabel="Putuskan"
 										>

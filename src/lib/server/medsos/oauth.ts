@@ -3,7 +3,7 @@ import { lookup } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { isIPv4, isIPv6 } from 'node:net';
-import { and, eq, gt, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import {
 	medsosOAuthSecretKind,
 	requiresPageSelection,
@@ -20,9 +20,11 @@ import { submitProposal } from '../gateway/service.js';
 import { decryptSecret, encryptSecret, type SecretsKeyRing } from '../vault/crypto.js';
 import { putSecret } from '../vault/index.js';
 import {
+	checkManagedChannelHealth,
 	completeManagedSocialOAuth,
 	ManagedConnectionError,
 	getManagedBackendForPlatform,
+	managedOAuthScopes,
 	startManagedSocialOAuth
 } from './managed-oauth.js';
 
@@ -74,6 +76,7 @@ export type OAuthProviderStatus = {
 	oauthSupported: boolean;
 	configured: boolean;
 	sandbox: boolean;
+	backend: 'langsung' | 'composio' | 'zernio' | null;
 };
 
 export type OAuthExecutionOptions = {
@@ -425,7 +428,8 @@ export function listOAuthProviderStatuses(
 			label: socialPlatformLabels[platform],
 			oauthSupported,
 			configured,
-			sandbox: !configured || (!managedBackend && isCustomBase)
+			sandbox: !configured || (!managedBackend && isCustomBase),
+			backend: resolved ? 'langsung' : managedBackend
 		};
 	});
 }
@@ -1044,9 +1048,7 @@ export async function completeSocialOAuthCallback(
 	const isManagedCallback = input.via === 'composio' || input.via === 'zernio';
 	const rawCode =
 		cleanAuthorizationCode(input.code ?? '') ||
-		(isManagedCallback
-			? cleanAuthorizationCode(input.connectedAccountId ?? input.accountId ?? 'managed')
-			: '');
+		(isManagedCallback ? cleanAuthorizationCode(rawState) : '');
 	if (!rawState || rawState.length > 256 || !rawCode || rawCode.length > 2048) {
 		throw new OAuthFlowError('state_tidak_valid', 'Parameter callback OAuth tidak lengkap.');
 	}
@@ -1089,8 +1091,6 @@ export async function completeSocialOAuthCallback(
 			)
 		: await completeManagedSocialOAuth(consumed.platform, options.env ?? {}, {
 				workspaceId: context.workspaceId,
-				via: input.via,
-				code: input.code,
 				connectedAccountId: input.connectedAccountId,
 				accountId: input.accountId
 			}).catch((error: unknown) => {
@@ -1229,6 +1229,63 @@ export async function expireExpiredOAuthChannels(db: Database): Promise<number> 
 		)
 		.returning({ id: socialChannels.id });
 	return expired.length;
+}
+
+export async function checkWorkspaceChannelHealth(
+	runWorkspace: <T>(work: (db: Database) => Promise<T>) => Promise<T>,
+	env: OAuthEnv,
+	workspaceId: string
+): Promise<{ checked: number; flagged: number }> {
+	const channels = await runWorkspace((db) =>
+		db
+			.select({
+				id: socialChannels.id,
+				platform: socialChannels.platform,
+				externalAccountId: socialChannels.externalAccountId,
+				version: socialChannels.version
+			})
+			.from(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.workspaceId, workspaceId),
+					eq(socialChannels.status, 'aktif'),
+					inArray(socialChannels.oauthScopes, managedOAuthScopes)
+				)
+			)
+	);
+	if (channels.length === 0) return { checked: 0, flagged: 0 };
+
+	const health = await checkManagedChannelHealth(
+		env,
+		workspaceId,
+		channels.map((channel) => ({ ...channel, platform: channel.platform as SocialOAuthPlatform }))
+	);
+	const broken = channels.filter((channel) => health.get(channel.id)?.verdict === 'reconnect');
+	let flagged = 0;
+	for (const channel of broken) {
+		const reason = health.get(channel.id)?.reason ?? 'Akun tidak lagi aktif di penyedia.';
+		const updated = await runWorkspace((db) =>
+			db
+				.update(socialChannels)
+				.set({
+					status: 'perlu_sambung_ulang',
+					note: `${reason} Sambungkan ulang lewat Koneksi.`.slice(0, 300),
+					version: sql`${socialChannels.version} + 1`,
+					updatedAt: sql`now()`
+				})
+				.where(
+					and(
+						eq(socialChannels.workspaceId, workspaceId),
+						eq(socialChannels.id, channel.id),
+						eq(socialChannels.status, 'aktif'),
+						eq(socialChannels.version, channel.version)
+					)
+				)
+				.returning({ id: socialChannels.id })
+		);
+		flagged += updated.length;
+	}
+	return { checked: channels.length, flagged };
 }
 
 export async function purgeExpiredOAuthStates(db: Database, workspaceId: string) {

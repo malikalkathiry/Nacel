@@ -16,6 +16,7 @@
 		oauthSupported: boolean;
 		configured: boolean;
 		sandbox: boolean;
+		backend: 'langsung' | 'composio' | 'zernio' | null;
 	};
 
 	type ChannelStatusSummary = {
@@ -44,7 +45,8 @@
 			'Wajib akun Instagram Kreator atau Bisnis (akun profesional, bukan akun pribadi). Tidak memerlukan Facebook Page.',
 		threads: 'Masuk dengan akun Threads-mu.',
 		facebook: 'Masuk memakai akun Facebook yang menjadi pengelola (admin) Facebook Page tokomu.',
-		tiktok: 'Masuk memakai akun TikTok Bisnis atau Kreator yang ingin kamu pantau atau jadwalkan.'
+		tiktok:
+			'Masuk memakai akun TikTok Bisnis atau Kreator yang ingin kamu pakai untuk jadwal posting.'
 	};
 
 	const activePlatform = $derived<SocialOAuthPlatform>(
@@ -59,8 +61,21 @@
 			label: socialPlatformLabels[activePlatform],
 			oauthSupported: true,
 			configured: false,
-			sandbox: true
+			sandbox: true,
+			backend: null
 		}
+	);
+
+	const connectionNote = $derived(
+		activeProvider.backend === 'composio'
+			? 'Login lewat Composio · token akses dipegang Composio, Nacel hanya menyimpan referensi akun'
+			: activeProvider.backend === 'zernio'
+				? 'Login lewat Zernio · token akses dipegang Zernio, Nacel hanya menyimpan referensi akun'
+				: activePlatform === 'instagram'
+					? 'Otorisasi resmi Business Login for Instagram (OAuth 2.0) · token tersimpan terenkripsi di brankas'
+					: activePlatform === 'threads'
+						? 'Otorisasi resmi Threads API (OAuth 2.0) · token tersimpan terenkripsi di brankas'
+						: 'Otorisasi resmi OAuth 2.0 + PKCE · token tersimpan terenkripsi di brankas'
 	);
 
 	const platformChannels = $derived(channels.filter((c) => c.platform === activePlatform));
@@ -75,8 +90,7 @@
 		<Dialog.Header class="px-5 pt-5 pr-14">
 			<Dialog.Title>Sambungkan media sosial</Dialog.Title>
 			<Dialog.Description>
-				Login dilakukan langsung di halaman resmi Meta atau TikTok (OAuth resmi). Kata sandi tidak
-				pernah disimpan di Nacel.
+				Login dilakukan di halaman resmi platform. Kata sandi tidak pernah disimpan di Nacel.
 			</Dialog.Description>
 		</Dialog.Header>
 
@@ -116,11 +130,7 @@
 						<div class="flex flex-col">
 							<span class="font-medium">{activeProvider.label}</span>
 							<span class="text-xs text-muted-foreground">
-								{activePlatform === 'instagram'
-									? 'Otorisasi resmi Business Login for Instagram (OAuth 2.0) · token tersimpan terenkripsi di brankas'
-									: activePlatform === 'threads'
-										? 'Otorisasi resmi Threads API (OAuth 2.0) · token tersimpan terenkripsi di brankas'
-										: 'Otorisasi resmi OAuth 2.0 + PKCE · token tersimpan terenkripsi di brankas'}
+								{connectionNote}
 							</span>
 						</div>
 						{#if activeCount > 0}
@@ -150,15 +160,15 @@
 						<p class="font-medium text-foreground">Syarat akun {activeProvider.label}:</p>
 						<p class="mt-1">{platformRequirements[activePlatform]}</p>
 						<p class="mt-2">
-							Kata sandi media sosial tidak disimpan di Nacel. Izin yang diberikan hanya dipakai
-							untuk memantau kanal dan menyiapkan jadwal posting (penjadwalan selalu menunggu
-							persetujuanmu).
+							Kata sandi media sosial tidak disimpan di Nacel. Penjadwalan dan penerbitan posting
+							selalu menunggu persetujuanmu. Daftar izin yang diminta tampil di halaman login
+							sebelum kamu menyetujuinya.
 						</p>
 					</div>
 
 					{#if !activeProvider.configured}
 						<p class="text-xs text-muted-foreground">
-							Belum disiapkan: aplikasi OAuth {activeProvider.label} belum disiapkan di server.
+							Belum disiapkan: sambungan {activeProvider.label} belum diatur di server.
 						</p>
 						<Button type="button" variant="outline" class="h-11 w-full" disabled>
 							Sambungkan {activeProvider.label}
