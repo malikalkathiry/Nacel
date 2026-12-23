@@ -5,6 +5,7 @@ import {
 	listStockBuckets,
 	listLocations
 } from '../../src/lib/server/catalog/read.ts';
+import { listConnectionsOverview } from '../../src/lib/server/connections/read.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { decideAndExecute, submitProposal } from '../../src/lib/server/gateway/service.ts';
 import {
@@ -133,8 +134,13 @@ describe('impor laporan penjualan', () => {
 		});
 		expect(dupFile.kind).toBe('failed');
 
+		const beforeCancel = await t.run((db) => listConnectionsOverview(db));
+		expect(beforeCancel.latestSalesImport?.fileName).toBe('lap.csv');
+
 		const cancelled = await t.gateway('sales_import.cancel', { batchId });
 		expect(cancelled.kind).toBe('executed');
+		const afterCancel = await t.run((db) => listConnectionsOverview(db));
+		expect(afterCancel.latestSalesImport).toBeNull();
 
 		const reuploaded = await t.gateway('sales_import.create', {
 			channel: 'shopee',

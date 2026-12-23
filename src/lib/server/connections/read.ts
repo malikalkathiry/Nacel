@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, like, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, like, ne, sql } from 'drizzle-orm';
 import {
 	classifyWorkerHeartbeat,
 	imapSecretKind,
@@ -174,6 +174,7 @@ export async function listConnectionsOverview(db: Database) {
 				createdAt: cashImportBatches.createdAt
 			})
 			.from(cashImportBatches)
+			.where(ne(cashImportBatches.status, 'dibatalkan'))
 			.orderBy(desc(cashImportBatches.createdAt))
 			.limit(1),
 		db
@@ -185,6 +186,7 @@ export async function listConnectionsOverview(db: Database) {
 				createdAt: salesImportBatches.createdAt
 			})
 			.from(salesImportBatches)
+			.where(ne(salesImportBatches.status, 'dibatalkan'))
 			.orderBy(desc(salesImportBatches.createdAt))
 			.limit(1),
 		listSocialChannels(db)
