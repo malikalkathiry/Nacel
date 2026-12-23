@@ -11,6 +11,7 @@
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import AttachmentPicker from './AttachmentPicker.svelte';
+	import ProposalParams from './ProposalParams.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { actorLabels, formatDateTime, statusLabels } from '#lib/format.js';
 	import type { ChatData } from './chat.js';
@@ -531,6 +532,7 @@
 						</ul>
 					{/if}
 					{#if isActionable(proposal)}
+						<ProposalParams actionType={proposal.actionType} params={proposal.params} />
 						<div class="flex flex-wrap gap-2">
 							<Button disabled={deciding} onclick={() => decide(proposal, 'setuju')}>
 								Setujui

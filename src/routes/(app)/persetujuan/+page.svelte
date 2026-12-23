@@ -3,6 +3,8 @@
 	import { invalidateAll } from '$app/navigation';
 	import ClipboardCheck from '@lucide/svelte/icons/clipboard-check';
 	import Play from '@lucide/svelte/icons/play';
+	import RotateCw from '@lucide/svelte/icons/rotate-cw';
+	import ProposalParams from '#lib/components/agent/ProposalParams.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { actorLabels, formatDateTime, riskLabels, statusLabels } from '#lib/format.js';
 	import type { ActionData, PageData } from './$types';
@@ -57,6 +59,39 @@
 		</p>
 	{/if}
 
+	{#if data.stuck.length > 0}
+		<section class="flex flex-col gap-3">
+			<h2 class="text-sm font-medium">Sudah disetujui, belum berjalan</h2>
+			<ul class="flex flex-col gap-4">
+				{#each data.stuck as proposal (proposal.id)}
+					<li class="flex flex-col gap-4 rounded-xl border border-destructive/40 bg-card p-5">
+						<div class="flex flex-col gap-1">
+							<div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+								<span>{actorLabels[proposal.proposerType] ?? proposal.proposerType}</span>
+								{#if proposal.decidedAt}
+									<span>·</span>
+									<span>Disetujui {formatDateTime(proposal.decidedAt)}</span>
+								{/if}
+							</div>
+							<h3 class="text-base font-medium">{proposal.summary}</h3>
+							<p class="text-sm text-muted-foreground">
+								Kamu sudah menyetujui usulan ini, tetapi aksinya belum selesai dijalankan. Coba
+								jalankan ulang sebelum {formatDateTime(proposal.expiresAt)}.
+							</p>
+						</div>
+						<ProposalParams actionType={proposal.actionType} params={proposal.params} />
+						<form method="POST" action="?/retry" use:enhance={submit}>
+							<input type="hidden" name="proposalId" value={proposal.id} />
+							<Button type="submit" variant="outline" disabled={busy}>
+								<RotateCw class="size-4" /> Jalankan ulang
+							</Button>
+						</form>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
 	{#if data.pending.length === 0}
 		<section
 			class="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card px-6 py-16 text-center"
@@ -95,6 +130,7 @@
 							<li>{impact}</li>
 						{/each}
 					</ul>
+					<ProposalParams actionType={proposal.actionType} params={proposal.params} />
 					<form method="POST" action="?/decide" use:enhance={submit} class="flex flex-wrap gap-2">
 						<input type="hidden" name="proposalId" value={proposal.id} />
 						<input type="hidden" name="payloadHash" value={proposal.payloadHash} />
