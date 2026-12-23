@@ -71,6 +71,11 @@ export const formatElapsed = (seconds: number) =>
 			? `${Math.floor(seconds / 60)} menit`
 			: `${Math.floor(seconds / 3600)} jam`;
 
+export const formatFileSize = (bytes: number) =>
+	bytes < 1024 * 1024
+		? `${Math.max(1, Math.round(bytes / 1024))} KB`
+		: `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+
 export const poStatusClasses: Record<string, string> = {
 	draf: 'bg-muted text-muted-foreground',
 	dipesan: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',

@@ -11,11 +11,13 @@
 	let {
 		files = $bindable([]),
 		disabled = false,
+		imagesOnly = false,
 		portalTo = null,
 		onReject
 	}: {
 		files: File[];
 		disabled?: boolean;
+		imagesOnly?: boolean;
 		portalTo?: HTMLElement | null;
 		onReject: (message: string) => void;
 	} = $props();
@@ -23,7 +25,12 @@
 	const maxFiles = 3;
 	const maxFileBytes = 2_000_000;
 	const maxTotalBytes = 4_000_000;
-	const accepted = /^(image\/(jpeg|png|webp)|.*\.(csv|txt))$/i;
+	const accepted = $derived(
+		imagesOnly ? /^image\/(jpeg|png|webp)$/i : /^(image\/(jpeg|png|webp)|.*\.(csv|txt))$/i
+	);
+	const acceptedHint = $derived(
+		imagesOnly ? 'foto JPG, PNG, atau WebP' : 'foto JPG, PNG, WebP atau berkas CSV, TXT'
+	);
 
 	let input: HTMLInputElement | undefined = $state();
 	let menuOpen = $state(false);
@@ -41,7 +48,7 @@
 		const next = [...files];
 		for (const file of picked) {
 			if (!accepted.test(file.type) && !accepted.test(file.name)) {
-				onReject(`${file.name}: hanya foto JPG, PNG, WebP atau berkas CSV, TXT.`);
+				onReject(`${file.name}: hanya ${acceptedHint}.`);
 				continue;
 			}
 			if (file.size > maxFileBytes) {
@@ -86,7 +93,9 @@
 	type="file"
 	multiple
 	hidden
-	accept="image/jpeg,image/png,image/webp,.csv,.txt"
+	accept={imagesOnly
+		? 'image/jpeg,image/png,image/webp'
+		: 'image/jpeg,image/png,image/webp,.csv,.txt'}
 	onchange={(event) => addFiles(event.currentTarget.files)}
 />
 
@@ -117,7 +126,8 @@
 				class="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm outline-none data-highlighted:bg-accent"
 				onSelect={() => input?.click()}
 			>
-				<ImageIcon class="size-4" /> Foto atau berkas
+				<ImageIcon class="size-4" />
+				{imagesOnly ? 'Foto' : 'Foto atau berkas'}
 			</DropdownMenu.Item>
 			<DropdownMenu.Item
 				class="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm outline-none data-highlighted:bg-accent"

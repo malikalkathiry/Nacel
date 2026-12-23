@@ -5,13 +5,14 @@
 	import { resolve } from '$app/paths';
 	import { DropdownMenu } from 'bits-ui';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 	import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical';
 	import Download from '@lucide/svelte/icons/download';
-	import PanelRightClose from '@lucide/svelte/icons/panel-right-close';
-	import PanelRightOpen from '@lucide/svelte/icons/panel-right-open';
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import Redo2 from '@lucide/svelte/icons/redo-2';
 	import Shapes from '@lucide/svelte/icons/shapes';
+	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Type from '@lucide/svelte/icons/type';
 	import Undo2 from '@lucide/svelte/icons/undo-2';
@@ -110,7 +111,8 @@
 	let feedback = $state('');
 	let errorMsg = $state('');
 	let zoom = $state(0.45);
-	let agentColumnOpen = $state(true);
+	let advanced = $state(false);
+	let aiOpen = $state(false);
 	let autoEditId = $state<string | null>(null);
 	let serverAhead = $state(false);
 	let clockNow = $state(Date.now());
@@ -136,6 +138,10 @@
 	);
 	const canUndo = $derived(histState.index > 0);
 	const canRedo = $derived(histState.index < histState.entries.length - 1);
+	const isCurrentRender = $derived(poster.status === 'siap' || poster.status === 'disetujui');
+	const showRender = $derived(
+		!!poster.renderFileId && !dirty && (advanced ? poster.status === 'disetujui' : isCurrentRender)
+	);
 
 	$effect(() => {
 		const snapScene = $state.snapshot(poster.scene);
@@ -181,9 +187,11 @@
 	$effect(() => {
 		const el = canvasBox;
 		if (!el) return;
+		const fitHeight = !advanced;
 		const updateFit = () => {
-			const avail = Math.max(240, el.clientWidth - 32);
-			zoom = Math.min(0.85, Math.max(0.2, Number((avail / scene.width).toFixed(2))));
+			const byWidth = Math.max(240, el.clientWidth - 32) / scene.width;
+			const byHeight = fitHeight ? (window.innerHeight * 0.7) / scene.height : Infinity;
+			zoom = Math.min(0.85, Math.max(0.2, Number(Math.min(byWidth, byHeight).toFixed(2))));
 		};
 		updateFit();
 		const obs = new ResizeObserver(updateFit);
@@ -657,16 +665,16 @@
 
 <div class="mx-auto flex w-full max-w-7xl flex-col gap-3 p-3 md:p-6">
 	<header class="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-3">
-		<div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+		<div class="flex min-w-0 basis-full flex-wrap items-center gap-2 sm:flex-1 sm:basis-0">
 			<a
 				href={resolve('/(app)/studio')}
-				class="inline-flex h-10 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
+				class="inline-flex h-11 shrink-0 items-center gap-1 rounded-md px-2 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground"
 			>
 				<ArrowLeft class="size-4" /> Semua poster
 			</a>
 			<Input
 				aria-label="Judul poster"
-				class="h-10 max-w-xs font-medium"
+				class="h-11 w-full min-w-0 font-medium sm:w-auto sm:max-w-xs"
 				maxlength={120}
 				bind:value={title}
 				oninput={() => {
@@ -675,7 +683,7 @@
 			/>
 			<span
 				class={[
-					'rounded-full px-2.5 py-0.5 text-xs font-medium',
+					'rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap',
 					posterStatusClasses[poster.status]
 				]}
 			>
@@ -692,117 +700,16 @@
 			{/if}
 		</div>
 
-		<div class="flex flex-wrap items-center gap-2">
-			<div class="hidden items-center gap-1 md:flex">
-				<Button
-					type="button"
-					variant="outline"
-					size="icon"
-					class="size-10"
-					disabled={!canUndo || saving}
-					onclick={undo}
-					title="Urungkan (Ctrl+Z)"
-				>
-					<Undo2 class="size-4" />
-				</Button>
-				<Button
-					type="button"
-					variant="outline"
-					size="icon"
-					class="size-10"
-					disabled={!canRedo || saving}
-					onclick={redo}
-					title="Ulangi (Ctrl+Shift+Z)"
-				>
-					<Redo2 class="size-4" />
-				</Button>
-				<Button
-					type="button"
-					variant="outline"
-					class="h-10"
-					disabled={saving || poster.status === 'merender'}
-					onclick={() => void persistScene(scene)}
-				>
-					{saving ? 'Menyimpan…' : dirty ? 'Simpan draf*' : 'Simpan draf'}
-				</Button>
-			</div>
-
-			{#if poster.status === 'draf' || poster.status === 'gagal' || dirty}
-				<Button
-					type="button"
-					variant={poster.status === 'disetujui' ? 'outline' : 'default'}
-					class="h-10"
-					disabled={saving || rendering || isBusyRender}
-					onclick={() => void triggerRender()}
-				>
-					{rendering || isBusyRender ? 'Merender…' : 'Render PNG'}
-				</Button>
-			{/if}
-
-			{#if poster.status === 'siap' && !dirty}
-				<ActionSheet
-					label="Setujui poster"
-					title={`Setujui ${poster.title}`}
-					description="Poster ditandai disetujui. Harga di gambar dicek ulang ke harga jual produk. Tidak ada yang diposting ke medsos."
-					action="?/setujui"
-					submitLabel="Setujui"
-				>
-					{#snippet fields()}
-						<input type="hidden" name="version" value={poster.version} />
-						<p class="text-sm">
-							Pastikan gambar sudah benar. Menyunting desain disetujui akan membuat revisi draf
-							baru.
-						</p>
-						{#if hasStarterCaption}
-							<p class="text-sm text-amber-800 dark:text-amber-200">
-								Masih ada teks contoh "{STARTER_CAPTION_TEXT}". Ganti dulu, lalu render ulang.
-							</p>
-						{/if}
-						{#if typedPriceCount > 0}
-							<p class="text-sm text-amber-800 dark:text-amber-200">
-								Ada {typedPriceCount} harga yang diketik manual, bukan diambil dari produk. Pastikan angkanya
-								benar.
-							</p>
-						{/if}
-					{/snippet}
-				</ActionSheet>
-			{/if}
-
-			{#if poster.renderFileId && (poster.status === 'siap' || poster.status === 'disetujui')}
-				<Button
-					variant="outline"
-					class="h-10"
-					href={resolve('/(app)/studio/berkas/[id]', { id: poster.renderFileId })}
-					download={`${title.trim() || poster.title}.png`}
-				>
-					<Download class="size-4" /> Unduh PNG
-				</Button>
-			{:else}
-				<Button type="button" variant="outline" class="h-10" onclick={downloadClientPng}>
-					<Download class="size-4" /> Unduh PNG
-				</Button>
-			{/if}
-
-			{#if poster.status === 'disetujui'}
-				<Button class="h-10" href={`${resolve('/(app)/medsos')}?poster=${poster.id}`}>
-					Buat posting di Medsos
-				</Button>
-			{/if}
+		<div class="ml-auto flex items-center gap-2">
 			<Button
 				type="button"
-				variant="outline"
-				size="icon"
-				class="hidden size-10 md:inline-flex"
-				aria-expanded={agentColumnOpen}
-				onclick={() => (agentColumnOpen = !agentColumnOpen)}
+				variant={advanced ? 'secondary' : 'outline'}
+				class="h-11"
+				aria-expanded={advanced}
+				onclick={() => (advanced = !advanced)}
 			>
-				{#if agentColumnOpen}
-					<PanelRightClose class="size-4" />
-					<span class="sr-only">Sembunyikan agen</span>
-				{:else}
-					<PanelRightOpen class="size-4" />
-					<span class="sr-only">Tampilkan agen</span>
-				{/if}
+				<SlidersHorizontal class="size-4" />
+				{advanced ? 'Mode ringkas' : 'Mode lanjutan'}
 			</Button>
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger>
@@ -812,7 +719,7 @@
 							type="button"
 							variant="outline"
 							size="icon"
-							class="size-10"
+							class="size-11"
 							aria-label="Aksi lain desain"
 						>
 							<EllipsisVertical class="size-4" />
@@ -904,291 +811,338 @@
 		</p>
 	{/if}
 
-	<div class="hidden gap-4 md:grid md:grid-cols-[260px_minmax(0,1fr)_300px] md:items-start">
-		<aside class="flex flex-col gap-3 rounded-xl border bg-card p-3">
-			<div class="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
-				{#each [['elemen', 'Elemen'], ['template', 'Template'], ['foto', 'Foto']] as [tabKey, tabLabel] (tabKey)}
-					<button
-						type="button"
-						class={[
-							'rounded-md px-2 py-1.5 text-xs font-medium',
-							leftTab === tabKey ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
-						]}
-						onclick={() => {
-							leftTab = tabKey as 'elemen' | 'template' | 'foto';
-						}}
-					>
-						{tabLabel}
-					</button>
-				{/each}
-			</div>
+	<div
+		class={['grid gap-4', advanced && 'md:grid-cols-[260px_minmax(0,1fr)_300px] md:items-start']}
+	>
+		{#if advanced}
+			<aside class="order-2 flex flex-col gap-3 rounded-xl border bg-card p-3 md:order-1">
+				<div class="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+					{#each [['elemen', 'Elemen'], ['template', 'Template'], ['foto', 'Foto']] as [tabKey, tabLabel] (tabKey)}
+						<button
+							type="button"
+							class={[
+								'rounded-md px-2 py-1.5 text-xs font-medium',
+								leftTab === tabKey ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
+							]}
+							onclick={() => {
+								leftTab = tabKey as 'elemen' | 'template' | 'foto';
+							}}
+						>
+							{tabLabel}
+						</button>
+					{/each}
+				</div>
 
-			{#if leftTab === 'elemen'}
-				<div class="grid grid-cols-2 gap-2">
-					<Button
-						type="button"
-						variant="outline"
-						class="h-11 justify-start gap-2"
-						onclick={() => addTextLayer()}
-					>
-						<Type class="size-4" /> Teks
-					</Button>
-					<Button
-						type="button"
-						variant="outline"
-						class="h-11 justify-start gap-2"
-						onclick={() => {
-							leftTab = 'foto';
-						}}
-					>
-						<ImagePlus class="size-4" /> Gambar
-					</Button>
-				</div>
-				<div class="flex flex-col gap-1.5 border-t pt-3">
-					<span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-						<Shapes class="size-3.5" /> Bentuk, ikon & badge
-					</span>
-					<div class="grid grid-cols-4 gap-1.5">
-						{#each shapeButtons.filter( (b) => STUDIO_SHAPE_TYPES.includes(b.shape) ) as item (item.shape)}
-							<Button
-								type="button"
-								variant="outline"
-								class="h-11 px-0 [&_svg]:size-5"
-								title={item.label}
-								aria-label={item.label}
-								onclick={() => addShapeLayer(item.shape)}
-							>
-								<StudioShapeGlyph shape={item.shape} />
-							</Button>
-						{/each}
-					</div>
-				</div>
-				<div class="flex flex-col gap-1.5 border-t pt-3">
-					<span class="text-xs font-medium text-muted-foreground">
-						Pustaka huruf ({STUDIO_FONT_NAMES.length} OFL)
-					</span>
-					<div class="flex max-h-52 flex-col gap-1 overflow-y-auto pr-0.5">
-						{#each STUDIO_FONT_NAMES as font (font)}
-							<button
-								type="button"
-								class={[
-									'flex items-center justify-between rounded-md border px-2.5 py-1.5 text-left hover:border-primary',
-									selectedLayer?.type === 'text' && selectedLayer.fontFamily === font
-										? 'border-primary bg-accent'
-										: 'bg-background'
-								]}
-								onclick={() => applyOrAddFont(font)}
-							>
-								<span class="truncate text-sm" style:font-family={`"${font}"`}>{font}</span>
-								<span class="shrink-0 text-[10px] text-muted-foreground">
-									{STUDIO_FONT_CATEGORIES[font]}
-								</span>
-							</button>
-						{/each}
-					</div>
-				</div>
-				<div class="flex flex-col gap-2 border-t pt-3">
-					<span class="text-xs font-medium text-muted-foreground">Palet warna</span>
-					<div class="flex flex-col gap-2">
-						{#each STUDIO_PALETTES as palette (palette.key)}
-							<div class="flex items-center justify-between gap-2">
-								<span class="w-12 shrink-0 text-[11px] text-muted-foreground">{palette.label}</span>
-								<div class="flex flex-1 justify-end gap-1">
-									{#each palette.colors as color (color)}
-										<button
-											type="button"
-											class="size-6 rounded-md border hover:scale-105"
-											style:background-color={color}
-											title={`${palette.label} ${color}`}
-											aria-label={`Pakai warna ${color} dari palet ${palette.label}`}
-											onclick={() => applyColorSwatch(color)}
-										></button>
-									{/each}
-								</div>
-							</div>
-						{/each}
-					</div>
-				</div>
-			{:else if leftTab === 'template'}
-				<div class="flex flex-col gap-2">
-					<span class="text-xs font-medium text-muted-foreground">Ukuran preset</span>
-					<div class="flex flex-col gap-1.5">
+				{#if leftTab === 'elemen'}
+					<div class="grid grid-cols-2 gap-2">
 						<Button
 							type="button"
 							variant="outline"
-							size="sm"
-							class="h-9 justify-start text-xs"
-							onclick={() => setCanvasSize(1080, 1350)}
+							class="h-11 justify-start gap-2"
+							onclick={() => addTextLayer()}
 						>
-							Feed Instagram · 1080×1350
+							<Type class="size-4" /> Teks
 						</Button>
 						<Button
 							type="button"
 							variant="outline"
-							size="sm"
-							class="h-9 justify-start text-xs"
-							onclick={() => setCanvasSize(1080, 1920)}
+							class="h-11 justify-start gap-2"
+							onclick={() => {
+								leftTab = 'foto';
+							}}
 						>
-							Story · 1080×1920
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							class="h-9 justify-start text-xs"
-							onclick={() => setCanvasSize(1080, 1080)}
-						>
-							Persegi · 1080×1080
+							<ImagePlus class="size-4" /> Gambar
 						</Button>
 					</div>
-					<div class="grid grid-cols-2 gap-2 border-t pt-2">
-						<Field label="Lebar" id="side-w">
-							<Input
-								id="side-w"
-								type="number"
-								min={STUDIO_LIMITS.minWidth}
-								max={STUDIO_LIMITS.maxWidth}
-								value={scene.width}
-								onchange={(e: Event) =>
-									setCanvasSize(Number((e.currentTarget as HTMLInputElement).value), scene.height)}
-							/>
-						</Field>
-						<Field label="Tinggi" id="side-h">
-							<Input
-								id="side-h"
-								type="number"
-								min={STUDIO_LIMITS.minHeight}
-								max={STUDIO_LIMITS.maxHeight}
-								value={scene.height}
-								onchange={(e: Event) =>
-									setCanvasSize(scene.width, Number((e.currentTarget as HTMLInputElement).value))}
-							/>
-						</Field>
+					<div class="flex flex-col gap-1.5 border-t pt-3">
+						<span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+							<Shapes class="size-3.5" /> Bentuk, ikon & badge
+						</span>
+						<div class="grid grid-cols-4 gap-1.5">
+							{#each shapeButtons.filter( (b) => STUDIO_SHAPE_TYPES.includes(b.shape) ) as item (item.shape)}
+								<Button
+									type="button"
+									variant="outline"
+									class="h-11 px-0 [&_svg]:size-5"
+									title={item.label}
+									aria-label={item.label}
+									onclick={() => addShapeLayer(item.shape)}
+								>
+									<StudioShapeGlyph shape={item.shape} />
+								</Button>
+							{/each}
+						</div>
 					</div>
-					<div class="flex flex-col gap-1.5 border-t pt-2">
-						<span class="text-xs font-medium text-muted-foreground">Susunan awal</span>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							class="h-9 justify-start text-xs"
-							onclick={() => applyStarter('promo-feed')}
-						>
-							Promo feed
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							class="h-9 justify-start text-xs"
-							onclick={() => applyStarter('promo-story')}
-						>
-							Promo story
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							class="h-9 justify-start text-xs"
-							onclick={() => applyStarter('canvas-v1')}
-						>
-							Kosongkan layer
-						</Button>
-					</div>
-				</div>
-			{:else}
-				<div class="flex flex-col gap-3">
-					<label
-						class="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-md border bg-background px-3 text-xs font-medium hover:bg-accent"
-					>
-						<Upload class="size-4" />
-						<span>{uploading ? 'Mengunggah…' : 'Unggah foto (maks 2 MB)'}</span>
-						<input
-							type="file"
-							class="hidden"
-							accept="image/png,image/jpeg,image/webp"
-							disabled={uploading}
-							onchange={handleUpload}
-						/>
-					</label>
-					{#if uploads.length === 0}
-						<p class="text-xs text-muted-foreground">
-							Belum ada foto di galeri usaha. Unggah PNG, JPEG, atau WebP.
-						</p>
-					{:else}
-						<div class="grid max-h-80 grid-cols-2 gap-2 overflow-y-auto">
-							{#each uploads as item (item.id)}
+					<div class="flex flex-col gap-1.5 border-t pt-3">
+						<span class="text-xs font-medium text-muted-foreground">
+							Pustaka huruf ({STUDIO_FONT_NAMES.length} OFL)
+						</span>
+						<div class="flex max-h-52 flex-col gap-1 overflow-y-auto pr-0.5">
+							{#each STUDIO_FONT_NAMES as font (font)}
 								<button
 									type="button"
-									class="flex flex-col overflow-hidden rounded-lg border bg-background text-left hover:border-primary"
-									onclick={() => addImageLayer(item.id)}
+									class={[
+										'flex items-center justify-between rounded-md border px-2.5 py-1.5 text-left hover:border-primary',
+										selectedLayer?.type === 'text' && selectedLayer.fontFamily === font
+											? 'border-primary bg-accent'
+											: 'bg-background'
+									]}
+									onclick={() => applyOrAddFont(font)}
 								>
-									<img
-										src={resolve('/(app)/studio/berkas/[id]', { id: item.id })}
-										alt={item.name ?? 'Foto galeri'}
-										class="h-20 w-full object-cover"
-										loading="lazy"
-									/>
-									<span class="truncate px-1.5 py-1 text-[11px] text-muted-foreground">
-										{item.name ?? 'Foto'}
+									<span class="truncate text-sm" style:font-family={`"${font}"`}>{font}</span>
+									<span class="shrink-0 text-xs text-muted-foreground">
+										{STUDIO_FONT_CATEGORIES[font]}
 									</span>
 								</button>
 							{/each}
 						</div>
-					{/if}
+					</div>
+					<div class="flex flex-col gap-2 border-t pt-3">
+						<span class="text-xs font-medium text-muted-foreground">Palet warna</span>
+						<div class="flex flex-col gap-2">
+							{#each STUDIO_PALETTES as palette (palette.key)}
+								<div class="flex items-center justify-between gap-2">
+									<span class="w-12 shrink-0 text-xs text-muted-foreground">{palette.label}</span>
+									<div class="flex flex-1 justify-end gap-1">
+										{#each palette.colors as color (color)}
+											<button
+												type="button"
+												class="size-6 rounded-md border hover:scale-105"
+												style:background-color={color}
+												title={`${palette.label} ${color}`}
+												aria-label={`Pakai warna ${color} dari palet ${palette.label}`}
+												onclick={() => applyColorSwatch(color)}
+											></button>
+										{/each}
+									</div>
+								</div>
+							{/each}
+						</div>
+					</div>
+				{:else if leftTab === 'template'}
+					<div class="flex flex-col gap-2">
+						<span class="text-xs font-medium text-muted-foreground">Ukuran preset</span>
+						<div class="flex flex-col gap-1.5">
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-9 justify-start text-xs"
+								onclick={() => setCanvasSize(1080, 1350)}
+							>
+								Feed Instagram · 1080×1350
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-9 justify-start text-xs"
+								onclick={() => setCanvasSize(1080, 1920)}
+							>
+								Story · 1080×1920
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-9 justify-start text-xs"
+								onclick={() => setCanvasSize(1080, 1080)}
+							>
+								Persegi · 1080×1080
+							</Button>
+						</div>
+						<div class="grid grid-cols-2 gap-2 border-t pt-2">
+							<Field label="Lebar" id="side-w">
+								<Input
+									id="side-w"
+									type="number"
+									min={STUDIO_LIMITS.minWidth}
+									max={STUDIO_LIMITS.maxWidth}
+									value={scene.width}
+									onchange={(e: Event) =>
+										setCanvasSize(
+											Number((e.currentTarget as HTMLInputElement).value),
+											scene.height
+										)}
+								/>
+							</Field>
+							<Field label="Tinggi" id="side-h">
+								<Input
+									id="side-h"
+									type="number"
+									min={STUDIO_LIMITS.minHeight}
+									max={STUDIO_LIMITS.maxHeight}
+									value={scene.height}
+									onchange={(e: Event) =>
+										setCanvasSize(scene.width, Number((e.currentTarget as HTMLInputElement).value))}
+								/>
+							</Field>
+						</div>
+						<div class="flex flex-col gap-1.5 border-t pt-2">
+							<span class="text-xs font-medium text-muted-foreground">Susunan awal</span>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-9 justify-start text-xs"
+								onclick={() => applyStarter('promo-feed')}
+							>
+								Promo feed
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-9 justify-start text-xs"
+								onclick={() => applyStarter('promo-story')}
+							>
+								Promo story
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-9 justify-start text-xs"
+								onclick={() => applyStarter('canvas-v1')}
+							>
+								Kosongkan layer
+							</Button>
+						</div>
+					</div>
+				{:else}
+					<div class="flex flex-col gap-3">
+						<label
+							class="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-md border bg-background px-3 text-xs font-medium hover:bg-accent"
+						>
+							<Upload class="size-4" />
+							<span>{uploading ? 'Mengunggah…' : 'Unggah foto (maks 2 MB)'}</span>
+							<input
+								type="file"
+								class="hidden"
+								accept="image/png,image/jpeg,image/webp"
+								disabled={uploading}
+								onchange={handleUpload}
+							/>
+						</label>
+						{#if uploads.length === 0}
+							<p class="text-xs text-muted-foreground">
+								Belum ada foto di galeri usaha. Unggah PNG, JPEG, atau WebP.
+							</p>
+						{:else}
+							<div class="grid max-h-80 grid-cols-2 gap-2 overflow-y-auto">
+								{#each uploads as item (item.id)}
+									<button
+										type="button"
+										class="flex flex-col overflow-hidden rounded-lg border bg-background text-left hover:border-primary"
+										onclick={() => addImageLayer(item.id)}
+									>
+										<img
+											src={resolve('/(app)/studio/berkas/[id]', { id: item.id })}
+											alt={item.name ?? 'Foto galeri'}
+											class="h-20 w-full object-cover"
+											loading="lazy"
+										/>
+										<span class="truncate px-1.5 py-1 text-xs text-muted-foreground">
+											{item.name ?? 'Foto'}
+										</span>
+									</button>
+								{/each}
+							</div>
+						{/if}
+					</div>
+				{/if}
+			</aside>
+		{/if}
+
+		<section class="order-1 flex min-w-0 flex-col gap-3 md:order-2">
+			{#if advanced}
+				<div
+					class="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2 text-xs"
+				>
+					<span class="text-muted-foreground">
+						{scene.width}×{scene.height} px · {scene.layers.length}/{STUDIO_LIMITS.maxLayers} layer
+					</span>
+					<div class="flex flex-wrap items-center gap-1">
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							class="size-10"
+							disabled={!canUndo || saving}
+							onclick={undo}
+							title="Urungkan (Ctrl+Z)"
+							aria-label="Urungkan"
+						>
+							<Undo2 class="size-4" />
+						</Button>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							class="size-10"
+							disabled={!canRedo || saving}
+							onclick={redo}
+							title="Ulangi (Ctrl+Shift+Z)"
+							aria-label="Ulangi"
+						>
+							<Redo2 class="size-4" />
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							class="h-10"
+							disabled={saving || poster.status === 'merender'}
+							onclick={() => void persistScene(scene)}
+						>
+							{saving ? 'Menyimpan…' : dirty ? 'Simpan draf*' : 'Simpan draf'}
+						</Button>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							class="size-10"
+							aria-label="Perkecil tampilan kanvas"
+							onclick={() => {
+								zoom = Math.max(0.15, Number((zoom - 0.05).toFixed(2)));
+							}}
+						>
+							<ZoomOut class="size-4" />
+						</Button>
+						<span class="w-12 text-center font-mono">{Math.round(zoom * 100)}%</span>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							class="size-10"
+							aria-label="Perbesar tampilan kanvas"
+							onclick={() => {
+								zoom = Math.min(1.5, Number((zoom + 0.05).toFixed(2)));
+							}}
+						>
+							<ZoomIn class="size-4" />
+						</Button>
+					</div>
 				</div>
 			{/if}
-		</aside>
-
-		<section class="flex min-w-0 flex-col gap-3">
-			<div class="flex items-center justify-between rounded-xl border bg-card px-3 py-2 text-xs">
-				<span class="text-muted-foreground">
-					{scene.width}×{scene.height} px · {scene.layers.length}/{STUDIO_LIMITS.maxLayers} layer
-				</span>
-				<div class="flex items-center gap-1">
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						class="size-8"
-						aria-label="Perkecil tampilan kanvas"
-						onclick={() => {
-							zoom = Math.max(0.15, Number((zoom - 0.05).toFixed(2)));
-						}}
-					>
-						<ZoomOut class="size-4" />
-					</Button>
-					<span class="w-12 text-center font-mono">{Math.round(zoom * 100)}%</span>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						class="size-8"
-						aria-label="Perbesar tampilan kanvas"
-						onclick={() => {
-							zoom = Math.min(1.5, Number((zoom + 0.05).toFixed(2)));
-						}}
-					>
-						<ZoomIn class="size-4" />
-					</Button>
-				</div>
-			</div>
 
 			<div
 				bind:this={canvasBox}
-				class="flex min-h-[28rem] items-center justify-center overflow-auto rounded-xl border bg-muted p-4"
+				class={[
+					'flex items-center justify-center overflow-auto rounded-xl border bg-muted p-4',
+					advanced && 'min-h-[28rem]'
+				]}
 			>
-				{#if poster.renderFileId && !dirty && poster.status === 'disetujui'}
+				{#if showRender && poster.renderFileId}
 					<img
 						src={resolve('/(app)/studio/berkas/[id]', { id: poster.renderFileId })}
 						alt={`Poster ${poster.title}`}
-						class="max-h-[36rem] rounded-lg border object-contain"
+						class="max-h-[70vh] rounded-lg border object-contain"
 					/>
 				{:else}
 					<StudioCanvas
 						{scene}
 						{selectedId}
-						editable={true}
+						editable={advanced}
 						{zoom}
 						{autoEditId}
 						onSelect={(id: string | null) => {
@@ -1207,10 +1161,98 @@
 					/>
 				{/if}
 			</div>
-		</section>
 
-		<div class="flex flex-col gap-4">
-			{#if agentColumnOpen}
+			<div class="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3">
+				<Button
+					type="button"
+					variant={aiOpen ? 'secondary' : 'outline'}
+					class="h-11"
+					aria-expanded={aiOpen}
+					onclick={() => (aiOpen = !aiOpen)}
+				>
+					<Sparkles class="size-4" /> Edit via AI
+				</Button>
+
+				{#if dirty && !advanced}
+					<Button
+						type="button"
+						variant="outline"
+						class="h-11"
+						disabled={saving || poster.status === 'merender'}
+						onclick={() => void persistScene(scene)}
+					>
+						{saving ? 'Menyimpan…' : 'Simpan draf'}
+					</Button>
+				{/if}
+
+				{#if poster.status === 'draf' || poster.status === 'gagal' || dirty}
+					<Button
+						type="button"
+						variant={poster.status === 'disetujui' ? 'outline' : 'default'}
+						class="h-11"
+						disabled={saving || rendering || isBusyRender}
+						onclick={() => void triggerRender()}
+					>
+						{rendering || isBusyRender ? 'Merender…' : 'Render PNG'}
+					</Button>
+				{/if}
+
+				{#if poster.status === 'siap' && !dirty}
+					<ActionSheet
+						label="Setujui poster"
+						title={`Setujui ${poster.title}`}
+						description="Poster ditandai disetujui. Harga di gambar dicek ulang ke harga jual produk. Tidak ada yang diposting ke medsos."
+						action="?/setujui"
+						submitLabel="Setujui"
+					>
+						{#snippet fields()}
+							<input type="hidden" name="version" value={poster.version} />
+							<p class="text-sm">
+								Pastikan gambar sudah benar. Menyunting desain disetujui akan membuat revisi draf
+								baru.
+							</p>
+							{#if hasStarterCaption}
+								<p class="text-sm text-amber-800 dark:text-amber-200">
+									Masih ada teks contoh "{STARTER_CAPTION_TEXT}". Ganti dulu, lalu render ulang.
+								</p>
+							{/if}
+							{#if typedPriceCount > 0}
+								<p class="text-sm text-amber-800 dark:text-amber-200">
+									Ada {typedPriceCount} harga yang diketik manual, bukan diambil dari produk. Pastikan
+									angkanya benar.
+								</p>
+							{/if}
+						{/snippet}
+					</ActionSheet>
+				{/if}
+
+				{#if poster.renderFileId && isCurrentRender}
+					<Button
+						variant="outline"
+						class="h-11"
+						href={resolve('/(app)/studio/berkas/[id]', { id: poster.renderFileId })}
+						download={`${title.trim() || poster.title}.png`}
+					>
+						<Download class="size-4" /> Unduh PNG
+					</Button>
+				{:else}
+					<Button type="button" variant="outline" class="h-11" onclick={downloadClientPng}>
+						<Download class="size-4" /> Unduh PNG
+					</Button>
+				{/if}
+
+				{#if isCurrentRender}
+					<Button
+						variant={poster.status === 'disetujui' ? 'default' : 'outline'}
+						class="h-11"
+						href={`${resolve('/(app)/medsos')}?poster=${poster.id}`}
+					>
+						<CalendarClock class="size-4" /> Jadwalkan ke Medsos
+					</Button>
+				{/if}
+			</div>
+
+			{#if aiOpen}
 				<StudioAgentCommand
 					posterId={poster.id}
 					{title}
@@ -1221,53 +1263,28 @@
 					{selectedLayer}
 				/>
 			{/if}
-			<StudioInspector
-				{scene}
-				{selectedLayer}
-				{selectedId}
-				{products}
-				onSelect={(id: string | null) => {
-					selectedId = id;
-				}}
-				onUpdateLayer={updateLayer}
-				onLiveText={commitLiveText}
-				onFinishText={finishLiveText}
-				onSetBackground={(color: string) => commitScene({ ...scene, background: { color } })}
-				onMoveLayer={moveLayer}
-				onDuplicateLayer={duplicateLayer}
-				onDeleteLayer={deleteLayer}
-			/>
-		</div>
-	</div>
+		</section>
 
-	<div class="flex flex-col gap-3 md:hidden">
-		<div class="flex justify-center overflow-hidden rounded-xl border bg-muted p-3">
-			{#if poster.renderFileId && !dirty}
-				<img
-					src={resolve('/(app)/studio/berkas/[id]', { id: poster.renderFileId })}
-					alt={`Poster ${poster.title}`}
-					class="max-h-[26rem] rounded-lg object-contain"
-				/>
-			{:else}
-				<StudioCanvas
+		{#if advanced}
+			<div class="order-3">
+				<StudioInspector
 					{scene}
-					editable={false}
-					zoom={Math.min(0.32, Number((280 / scene.width).toFixed(2)))}
+					{selectedLayer}
+					{selectedId}
+					{products}
+					onSelect={(id: string | null) => {
+						selectedId = id;
+					}}
+					onUpdateLayer={updateLayer}
+					onLiveText={commitLiveText}
+					onFinishText={finishLiveText}
+					onSetBackground={(color: string) => commitScene({ ...scene, background: { color } })}
+					onMoveLayer={moveLayer}
+					onDuplicateLayer={duplicateLayer}
+					onDeleteLayer={deleteLayer}
 				/>
-			{/if}
-		</div>
-		<p class="rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">
-			Ubah lewat agen atau buka di desktop untuk menggeser posisi, memilih font, dan mengatur layer.
-		</p>
-		<StudioAgentCommand
-			posterId={poster.id}
-			{title}
-			version={poster.version}
-			width={scene.width}
-			height={scene.height}
-			layerCount={scene.layers.length}
-			{selectedLayer}
-		/>
+			</div>
+		{/if}
 	</div>
 </div>
 

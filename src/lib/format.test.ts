@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatElapsed } from './format.js';
+import { formatElapsed, formatFileSize } from './format.js';
 
 describe('formatElapsed', () => {
 	it('memakai detik di bawah satu menit', () => {
@@ -13,5 +13,17 @@ describe('formatElapsed', () => {
 		expect(formatElapsed(3599)).toBe('59 menit');
 		expect(formatElapsed(3600)).toBe('1 jam');
 		expect(formatElapsed(90_000)).toBe('25 jam');
+	});
+});
+
+describe('formatFileSize', () => {
+	it('memakai KB di bawah 1 MB dan tidak pernah 0 KB', () => {
+		expect(formatFileSize(1)).toBe('1 KB');
+		expect(formatFileSize(150 * 1024)).toBe('150 KB');
+	});
+
+	it('memakai MB dengan satu desimal koma', () => {
+		expect(formatFileSize(1024 * 1024)).toBe('1,0 MB');
+		expect(formatFileSize(1.5 * 1024 * 1024)).toBe('1,5 MB');
 	});
 });

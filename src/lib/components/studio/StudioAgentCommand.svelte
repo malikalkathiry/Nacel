@@ -3,6 +3,7 @@
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import Send from '@lucide/svelte/icons/send';
+	import AttachmentPicker from '#lib/components/agent/AttachmentPicker.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { buildStudioAgentPrompt, STUDIO_AGENT_PROMPT_MAX } from '#lib/studio/agent-prompt.js';
@@ -27,6 +28,8 @@
 	} = $props();
 
 	let instruction = $state('');
+	let files = $state<File[]>([]);
+	let field = $state<HTMLTextAreaElement | null>(null);
 	let sending = $state(false);
 	let statusMsg = $state('');
 	let errMsg = $state('');
@@ -47,6 +50,10 @@
 					: 'Gambar terpilih'
 			: 'Semua layer'
 	);
+
+	$effect(() => {
+		field?.focus();
+	});
 
 	$effect(() => {
 		if (!polling) return;
@@ -79,6 +86,7 @@
 		try {
 			const fd = new FormData();
 			fd.set('prompt', prompt);
+			for (const file of files) fd.append('files', file);
 			const res = await fetch(`${resolve('/(app)/agen')}?/send`, { method: 'POST', body: fd });
 			const result = deserialize(await res.text());
 			if (result.type === 'failure') {
@@ -91,6 +99,7 @@
 				return;
 			}
 			instruction = '';
+			files = [];
 			statusMsg = 'Perintah dikirim ke agen. Perubahan draf akan menyegarkan kanvas otomatis.';
 			polling = true;
 		} finally {
@@ -112,7 +121,7 @@
 >
 	<div class="flex flex-wrap items-center justify-between gap-2 text-xs">
 		<span class="font-medium text-foreground">Minta agen ubah desain</span>
-		<span class="rounded-full border bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+		<span class="rounded-full border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
 			{title || 'Poster'} · v{version} · {layerBadge}
 		</span>
 	</div>
@@ -121,7 +130,7 @@
 		{#each suggestions as item (item)}
 			<button
 				type="button"
-				class="rounded-full border bg-background px-2.5 py-1 text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
+				class="min-h-8 rounded-full border bg-background px-2.5 py-1 text-xs text-muted-foreground hover:border-primary hover:text-foreground"
 				onclick={() => {
 					instruction = item;
 				}}
@@ -131,17 +140,34 @@
 		{/each}
 	</div>
 
-	<div class="flex items-end gap-2">
-		<Textarea
-			rows={2}
-			maxlength={1600}
-			bind:value={instruction}
-			onkeydown={handleKeydown}
-			aria-label="Minta agen ubah desain"
-			placeholder="Tulis perubahan yang kamu mau…"
-			class="min-h-11 resize-none text-sm"
+	<Textarea
+		bind:ref={field}
+		rows={2}
+		maxlength={1600}
+		bind:value={instruction}
+		onkeydown={handleKeydown}
+		aria-label="Minta agen ubah desain"
+		placeholder={files.length > 0
+			? 'Mis. pasang foto ini di tengah poster'
+			: 'Tulis perubahan yang kamu mau…'}
+		class="min-h-11 resize-none text-sm"
+	/>
+
+	<div class="flex flex-wrap items-center gap-2">
+		<AttachmentPicker
+			bind:files
+			imagesOnly
+			disabled={sending}
+			onReject={(message: string) => {
+				errMsg = message;
+			}}
 		/>
-		<Button type="submit" class="h-11 shrink-0 gap-1.5" disabled={sending || !instruction.trim()}>
+		<span class="text-xs text-muted-foreground">Foto referensi (opsional)</span>
+		<Button
+			type="submit"
+			class="ml-auto h-11 shrink-0 gap-1.5"
+			disabled={sending || !instruction.trim()}
+		>
 			<Send class="size-4" />
 			<span>{sending ? 'Mengirim…' : 'Kirim'}</span>
 		</Button>

@@ -379,6 +379,31 @@ export function createDefaultScene(
 	});
 }
 
+export function createPhotoScene(fileId: string): StudioScene {
+	const base = createDefaultScene();
+	const size = Math.round(Math.min(base.width, base.height) * 0.8);
+	return studioSceneSchema.parse({
+		...base,
+		layers: [
+			{
+				id: crypto.randomUUID(),
+				type: 'image',
+				x: Math.round((base.width - size) / 2),
+				y: Math.round((base.height - size) / 2),
+				width: size,
+				height: size,
+				rotation: 0,
+				opacity: 1,
+				locked: false,
+				visible: true,
+				fileId,
+				fit: 'contain',
+				cornerRadius: 16
+			}
+		]
+	});
+}
+
 export function createStarterScene(
 	templateKey: 'canvas-v1' | 'promo-feed' | 'promo-story',
 	options: {
