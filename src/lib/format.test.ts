@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatElapsed, formatFileSize } from './format.js';
+import { formatElapsed, formatFileSize, formatRupiah } from './format.js';
 
 describe('formatElapsed', () => {
 	it('memakai detik di bawah satu menit', () => {
@@ -25,5 +25,13 @@ describe('formatFileSize', () => {
 	it('memakai MB dengan satu desimal koma', () => {
 		expect(formatFileSize(1024 * 1024)).toBe('1,0 MB');
 		expect(formatFileSize(1.5 * 1024 * 1024)).toBe('1,5 MB');
+	});
+});
+
+describe('formatRupiah', () => {
+	it('menulis tanda minus sebelum Rp untuk nilai negatif', () => {
+		expect(formatRupiah(1_500_000)).toBe('Rp1.500.000');
+		expect(formatRupiah(0)).toBe('Rp0');
+		expect(formatRupiah(-277_500)).toBe('-Rp277.500');
 	});
 });

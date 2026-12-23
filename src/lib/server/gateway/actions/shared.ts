@@ -4,7 +4,7 @@ import type { Database } from '../../db/context.js';
 import { stockLocations } from '../../db/schema.js';
 import { ActionError, type ActionContext, type ActionDefinition } from '../types.js';
 
-export const rupiah = (value: number) => `Rp${new Intl.NumberFormat('id-ID').format(value)}`;
+export { formatRupiah as rupiah } from '../../../format.js';
 
 export const text = (max: number) => z.string().trim().min(1).max(max);
 export const optionalText = (max: number) => z.string().trim().min(1).max(max).optional();

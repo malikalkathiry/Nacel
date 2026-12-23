@@ -62,7 +62,8 @@ export const poStatusLabels: Record<string, string> = {
 	retur: 'Retur'
 };
 
-export const formatRupiah = (value: number) => `Rp${new Intl.NumberFormat('id-ID').format(value)}`;
+export const formatRupiah = (value: number) =>
+	`${value < 0 ? '-' : ''}Rp${new Intl.NumberFormat('id-ID').format(Math.abs(value))}`;
 
 export const formatElapsed = (seconds: number) =>
 	seconds < 60
