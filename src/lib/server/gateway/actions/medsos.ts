@@ -72,7 +72,7 @@ async function requireOAuthToken(db: Database, workspaceId: string, channelId: s
 async function assertPlatformRules(
 	db: Database,
 	workspaceId: string,
-	input: { channelIds: string[]; caption: string; posterId: string | null; requireRender: boolean }
+	input: { channelIds: string[]; caption: string; posterId?: string | null; checkImage?: boolean }
 ) {
 	if (input.channelIds.length === 0) return;
 	const channels = await db
@@ -81,12 +81,14 @@ async function assertPlatformRules(
 		.where(
 			and(eq(socialChannels.workspaceId, workspaceId), inArray(socialChannels.id, input.channelIds))
 		);
-	let hasImage = input.posterId !== null;
-	if (input.posterId && input.requireRender) {
-		const [poster] = await db
-			.select({ renderFileId: posters.renderFileId })
-			.from(posters)
-			.where(and(eq(posters.workspaceId, workspaceId), eq(posters.id, input.posterId)));
+	let hasImage = true;
+	if (input.checkImage) {
+		const [poster] = input.posterId
+			? await db
+					.select({ renderFileId: posters.renderFileId })
+					.from(posters)
+					.where(and(eq(posters.workspaceId, workspaceId), eq(posters.id, input.posterId)))
+			: [];
 		hasImage = Boolean(poster?.renderFileId);
 	}
 	const messages = new Set<string>();
@@ -664,9 +666,7 @@ const socialPostCreateDraft = define({
 
 		await assertPlatformRules(db, context.workspaceId, {
 			channelIds: params.channelIds,
-			caption: params.caption,
-			posterId: params.posterId ?? null,
-			requireRender: false
+			caption: params.caption
 		});
 
 		const [inserted] = await db
@@ -800,9 +800,7 @@ const socialPostUpdateDraft = define({
 		const nextCaption = params.caption ?? existing.caption;
 		await assertPlatformRules(db, context.workspaceId, {
 			channelIds: targetChannelIds,
-			caption: nextCaption,
-			posterId: nextPosterId,
-			requireRender: false
+			caption: nextCaption
 		});
 		const nextScheduledAt =
 			params.scheduledAt !== undefined
@@ -966,7 +964,7 @@ const socialPostSchedule = define({
 			channelIds,
 			caption: existing.caption,
 			posterId: existing.posterId,
-			requireRender: true
+			checkImage: true
 		});
 
 		const effectiveIso = params.scheduledAt ?? existing.scheduledAt?.toISOString() ?? null;

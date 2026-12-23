@@ -113,6 +113,8 @@ function findId(value: unknown, keys: readonly string[], depth = 0): string | nu
 	return null;
 }
 
+const payload = (data: Record<string, unknown>) => data.data ?? data;
+
 type Channel = typeof socialChannels.$inferSelect;
 type PublishPlan = { channel: Channel; accountId: string };
 type PublishContext = {
@@ -133,7 +135,7 @@ async function publishToFacebook(plan: PublishPlan, context: PublishContext) {
 			: { page_id: accountId, message: context.caption }
 	});
 	if (!res.ok) throw new Error(res.error ?? `Gagal terbit ke Facebook (${channel.displayName})`);
-	return findId(res.data, ['post_id', 'id']);
+	return findId(payload(res.data), ['post_id', 'id']);
 }
 
 async function publishToInstagram(plan: PublishPlan, context: PublishContext) {
@@ -143,7 +145,7 @@ async function publishToInstagram(plan: PublishPlan, context: PublishContext) {
 		userId: context.workspaceId,
 		arguments: { ig_user_id: accountId, image_url: context.imageUrl, caption: context.caption }
 	});
-	const creationId = findId(container.data, ['id', 'creation_id']);
+	const creationId = findId(payload(container.data), ['id', 'creation_id']);
 	if (!container.ok || !creationId) {
 		throw new Error(
 			container.error ?? `Gagal membuat kontainer media Instagram (${channel.displayName})`
@@ -157,7 +159,7 @@ async function publishToInstagram(plan: PublishPlan, context: PublishContext) {
 	if (!published.ok) {
 		throw new Error(published.error ?? `Gagal terbit ke Instagram (${channel.displayName})`);
 	}
-	return findId(published.data, ['id', 'media_id']);
+	return findId(payload(published.data), ['id', 'media_id']);
 }
 
 type ZernioEntry = {
@@ -537,6 +539,7 @@ async function runPublish(
 }
 
 export async function publishSocialPost(db: Database, input: PublishInput) {
+	await db.execute(sql`SET LOCAL idle_in_transaction_session_timeout = '90s'`);
 	const outcome = await runPublish((work) => work(db), input, 'direct');
 	if (outcome.status === 'gagal' && !outcome.results.some((result) => result.status === 'terbit')) {
 		throw new ActionError(outcome.message ?? 'Posting gagal diterbitkan');

@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../../src/lib/server/config.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
@@ -342,6 +343,22 @@ describe('penerbitan medsos per kanal', () => {
 	});
 });
 
+describe('jalur langsung dalam transaksi', () => {
+	it('melonggarkan batas idle transaksi selama panggilan keluar', async () => {
+		const t = await setupTenant('pub-idle');
+		const fb = await seedChannel(t, 'facebook', 'FB Idle');
+		const postId = await seedPost(t, [fb]);
+		const idle = await t.run(async (db) => {
+			await publishSocialPost(db, { workspaceId: t.workspaceId, postId, imageUrl });
+			const { rows } = await db.execute<{ idle_in_transaction_session_timeout: string }>(
+				sql`SHOW idle_in_transaction_session_timeout`
+			);
+			return rows[0].idle_in_transaction_session_timeout;
+		});
+		expect(idle).toBe('90s');
+	});
+});
+
 describe('klaim dan pembersihan posting terjadwal', () => {
 	it('mengklaim posting jatuh tempo sekali saja sebagai nacel_worker', async () => {
 		const t = await setupTenant('pub-claim');
@@ -418,7 +435,7 @@ describe('aturan platform saat draf dan jadwal', () => {
 			)
 		);
 
-	it('menolak caption terlalu panjang untuk Threads dan Instagram tanpa gambar saat membuat draf', async () => {
+	it('menolak caption terlalu panjang saat draf, tetapi draf Instagram tanpa gambar masih boleh', async () => {
 		const t = await setupTenant('rules-draft');
 		const th = await seedChannel(t, 'threads', 'Threads Aturan');
 		const ig = await seedChannel(t, 'instagram', 'IG Aturan');
@@ -439,22 +456,27 @@ describe('aturan platform saat draf dan jadwal', () => {
 		});
 		expect(sameOnFacebook.kind).toBe('executed');
 
-		const noImage = await submit(t, 'social_post.create_draft', {
+		const igDraft = await submit(t, 'social_post.create_draft', {
 			title: 'IG polos',
 			caption: 'Halo',
 			channelIds: [ig]
 		});
-		expect(noImage.kind).toBe('failed');
-		if (noImage.kind === 'failed') expect(noImage.proposal.error).toContain('wajib punya gambar');
+		expect(igDraft.kind).toBe('executed');
+		const { rows } = await database.admin.query<{ id: string }>(
+			"SELECT id FROM social_posts WHERE workspace_id = $1 AND title = 'IG polos'",
+			[t.workspaceId]
+		);
 
-		const poster = await seedPoster(t, { render: false });
-		const withPoster = await submit(t, 'social_post.create_draft', {
-			title: 'IG poster',
-			caption: 'Halo',
-			channelIds: [ig],
-			posterId: poster
+		const blocked = await submit(t, 'social_post.schedule', {
+			postId: rows[0].id,
+			scheduledAt: '2099-12-25T12:00:00.000Z'
 		});
-		expect(withPoster.kind).toBe('executed');
+		expect(blocked.kind).toBe('failed');
+		if (blocked.kind === 'failed') expect(blocked.proposal.error).toContain('wajib punya gambar');
+
+		const published = await submit(t, 'social_post.publish', { postId: rows[0].id, imageUrl });
+		expect(published.kind).toBe('executed');
+		expect((await readPost(rows[0].id)).status).toBe('terbit');
 	});
 
 	it('menolak jadwal Instagram bila poster belum punya gambar terender', async () => {

@@ -78,8 +78,8 @@
 
 	<div class="rounded-xl border bg-muted/40 p-4 text-xs text-muted-foreground" role="note">
 		Persetujuan mengikat isi, poster, kanal, dan jadwal. Tanpa persetujuan sebelum jam tayang,
-		posting tidak dijadwalkan. Posting terjadwal diterbitkan otomatis per kanal; kanal yang sudah
-		terbit tidak diterbitkan ulang saat dicoba lagi.
+		posting tidak dijadwalkan. Posting terjadwal diterbitkan otomatis per kanal. Jika ada kanal yang
+		gagal, minta agen menerbitkan ulang: hanya kanal yang belum terbit yang dicoba lagi.
 	</div>
 
 	{#if post.errorReason}
