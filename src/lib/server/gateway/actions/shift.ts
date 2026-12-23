@@ -346,7 +346,8 @@ const shiftAssign = define({
 			.select({
 				workDate: shiftAssignments.workDate,
 				startTime: shiftAssignments.startTime,
-				endTime: shiftAssignments.endTime
+				endTime: shiftAssignments.endTime,
+				status: shiftAssignments.status
 			})
 			.from(shiftAssignments)
 			.where(
@@ -358,10 +359,14 @@ const shiftAssign = define({
 				)
 			);
 		const clash = neighbours.find((existing) => shiftsOverlap(candidate, existing));
-		if (clash)
+		if (clash) {
+			const existing = `${clockLabel(clash.startTime)}–${clockLabel(clash.endTime)} pada ${dateLabel(clash.workDate)}`;
 			throw new ActionError(
-				`Staf sudah punya shift ${clockLabel(clash.startTime)}–${clockLabel(clash.endTime)} pada ${dateLabel(clash.workDate)} yang bertabrakan. Hapus shift itu dulu atau pilih tanggal lain.`
+				clash.status === 'draf'
+					? `Staf sudah punya shift ${existing} yang bertabrakan. Hapus shift itu dulu atau pilih tanggal lain.`
+					: `Staf sudah punya shift ${existing} yang sudah dirilis dan bertabrakan. Pilih tanggal atau jenis shift lain.`
 			);
+		}
 		const [row] = await db
 			.insert(shiftAssignments)
 			.values({

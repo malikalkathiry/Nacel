@@ -618,6 +618,18 @@ describe('roster: rilis', () => {
 		expect((await month('2026-12')).shifts.every((shift) => shift.status === 'draf')).toBe(true);
 	});
 
+	it('tidak menyuruh menghapus shift dirilis saat penugasan baru bertabrakan dengannya', async () => {
+		const { rina, assign, drafts, release } = await withDrafts('roster-rilis-bentrok');
+		await release(
+			'2026-12',
+			drafts.map((shift) => shift.id)
+		);
+		const clash = await assign(rina, 'Subuh', '2026-12-21');
+		expect(clash.status).toBe(422);
+		expect(clash.data?.message).toContain('sudah dirilis');
+		expect(clash.data?.message).not.toContain('Hapus shift itu');
+	});
+
 	it('membuat shift dirilis hanya baca: tidak bisa dihapus lewat aksi maupun langsung di basis data', async () => {
 		const { t, drafts, release, month } = await withDrafts('roster-rilis-baca');
 		await release(
