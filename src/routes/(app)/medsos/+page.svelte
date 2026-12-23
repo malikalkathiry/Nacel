@@ -15,10 +15,10 @@
 	import Select from '#lib/components/forms/Select.svelte';
 	import SocialPlatformIcon from '#lib/components/koneksi/SocialPlatformIcon.svelte';
 	import ChannelMonitoringSheet from '#lib/components/medsos/ChannelMonitoringSheet.svelte';
+	import PostTargetFields from '#lib/components/medsos/PostTargetFields.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { formatDateTime, posterStatusLabels } from '#lib/format.js';
 	import {
 		formatShortDate,
@@ -113,10 +113,14 @@
 		<span class="flex flex-wrap items-center gap-1.5">
 			{#each postChannels as ch, idx (`${ch.platform}-${ch.displayName}-${idx}`)}
 				<span
-					class="inline-flex items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-xs"
+					class="inline-flex items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-xs {ch.targetStatus ===
+					'gagal'
+						? 'border-destructive/40 text-destructive'
+						: ''}"
 				>
 					<SocialPlatformIcon platform={ch.platform} class="size-3.5 shrink-0" />
 					<span class="truncate">{ch.displayName}</span>
+					{#if ch.targetStatus === 'gagal'}<span>· gagal</span>{/if}
 				</span>
 			{/each}
 		</span>
@@ -557,7 +561,7 @@
 		label="Buat posting"
 		icon={Plus}
 		title="Buat draf posting"
-		description="Menyimpan draf internal. Penjadwalan tetap melalui konfirmasi eksplisit dan tidak mengirim keluar di MVP."
+		description="Menyimpan draf. Posting baru tayang ke kanal setelah kamu menjadwalkannya dan menyetujuinya."
 		action="?/createPost"
 		submitLabel="Simpan draf"
 		startOpen={data.prefillPosterId !== null}
@@ -572,38 +576,11 @@
 					placeholder="Promo Akhir Pekan"
 				/>
 			</Field>
-			<fieldset class="flex flex-col gap-2">
-				<legend class="text-sm font-medium">Kanal target</legend>
-				<div class="flex flex-col gap-1.5 rounded-lg border p-2">
-					{#each data.channels as ch (ch.id)}
-						<label class="flex min-h-11 cursor-pointer items-center gap-2 px-2 text-sm">
-							<input
-								type="checkbox"
-								name="channelIds"
-								value={ch.id}
-								checked={ch.status === 'aktif'}
-								class="size-4"
-							/>
-							<span class="min-w-0 flex-1 truncate">{ch.displayName}</span>
-							<span class="text-xs text-muted-foreground">
-								{socialChannelStatusLabels[ch.status]}{ch.allowSchedulePosts
-									? ''
-									: ' · jadwal nonaktif'}
-							</span>
-						</label>
-					{/each}
-				</div>
-			</fieldset>
-			<Field label="Caption" id="post-caption">
-				<Textarea
-					id="post-caption"
-					name="caption"
-					required
-					maxlength={2200}
-					rows={4}
-					placeholder="Tulis isi posting..."
-				/>
-			</Field>
+			<PostTargetFields
+				channels={data.channels}
+				selected={data.channels.filter((ch) => ch.status === 'aktif').map((ch) => ch.id)}
+				idPrefix="post"
+			/>
 			<Field
 				label="Unggah gambar sendiri (opsional)"
 				id="post-media"
