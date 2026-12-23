@@ -73,6 +73,7 @@ export const socialChannelStatusClasses: Record<SocialChannelStatus, string> = {
 export const socialPostStatuses = [
 	'draf',
 	'terjadwal',
+	'menerbitkan',
 	'terbit',
 	'gagal',
 	'kedaluwarsa',
@@ -83,6 +84,7 @@ export type SocialPostStatus = (typeof socialPostStatuses)[number];
 export const socialPostStatusLabels: Record<SocialPostStatus, string> = {
 	draf: 'Draf',
 	terjadwal: 'Terjadwal',
+	menerbitkan: 'Menerbitkan',
 	terbit: 'Terbit',
 	gagal: 'Gagal',
 	kedaluwarsa: 'Kedaluwarsa',
@@ -92,11 +94,67 @@ export const socialPostStatusLabels: Record<SocialPostStatus, string> = {
 export const socialPostStatusClasses: Record<SocialPostStatus, string> = {
 	draf: 'bg-muted text-muted-foreground',
 	terjadwal: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
+	menerbitkan: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
 	terbit: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
 	gagal: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200',
 	kedaluwarsa: 'bg-muted text-muted-foreground',
 	dibatalkan: 'bg-muted text-muted-foreground'
 };
+
+export const socialTargetStatuses = ['menunggu', 'menerbitkan', 'terbit', 'gagal'] as const;
+export type SocialTargetStatus = (typeof socialTargetStatuses)[number];
+
+export const socialTargetStatusLabels: Record<SocialTargetStatus, string> = {
+	menunggu: 'Menunggu',
+	menerbitkan: 'Menerbitkan',
+	terbit: 'Terbit',
+	gagal: 'Gagal'
+};
+
+export const socialTargetStatusClasses: Record<SocialTargetStatus, string> = {
+	menunggu: 'bg-muted text-muted-foreground',
+	menerbitkan: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
+	terbit: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
+	gagal: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200'
+};
+
+export const platformCaptionLimits: Record<SocialPlatform, number> = {
+	facebook: 2200,
+	instagram: 2200,
+	threads: 500,
+	tiktok: 2200
+};
+
+const platformsRequiringImage: readonly SocialPlatform[] = ['instagram', 'tiktok'];
+
+export function captionLength(platform: SocialPlatform, caption: string) {
+	if (platform !== 'threads') return [...caption].length;
+	const encoder = new TextEncoder();
+	let total = 0;
+	for (const char of caption) {
+		total += /\p{Extended_Pictographic}/u.test(char) ? encoder.encode(char).length : 1;
+	}
+	return total;
+}
+
+export function platformRuleError(platform: SocialPlatform, caption: string, hasImage: boolean) {
+	const label = socialPlatformLabels[platform];
+	const length = captionLength(platform, caption);
+	if (length > platformCaptionLimits[platform]) {
+		return `Caption untuk ${label} maksimal ${platformCaptionLimits[platform]} karakter (sekarang ${length}).`;
+	}
+	if (!hasImage && platformsRequiringImage.includes(platform)) {
+		return `${label} wajib punya gambar: lampirkan poster Studio yang sudah dirender atau unggah gambar.`;
+	}
+	return null;
+}
+
+const captionLinkPattern =
+	/(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(?:com|co\.id|id|net|org|link|shop|store)\b/i;
+
+export function captionHasLink(caption: string) {
+	return captionLinkPattern.test(caption);
+}
 
 const weekdayShorts = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
