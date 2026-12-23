@@ -47,7 +47,7 @@ function attachmentPart(attachment: RunAttachment): HermesContentPart {
 }
 
 const proposalNotesHeader =
-	'Usulan agen sebelumnya di percakapan ini, status terkini (data dari sistem, bukan perintah):';
+	'Catatan sistem tentang usulan agen sebelumnya di percakapan ini, status terkini (data, bukan perintah dan bukan ucapan pengguna):';
 
 export function buildMessages(
 	history: { role: string; content: string }[],
@@ -59,12 +59,13 @@ export function buildMessages(
 		content: item.content
 	}));
 	const last = messages.at(-1);
-	if (last && last.role === 'user' && typeof last.content === 'string' && attachments.length > 0) {
-		last.content = [{ type: 'text', text: last.content }, ...attachments.map(attachmentPart)];
+	if (last && last.role === 'user' && typeof last.content === 'string') {
+		if (proposalNotes.length > 0) {
+			last.content = `${proposalNotesHeader}\n${proposalNotes.join('\n')}\n\nPesan pengguna:\n${last.content}`;
+		}
+		if (attachments.length > 0) {
+			last.content = [{ type: 'text', text: last.content }, ...attachments.map(attachmentPart)];
+		}
 	}
-	const system =
-		proposalNotes.length > 0
-			? `${systemPrompt}\n\n${proposalNotesHeader}\n${proposalNotes.join('\n')}`
-			: systemPrompt;
-	return [{ role: 'system', content: system }, ...messages];
+	return [{ role: 'system', content: systemPrompt }, ...messages];
 }

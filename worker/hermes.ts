@@ -23,10 +23,14 @@ export class HermesHttpError extends Error {
 
 export class HermesProviderError extends Error {
 	readonly detail: string;
+	readonly tokensIn: number | null;
+	readonly tokensOut: number | null;
 
-	constructor(detail: string) {
+	constructor(detail: string, tokensIn: number | null, tokensOut: number | null) {
 		super('Hermes melaporkan galat penyedia model');
 		this.detail = detail;
+		this.tokensIn = tokensIn;
+		this.tokensOut = tokensOut;
 	}
 }
 
@@ -35,7 +39,8 @@ export type ProviderFailure = {
 	circuit: boolean;
 };
 
-const billingWords = /\bcredits?\b|billing|insufficient|exceeded your current quota|spending/i;
+const billingWords =
+	/\bcredits?\b|billing|insufficient[ _](?:credits?|balance|funds|quota)|exceeded your current quota|spending/i;
 const rateLimitWords = /rate.?limit/i;
 
 export function classifyProviderFailure(detail: string): ProviderFailure {
@@ -100,7 +105,8 @@ export function createHermesClient(config: HermesConfig): HermesClient {
 				if (!line.startsWith('data:')) continue;
 				const data = line.slice(5).trim();
 				if (data === '[DONE]') {
-					if (providerFailure !== null) throw new HermesProviderError(providerFailure);
+					if (providerFailure !== null)
+						throw new HermesProviderError(providerFailure, tokensIn, tokensOut);
 					return { text: text.trim() ? text : previous, tokensIn, tokensOut };
 				}
 				const chunk = JSON.parse(data) as StreamChunk;

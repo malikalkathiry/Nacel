@@ -49,7 +49,7 @@ async function loadProposalNotes(pool: pg.Pool, workspaceId: string, runId: stri
 			.reverse()
 			.map(
 				(row) =>
-					`- "${row.summary.replace(/\s+/g, ' ').slice(0, proposalNoteChars)}": ${row.status}`
+					`- "${row.summary.replace(/\s+/g, ' ').replace(/"/g, "'").slice(0, proposalNoteChars)}": ${row.status}`
 			);
 	} catch (error) {
 		console.error('riwayat usulan', runId, (error as Error).message);
@@ -152,6 +152,8 @@ export async function executeRun(input: {
 		else if (error instanceof HermesProviderError) {
 			const failure = classifyProviderFailure(error.detail);
 			errorCode = failure.code;
+			tokensIn = error.tokensIn ?? 0;
+			tokensOut = error.tokensOut ?? 0;
 			pending = '';
 			if (failure.circuit) await openCircuit();
 		} else if (error instanceof HermesHttpError && error.status === 429) {
