@@ -25,6 +25,7 @@ import {
 	workspaces
 } from '../db/schema.js';
 import { cancelWorkspaceRuns } from '../agent/enqueue.js';
+import { escalateAgentRisk } from './agent-risk.js';
 import { appendAudit } from './audit.js';
 import { lockWorkspace } from './lock.js';
 import { payloadHash, policyVersion, requestHash } from './canonical.js';
@@ -247,9 +248,19 @@ export async function submitProposal(
 	});
 	const described = await definition.describe(parsed.data, db);
 	const direct = input.mode === 'direct';
-	const risk = definition.resolveRisk
+	const baseRisk = definition.resolveRisk
 		? await definition.resolveRisk(parsed.data, db, actor)
 		: (definition.riskFor?.(parsed.data) ?? definition.risk);
+	const { risk, reason } =
+		direct || actor.type !== 'agent'
+			? { risk: baseRisk, reason: null }
+			: await escalateAgentRisk({
+					type: definition.type,
+					risk: baseRisk,
+					params: parsed.data,
+					runId: input.runId,
+					db
+				});
 	const status: ProposalStatus = direct
 		? 'disetujui'
 		: risk === 'R1'
@@ -270,7 +281,7 @@ export async function submitProposal(
 			payloadHash: payload,
 			baseVersions,
 			summary: described.summary,
-			impacts: described.impacts,
+			impacts: reason ? [...described.impacts, reason] : described.impacts,
 			status,
 			runId: input.runId ?? null,
 			expiresAt: sql`now() + interval '24 hours'`,
@@ -521,6 +532,25 @@ export async function executeProposal(
 		});
 		return { kind: 'failed', proposal: toView(updated) };
 	}
+}
+
+export async function retryProposal(
+	db: Database,
+	context: GatewayContext,
+	proposalId: string
+): Promise<GatewayOutcome> {
+	if (context.actor.type !== 'user')
+		return reject('forbidden', 'Hanya pengguna yang bisa menjalankan ulang usulan.');
+	const workspace = await lockWorkspace(db, context.workspaceId, 'share');
+	const loaded = await loadProposal(db, proposalId);
+	if (!loaded) return reject('not_found', 'Usulan tidak ditemukan.');
+	if (loaded.row.status !== 'disetujui') {
+		return reject('bad_state', 'Usulan ini tidak perlu dijalankan ulang.');
+	}
+	if (loaded.row.proposerType === 'agent' && workspace.agentPaused) {
+		return reject('agent_paused', 'Agen sedang dijeda. Lanjutkan agen sebelum menjalankan ulang.');
+	}
+	return executeProposal(db, context, proposalId);
 }
 
 export async function cancelProposal(

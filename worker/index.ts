@@ -155,6 +155,7 @@ export async function startWorker(options: WorkerOptions) {
 		await pool.query('SELECT reap_stale_agent_runs()');
 		await pool.query('SELECT reap_stale_posters()');
 		await pool.query('SELECT reap_stale_social_posts()');
+		await pool.query('SELECT sweep_expired_proposals()');
 		await recordHeartbeat();
 	};
 	await recordHeartbeat().catch(() => undefined);
