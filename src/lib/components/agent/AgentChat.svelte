@@ -51,6 +51,7 @@
 	let hiding = $state(false);
 	const runActive = $derived(data.run?.status === 'antre' || data.run?.status === 'berjalan');
 	const blocked = $derived(data.agentPaused || data.circuitSeconds > 0);
+	const cannotSend = $derived(blocked || runActive);
 
 	const failureMessages: Record<string, string> = {
 		waktu_habis: 'Agen terlalu lama menjawab dan dihentikan. Coba pesan yang lebih singkat.',
@@ -167,7 +168,7 @@
 		sending = true;
 		formError = null;
 		const body = new FormData();
-		const startNewThread = fresh || runActive;
+		const startNewThread = fresh;
 		body.set('prompt', draft);
 		body.set('threadId', startNewThread ? '' : (data.threadId ?? ''));
 		for (const file of files) body.append('files', file);
@@ -262,7 +263,7 @@
 	function sendOnEnter(event: KeyboardEvent) {
 		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
 		event.preventDefault();
-		if (sending || blocked || !draft.trim()) return;
+		if (sending || cannotSend || !draft.trim()) return;
 		(event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
 	}
 
@@ -611,6 +612,12 @@
 		</ul>
 	{/if}
 
+	{#if runActive}
+		<p class="shrink-0 px-3 text-xs text-muted-foreground" role="status">
+			Agen masih bekerja. Pesanmu bisa dikirim setelah selesai.
+		</p>
+	{/if}
+
 	<form
 		onsubmit={send}
 		class="flex shrink-0 flex-wrap items-end gap-1 rounded-3xl border bg-background p-2 focus-within:ring-2 focus-within:ring-ring"
@@ -641,7 +648,7 @@
 			type="submit"
 			size="icon"
 			class="size-10 shrink-0 rounded-full"
-			disabled={sending || blocked || !draft.trim()}
+			disabled={sending || cannotSend || !draft.trim()}
 		>
 			<ArrowUp class="size-5" />
 			<span class="sr-only">Kirim</span>
