@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createAccount } from '../../scripts/lib/account.ts';
 import { isCrossSiteMutation, isJsonRequest } from '../../src/lib/server/auth/request.ts';
 import { hashPassword, verifyPassword } from '../../src/lib/server/auth/password.ts';
 import {
@@ -178,6 +179,36 @@ describe('login email dan kata sandi', () => {
 				allowDemo: true
 			})
 		).toBeNull();
+	});
+
+	it('akun baru dari skrip admin bukan demo dan login ke workspace-nya sendiri', async () => {
+		const email = `pemilik-${crypto.randomUUID()}@example.invalid`;
+		const password = newToken();
+		const created = await createAccount(admin, app, {
+			email,
+			name: 'Pemilik Uji',
+			workspaceName: 'Usaha Uji',
+			slug: `usaha-${crypto.randomUUID().slice(0, 8)}`,
+			password
+		});
+		const issued = await loginWithPassword(app, {
+			email,
+			password,
+			userAgent: 'vitest',
+			allowDemo: false
+		});
+		const session = (await resolveSession(app, issued!.token))!;
+		expect(session).toMatchObject({ workspaceId: created.workspaceId, isDemo: false });
+
+		await expect(
+			createAccount(admin, app, {
+				email: `pendek-${crypto.randomUUID()}@example.invalid`,
+				name: 'Pendek',
+				workspaceName: 'Pendek',
+				slug: `pendek-${crypto.randomUUID().slice(0, 8)}`,
+				password: 'pendek'
+			})
+		).rejects.toThrow('minimal');
 	});
 
 	it('pengguna tanpa kredensial tidak bisa login dengan kata sandi', async () => {
