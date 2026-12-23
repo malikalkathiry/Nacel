@@ -1,7 +1,12 @@
 import type pg from 'pg';
 import { runTimeoutMs, runTokenTtlSeconds } from '../src/lib/server/agent/limits.ts';
 import { hashRunToken, newRunToken } from '../src/lib/server/agent/run-token.ts';
-import { HermesHttpError, type HermesClient } from './hermes.ts';
+import {
+	classifyProviderFailure,
+	HermesHttpError,
+	HermesProviderError,
+	type HermesClient
+} from './hermes.ts';
 import { buildMessages, type RunAttachment } from './prompt.ts';
 
 export type RunTiming = {
@@ -81,6 +86,9 @@ export async function executeRun(input: {
 	};
 	const flusher = setInterval(() => void flush().catch(() => undefined), timing.flushMs);
 
+	const openCircuit = () =>
+		pool.query('SELECT open_agent_circuit($1)', [timing.circuitSeconds]).catch(() => undefined);
+
 	let status: 'selesai' | 'gagal' = 'gagal';
 	let errorCode: string | null = 'hermes_gagal';
 	let finalText: string | null = null;
@@ -109,11 +117,14 @@ export async function executeRun(input: {
 	} catch (error) {
 		if (abortReason === 'timeout') errorCode = 'waktu_habis';
 		else if (abortReason === 'cancelled') errorCode = 'dihentikan';
-		else if (error instanceof HermesHttpError && error.status === 429) {
+		else if (error instanceof HermesProviderError) {
+			const failure = classifyProviderFailure(error.detail);
+			errorCode = failure.code;
+			pending = '';
+			if (failure.circuit) await openCircuit();
+		} else if (error instanceof HermesHttpError && error.status === 429) {
 			errorCode = 'penyedia_penuh';
-			await pool
-				.query('SELECT open_agent_circuit($1)', [timing.circuitSeconds])
-				.catch(() => undefined);
+			await openCircuit();
 		}
 	} finally {
 		clearTimeout(timeout);
