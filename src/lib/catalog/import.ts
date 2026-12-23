@@ -4,6 +4,11 @@ import {
 	parseDelimitedText,
 	type ParsedTable
 } from '../sales/import.js';
+import {
+	channelKindLabels,
+	isValidChannelValue,
+	normalizeChannelValue
+} from '../contact-channels.js';
 import { isRealDate } from '../shift/times.js';
 
 export { MAX_IMPORT_BYTES, MAX_IMPORT_ROWS, parseDelimitedText };
@@ -20,9 +25,12 @@ export const PRODUCT_CSV_TEMPLATE =
 	'TH-002,Teh Melati 100g,kotak,18000,15,3,10,,,\n';
 
 export const SUPPLIER_CSV_TEMPLATE =
-	'Nama Pemasok,Telepon,Email,Alamat,Lama Pengiriman (hari),Catatan\n' +
-	'PT Sumber Kopi,081234567890,order@sumberkopi.id,Jl. Merdeka 10 Bandung,3,Kirim tiap Selasa\n' +
-	'CV Teh Nusantara,+628198765432,sales@tehnusantara.id,Jl. Solo 5 Semarang,5,\n';
+	'Nama Pemasok,Nomor WhatsApp,Email,Instagram,TikTok,Alamat,Lama Pengiriman (hari),Catatan\n' +
+	'PT Sumber Kopi,081234567890,order@sumberkopi.id,sumberkopi,,Jl. Merdeka 10 Bandung,3,Kirim tiap Selasa\n' +
+	'CV Teh Nusantara,+628198765432,sales@tehnusantara.id,,tehnusantara,Jl. Solo 5 Semarang,5,\n';
+
+export const supplierSocialColumns = ['instagram', 'facebook', 'threads', 'tiktok'] as const;
+type SupplierSocialColumn = (typeof supplierSocialColumns)[number];
 
 export type DuplicateImportMode = 'skip' | 'update';
 
@@ -46,7 +54,7 @@ export type SupplierColumnMapping = {
 	address: string;
 	leadTimeDays: string;
 	notes: string;
-};
+} & Record<SupplierSocialColumn, string>;
 
 export type ParsedProductImportRow = {
 	rowNo: number;
@@ -70,7 +78,7 @@ export type ParsedSupplierImportRow = {
 	address: string | null;
 	leadTimeDays: number | null;
 	notes: string | null;
-};
+} & Partial<Record<SupplierSocialColumn, string | null>>;
 
 export type PreviewImportRow<T> = {
 	rowNo: number;
@@ -137,7 +145,11 @@ export function suggestSupplierColumnMapping(headers: string[]): SupplierColumnM
 		email: findHeader(headers, [/email/, /e-mail/, /surel/]),
 		address: findHeader(headers, [/alamat/, /address/]),
 		leadTimeDays: findHeader(headers, [/lama\s*pengiriman/, /lead\s*time/, /hari\s*kirim/]),
-		notes: findHeader(headers, [/catatan/, /notes?/, /keterangan/])
+		notes: findHeader(headers, [/catatan/, /notes?/, /keterangan/]),
+		instagram: findHeader(headers, [/instagram/, /^ig$/]),
+		facebook: findHeader(headers, [/facebook/, /^fb$/]),
+		threads: findHeader(headers, [/threads/]),
+		tiktok: findHeader(headers, [/tiktok/, /tik\s*tok/])
 	};
 }
 
@@ -430,7 +442,7 @@ export function parseSupplierImportRows(
 					rowNo,
 					status: 'galat',
 					label,
-					error: 'Format telepon tidak valid (mis. 08123456789).',
+					error: 'Format nomor WhatsApp tidak valid (mis. 08123456789).',
 					data: null
 				};
 			}
@@ -459,6 +471,23 @@ export function parseSupplierImportRows(
 			leadTimeDays = Number(leadCell.value);
 		}
 
+		const socials: Partial<Record<SupplierSocialColumn, string | null>> = {};
+		for (const kind of supplierSocialColumns) {
+			if (!mapping[kind]) continue;
+			const raw = cellValue(table.headers, cells, mapping[kind]).value;
+			const value = raw ? normalizeChannelValue(kind, raw) : null;
+			if (value && !isValidChannelValue(kind, value)) {
+				return {
+					rowNo,
+					status: 'galat',
+					label,
+					error: `Akun ${channelKindLabels[kind]} tidak valid (huruf, angka, titik, garis bawah).`,
+					data: null
+				};
+			}
+			socials[kind] = value;
+		}
+
 		const isExisting = existingNames.has(nameKey);
 		return {
 			rowNo,
@@ -472,7 +501,8 @@ export function parseSupplierImportRows(
 				email,
 				address: addrCell.value || null,
 				leadTimeDays,
-				notes: notesCell.value ? notesCell.value.slice(0, 1000) : null
+				notes: notesCell.value ? notesCell.value.slice(0, 1000) : null,
+				...socials
 			}
 		};
 	});
