@@ -33,10 +33,18 @@ export function channelParams(params: Record<string, string>) {
 	return channels;
 }
 
-export function withoutChannelInputs(params: Record<string, string>) {
+export function sourceParam(params: Record<string, string>) {
+	if ((params.source ?? '') === (params.sourceBefore ?? '')) return {};
+	return { source: params.source ?? null };
+}
+
+export function withoutPersonInputs(params: Record<string, string>) {
 	return Object.fromEntries(
 		Object.entries(params).filter(
-			([key]) => !extraChannelKinds.some((kind) => key === kind || key === `${kind}Before`)
+			([key]) =>
+				key !== 'source' &&
+				key !== 'sourceBefore' &&
+				!extraChannelKinds.some((kind) => key === kind || key === `${kind}Before`)
 		)
 	);
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import ChannelButtons from '#lib/components/contacts/ChannelButtons.svelte';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
@@ -18,6 +19,7 @@
 		type SalesChannel,
 		type SalesOrderStatus
 	} from '#lib/sales/orders.js';
+	import { channelKindLabels, type ChannelKind } from '#lib/contact-channels.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -133,8 +135,31 @@
 		<p class="text-sm">
 			{order.buyerName}
 			{#if order.buyerPhone}· {order.buyerPhone}{/if}
-			{#if order.buyerHandle}· @{order.buyerHandle}{/if}
+			{#if order.buyerHandle}
+				{@const kind = order.buyerHandleKind as ChannelKind | null}
+				{@const plain = kind === 'whatsapp' || kind === 'telepon' || kind === 'email'}
+				· {kind ? `${channelKindLabels[kind]}: ` : ''}{plain ? '' : '@'}{order.buyerHandle.replace(
+					/^@+/,
+					''
+				)}
+			{/if}
 		</p>
+		{#if order.buyerHandle && order.buyerHandleKind && !order.buyerCensored}
+			<div class="flex flex-wrap gap-1">
+				<ChannelButtons
+					name={order.buyerName}
+					channels={[
+						{
+							id: order.id,
+							kind: order.buyerHandleKind as ChannelKind,
+							value: order.buyerHandle,
+							primary: true,
+							verified: true
+						}
+					]}
+				/>
+			</div>
+		{/if}
 		{#if order.buyerCensored}
 			<p class="text-xs text-amber-800 dark:text-amber-200">
 				Pembeli tersensor — tidak digabung otomatis ke kontak.

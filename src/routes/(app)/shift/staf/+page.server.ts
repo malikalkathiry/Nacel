@@ -1,4 +1,9 @@
-import { handleUserForm, normalizePhone } from '#lib/server/gateway/form.js';
+import {
+	channelParams,
+	handleUserForm,
+	normalizePhone,
+	withoutPersonInputs
+} from '#lib/server/gateway/form.js';
 import { listStaff } from '#lib/server/shift/read.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -12,7 +17,8 @@ export const actions: Actions = {
 			event,
 			'staff.create',
 			({ phone, ...rest }) => ({
-				...rest,
+				...withoutPersonInputs(rest),
+				...channelParams(rest),
 				...(phone ? { phoneE164: normalizePhone(phone) } : {})
 			}),
 			{ phoneE164: 'phone' }
@@ -21,13 +27,15 @@ export const actions: Actions = {
 		handleUserForm(
 			event,
 			'staff.update',
-			({ staffId, version, name, phone, roleTitle, notes }) => ({
+			({ staffId, version, name, phone, email, roleTitle, notes, ...rest }) => ({
 				staffId,
 				version: Number(version),
 				name,
 				phoneE164: phone ? normalizePhone(phone) : null,
+				email: email ?? null,
 				roleTitle: roleTitle ?? null,
-				notes: notes ?? null
+				notes: notes ?? null,
+				...channelParams(rest)
 			}),
 			{ phoneE164: 'phone' }
 		),

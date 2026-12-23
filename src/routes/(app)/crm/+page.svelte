@@ -6,7 +6,9 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
 	import Users from '@lucide/svelte/icons/users';
-	import DesignServiceIcon from '#lib/components/koneksi/DesignServiceIcon.svelte';
+	import ChannelButtons from '#lib/components/contacts/ChannelButtons.svelte';
+	import ChannelFields from '#lib/components/contacts/ChannelFields.svelte';
+	import SourceSelect from '#lib/components/contacts/SourceSelect.svelte';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
@@ -14,6 +16,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
+	import { channelKindLabels, sourceLabel } from '#lib/contact-channels.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -92,26 +95,25 @@
 						<div class="flex min-w-0 flex-col gap-0.5">
 							<span class="font-medium">{contact.name}</span>
 							<span class="text-xs text-muted-foreground">
-								{[contact.businessName, contact.organizationName, contact.phoneE164, contact.email]
+								{[
+									contact.businessName,
+									contact.organizationName,
+									contact.phoneE164,
+									contact.email,
+									sourceLabel(contact.source),
+									...contact.channels
+										.filter((channel) => !channel.verified)
+										.map(
+											(channel) =>
+												`${channelKindLabels[channel.kind]} ${channel.value} (perlu dicek)`
+										)
+								]
 									.filter(Boolean)
 									.join(' · ') || 'Tanpa detail'}
 							</span>
 						</div>
 						<div class="flex flex-wrap gap-1">
-							{#if contact.phoneE164}
-								{@const waDigits = contact.phoneE164.replace(/\D/g, '')}
-								<Button
-									href={`https://wa.me/${waDigits}`}
-									target="_blank"
-									rel="noopener noreferrer"
-									variant="ghost"
-									size="sm"
-									class="h-11"
-								>
-									<DesignServiceIcon service="whatsapp" class="size-4" />
-									Chat WA
-								</Button>
-							{/if}
+							<ChannelButtons channels={contact.channels} name={contact.name} />
 							{#if data.archived}
 								{@render restoreContact(contact)}
 							{:else}
@@ -148,9 +150,8 @@
 			<Field label="Email (opsional)" id="email-kontak">
 				<Input id="email-kontak" name="email" type="email" maxlength={254} />
 			</Field>
-			<Field label="Sumber (opsional)" id="sumber-kontak" hint="Contoh: Instagram, rekomendasi.">
-				<Input id="sumber-kontak" name="source" maxlength={80} />
-			</Field>
+			<ChannelFields idPrefix="kontak-baru" />
+			<SourceSelect id="sumber-kontak" />
 			{#if data.organizations.length > 0}
 				<Field label="Organisasi (opsional)" id="organisasi-kontak">
 					<Select id="organisasi-kontak" name="organizationId">
@@ -216,14 +217,8 @@
 					value={contact.email ?? ''}
 				/>
 			</Field>
-			<Field label="Sumber (opsional)" id={`sumber-${contact.id}`}>
-				<Input
-					id={`sumber-${contact.id}`}
-					name="source"
-					maxlength={80}
-					value={contact.source ?? ''}
-				/>
-			</Field>
+			<ChannelFields idPrefix={`kontak-${contact.id}`} channels={contact.channels} />
+			<SourceSelect id={`sumber-${contact.id}`} value={contact.source} />
 			{#if data.organizations.length > 0 || contact.organizationId}
 				<Field label="Organisasi (opsional)" id={`organisasi-${contact.id}`}>
 					<Select

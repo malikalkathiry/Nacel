@@ -20,6 +20,7 @@ export const actions: Actions = {
 					buyerName,
 					buyerPhone,
 					buyerHandle,
+					buyerHandleKind,
 					orderedOn,
 					targetOn,
 					note
@@ -35,6 +36,7 @@ export const actions: Actions = {
 					buyerName,
 					buyerPhone,
 					buyerHandle,
+					buyerHandleKind,
 					orderedOn,
 					targetOn,
 					note,

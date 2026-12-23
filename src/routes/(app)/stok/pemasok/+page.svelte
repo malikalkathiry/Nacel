@@ -1,6 +1,8 @@
 <script lang="ts">
 	import Plus from '@lucide/svelte/icons/plus';
 	import Truck from '@lucide/svelte/icons/truck';
+	import ChannelButtons from '#lib/components/contacts/ChannelButtons.svelte';
+	import ChannelFields from '#lib/components/contacts/ChannelFields.svelte';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
@@ -55,7 +57,7 @@
 			<thead class="border-b bg-muted/40 text-xs text-muted-foreground">
 				<tr>
 					<th class="px-4 py-3 font-medium">Nama pemasok</th>
-					<th class="px-4 py-3 font-medium">Telepon</th>
+					<th class="px-4 py-3 font-medium">Nomor WhatsApp</th>
 					<th class="px-4 py-3 font-medium">Email</th>
 					<th class="px-4 py-3 font-medium">Lama pengiriman</th>
 					<th class="px-4 py-3 font-medium">Harga produk</th>
@@ -99,11 +101,12 @@
 								{/if}
 							</td>
 							<td class="px-4 py-3 text-right">
-								{#if data.products.length > 0}
-									{@render setPrice(supplier)}
-								{:else}
-									<span class="text-xs text-muted-foreground">—</span>
-								{/if}
+								<div class="flex flex-wrap items-center justify-end gap-1">
+									<ChannelButtons channels={supplier.channels} name={supplier.name} />
+									{#if data.products.length > 0}
+										{@render setPrice(supplier)}
+									{/if}
+								</div>
 							</td>
 						</tr>
 					{/each}
@@ -140,11 +143,12 @@
 							{price.unit}
 						</span>
 					{/each}
-					{#if data.products.length > 0}
-						<div class="pt-1">
+					<div class="flex flex-wrap gap-1 pt-1">
+						<ChannelButtons channels={supplier.channels} name={supplier.name} />
+						{#if data.products.length > 0}
 							{@render setPrice(supplier)}
-						</div>
-					{/if}
+						{/if}
+					</div>
 				</li>
 			{/each}
 		</ul>
@@ -164,12 +168,13 @@
 			<Field label="Nama pemasok" id="nama-pemasok">
 				<Input id="nama-pemasok" name="name" required maxlength={120} />
 			</Field>
-			<Field label="Nomor telepon (opsional)" id="telp-pemasok">
-				<Input id="telp-pemasok" name="phone" inputmode="tel" placeholder="0812 3456 7890" />
+			<Field label="Nomor WhatsApp (opsional)" id="telp-pemasok" hint="Contoh: 0812 3456 7890">
+				<Input id="telp-pemasok" name="phone" type="tel" inputmode="tel" />
 			</Field>
 			<Field label="Email (opsional)" id="email-pemasok">
 				<Input id="email-pemasok" name="email" type="email" maxlength={254} />
 			</Field>
+			<ChannelFields idPrefix="pemasok-baru" />
 			<Field label="Lama pengiriman, hari (opsional)" id="lead-pemasok">
 				<Input id="lead-pemasok" name="leadTimeDays" inputmode="numeric" pattern="\d{'{1,3}'}" />
 			</Field>

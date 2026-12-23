@@ -111,6 +111,7 @@ export async function getSalesOrder(db: Database, orderId: string) {
 			buyerName: salesOrders.buyerName,
 			buyerPhone: salesOrders.buyerPhone,
 			buyerHandle: salesOrders.buyerHandle,
+			buyerHandleKind: salesOrders.buyerHandleKind,
 			buyerCensored: salesOrders.buyerCensored,
 			status: salesOrders.status,
 			totalIdr: salesOrders.totalIdr,

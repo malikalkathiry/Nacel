@@ -482,3 +482,51 @@ describe('deal: risiko agen dan nilai rupiah', () => {
 		expect(await t.run(listDeals)).toHaveLength(0);
 	});
 });
+
+describe('kontak: kanal dan sumber dari formulir', () => {
+	it('menyimpan kanal lain, mempertahankan sumber lama yang tidak diubah, dan menghapus kanal yang dikosongkan', async () => {
+		const { t, contact } = await withContact('crm-kanal');
+		await database.admin.query(
+			"UPDATE contacts SET source = 'pameran Jakarta 2025' WHERE id = $1",
+			[contact.id]
+		);
+		const kept = await t.submit(crmActions.updateContact, {
+			contactId: contact.id,
+			version: String(contact.version),
+			name: 'Sari',
+			phone: '0812 3456 7890',
+			source: 'pameran Jakarta 2025',
+			sourceBefore: 'pameran Jakarta 2025',
+			instagram: '@Warung.Sari'
+		});
+		expect(kept.done).toContain('Sari');
+		const [withChannel] = await t.run((db) => listContacts(db));
+		expect(withChannel.source).toBe('pameran Jakarta 2025');
+		expect(withChannel.channels.map((channel) => [channel.kind, channel.value])).toEqual(
+			expect.arrayContaining([['instagram', 'warung.sari']])
+		);
+
+		const cleared = await t.submit(crmActions.updateContact, {
+			contactId: contact.id,
+			version: String(withChannel.version),
+			name: 'Sari',
+			phone: '0812 3456 7890',
+			source: 'rekomendasi',
+			sourceBefore: 'pameran Jakarta 2025',
+			instagramBefore: 'warung.sari'
+		});
+		expect(cleared.done).toContain('Sari');
+		const [after] = await t.run((db) => listContacts(db));
+		expect(after.source).toBe('rekomendasi');
+		expect(after.channels.map((channel) => channel.kind).sort()).toEqual(['whatsapp']);
+
+		const invalid = await t.submit(crmActions.updateContact, {
+			contactId: contact.id,
+			version: String(after.version),
+			name: 'Sari',
+			telepon: 'kantor'
+		});
+		expect(invalid.status).toBe(400);
+		expect(invalid.data?.fields).toEqual(['telepon']);
+	});
+});
