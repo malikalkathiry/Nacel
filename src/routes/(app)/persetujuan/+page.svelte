@@ -76,7 +76,7 @@
 							<h3 class="text-base font-medium">{proposal.summary}</h3>
 							<p class="text-sm text-muted-foreground">
 								Kamu sudah menyetujui usulan ini, tetapi aksinya belum selesai dijalankan. Coba
-								jalankan ulang sebelum {formatDateTime(proposal.expiresAt)}.
+								jalankan ulang; kalau masa berlakunya sudah lewat, usulan ditandai kedaluwarsa.
 							</p>
 						</div>
 						<ProposalParams actionType={proposal.actionType} params={proposal.params} />

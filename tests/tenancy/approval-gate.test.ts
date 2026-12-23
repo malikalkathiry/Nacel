@@ -366,6 +366,23 @@ describe('C1: usulan kedaluwarsa', () => {
 		expect(again.rows[0].swept).toBe(0);
 	});
 
+	it('usulan lewat waktu yang belum disapu tetap tampil sebagai kedaluwarsa', async () => {
+		const t = await tenant('sweep-asleep');
+		const { runId } = await t.startRun();
+		const staff = await t.makeStaff('Nana');
+		const waiting = expectPending(
+			await t.asAgent(runId, 'staff.archive', { staffId: staff, version: 1 })
+		);
+		await expireProposal(t, waiting.id);
+
+		const overview = await t.overview();
+		expect(overview.pending).toHaveLength(0);
+		expect(overview.recent).toContainEqual(
+			expect.objectContaining({ id: waiting.id, status: 'kedaluwarsa' })
+		);
+		expect(overview.recent.every((row) => row.updatedAt instanceof Date)).toBe(true);
+	});
+
 	it('hanya fungsi sapu yang boleh dipakai worker, bukan aplikasi', async () => {
 		await expect(database.app.query('SELECT sweep_expired_proposals()')).rejects.toThrow();
 	});

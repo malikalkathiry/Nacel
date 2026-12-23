@@ -79,26 +79,34 @@ export async function approvalsOverview(db: Database) {
 		.where(stuckNow)
 		.orderBy(proposals.decidedAt);
 
+	const expiredUnswept = sql`${proposals.status} = 'menunggu' AND ${proposals.expiresAt} <= now()`;
 	const recent = await db
 		.select({
 			id: proposals.id,
 			summary: proposals.summary,
-			status: proposals.status,
+			status: sql<string>`CASE WHEN ${expiredUnswept} THEN 'kedaluwarsa' ELSE ${proposals.status} END`,
 			error: proposals.error,
-			updatedAt: proposals.updatedAt
+			updatedAt:
+				sql<Date>`CASE WHEN ${expiredUnswept} THEN ${proposals.expiresAt} ELSE ${proposals.updatedAt} END`.mapWith(
+					proposals.updatedAt
+				)
 		})
 		.from(proposals)
 		.where(
-			inArray(proposals.status, [
+			sql`${inArray(proposals.status, [
 				'berhasil',
 				'gagal',
 				'ditolak',
 				'kedaluwarsa',
 				'digantikan',
 				'dibatalkan'
-			])
+			])} OR (${expiredUnswept})`
 		)
-		.orderBy(desc(proposals.updatedAt))
+		.orderBy(
+			desc(
+				sql`CASE WHEN ${expiredUnswept} THEN ${proposals.expiresAt} ELSE ${proposals.updatedAt} END`
+			)
+		)
 		.limit(10);
 
 	const [workspace] = await db.select({ agentPaused: workspaces.agentPaused }).from(workspaces);
