@@ -3,6 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { dealStageLabels, dealStages } from '../../../crm/deals.js';
 import { leadStatusLabels, leadStatuses } from '../../../crm/leads.js';
+import { resolveContactAddress, setPrimaryChannels, splitChannels } from '../../channels.js';
 import { config } from '../../config.js';
 import type { Database } from '../../db/context.js';
 import { contacts, deals, leads, organizations } from '../../db/schema.js';
@@ -10,7 +11,9 @@ import { executeComposioTool } from '../../medsos/managed-oauth.js';
 import { hasSecret } from '../../vault/index.js';
 import { ActionError, type ActionDefinition } from '../types.js';
 import {
+	contactSource,
 	define,
+	extraChannelFields,
 	nullableText,
 	optionalText,
 	phoneE164,
@@ -56,9 +59,10 @@ const contactCreate = define({
 			businessName: optionalText(120),
 			phoneE164: phoneE164.optional(),
 			email: z.email().max(254).optional(),
-			source: optionalText(80),
+			source: contactSource.optional(),
 			notes: optionalText(1000),
-			organizationId: z.uuid().optional()
+			organizationId: z.uuid().optional(),
+			...extraChannelFields
 		})
 		.strict(),
 	describe: (params) => ({
@@ -68,10 +72,21 @@ const contactCreate = define({
 	baseTargets: (params) =>
 		params.organizationId ? [{ table: 'organizations', id: params.organizationId }] : [],
 	execute: async (db, params, context) => {
+		const { fields, channels } = splitChannels(params);
 		const [row] = await db
 			.insert(contacts)
-			.values({ workspaceId: context.workspaceId, ...params, ...provenance(context) })
+			.values({ workspaceId: context.workspaceId, ...fields, ...provenance(context) })
 			.returning({ id: contacts.id, name: contacts.name, version: contacts.version });
+		await setPrimaryChannels(
+			db,
+			context,
+			{ contactId: row.id },
+			{
+				whatsapp: fields.phoneE164,
+				email: fields.email,
+				...channels
+			}
+		);
 		return { entityType: 'contact', entityId: row.id, before: null, after: row };
 	}
 });
@@ -198,9 +213,10 @@ const contactUpdate = define({
 			businessName: nullableText(120),
 			phoneE164: phoneE164.nullable().optional(),
 			email: z.email().max(254).nullable().optional(),
-			source: nullableText(80),
+			source: contactSource.nullable().optional(),
 			notes: nullableText(1000),
-			organizationId: z.uuid().nullable().optional()
+			organizationId: z.uuid().nullable().optional(),
+			...extraChannelFields
 		})
 		.strict(),
 	baseTargets: (params) => [
@@ -220,7 +236,8 @@ const contactUpdate = define({
 		};
 	},
 	execute: async (db, params, context) => {
-		const { contactId, version, ...changes } = params;
+		const { contactId, version, ...rest } = params;
+		const { fields: changes, channels } = splitChannels(rest);
 		const [before] = await db
 			.select({ version: contacts.version, archivedAt: contacts.archivedAt })
 			.from(contacts)
@@ -236,11 +253,21 @@ const contactUpdate = define({
 			.update(contacts)
 			.set({ ...patch, version: sql`${contacts.version} + 1`, updatedAt: sql`now()` })
 			.where(and(eq(contacts.workspaceId, context.workspaceId), eq(contacts.id, contactId)));
+		await setPrimaryChannels(
+			db,
+			context,
+			{ contactId },
+			{
+				whatsapp: changes.phoneE164,
+				email: changes.email,
+				...channels
+			}
+		);
 		return {
 			entityType: 'contact',
 			entityId: contactId,
 			before: { version },
-			after: { version: version + 1, changed: Object.keys(patch) }
+			after: { version: version + 1, changed: [...Object.keys(patch), ...Object.keys(channels)] }
 		};
 	}
 });
@@ -336,8 +363,9 @@ const leadCreate = define({
 			businessName: optionalText(120),
 			phoneE164: phoneE164.optional(),
 			email: z.email().max(254).optional(),
-			source: optionalText(80),
-			notes: optionalText(1000)
+			source: contactSource.optional(),
+			notes: optionalText(1000),
+			...extraChannelFields
 		})
 		.strict(),
 	describe: (params) => ({
@@ -345,10 +373,21 @@ const leadCreate = define({
 		impacts: ['Membuat satu lead baru berstatus Baru. Belum menjadi kontak.']
 	}),
 	execute: async (db, params, context) => {
+		const { fields, channels } = splitChannels(params);
 		const [row] = await db
 			.insert(leads)
-			.values({ workspaceId: context.workspaceId, ...params, ...provenance(context) })
+			.values({ workspaceId: context.workspaceId, ...fields, ...provenance(context) })
 			.returning({ id: leads.id, name: leads.name, version: leads.version });
+		await setPrimaryChannels(
+			db,
+			context,
+			{ leadId: row.id },
+			{
+				whatsapp: fields.phoneE164,
+				email: fields.email,
+				...channels
+			}
+		);
 		return { entityType: 'lead', entityId: row.id, before: null, after: row };
 	}
 });
@@ -547,6 +586,18 @@ const leadConvert = define({
 				...provenance(context)
 			})
 			.returning({ id: contacts.id });
+		const prov = provenance(context);
+		await db.execute(sql`
+			INSERT INTO contact_identities (
+				workspace_id, contact_id, channel, handle, verified, is_primary,
+				created_by_type, created_by_id, created_by_proposal_id
+			)
+			SELECT workspace_id, ${contact.id}, channel, handle, verified, is_primary,
+				${prov.createdByType}, ${prov.createdById}, ${prov.createdByProposalId}
+			FROM contact_identities
+			WHERE workspace_id = ${context.workspaceId} AND lead_id = ${params.leadId}
+			ON CONFLICT DO NOTHING
+		`);
 		const [deal] = params.dealTitle
 			? await db
 					.insert(deals)
@@ -587,19 +638,47 @@ const whatsappSend = define({
 	risk: 'R2',
 	schema: z
 		.object({
-			toNumber: phoneE164,
+			toNumber: phoneE164.optional(),
+			contactId: z.uuid().optional(),
+			channelId: z.uuid().optional(),
 			message: z.string().trim().min(1).max(2000),
 			phoneNumberId: z.string().trim().min(1).max(60).optional()
 		})
-		.strict(),
-	describe: (params) => ({
-		summary: `Kirim pesan WhatsApp ke ${params.toNumber}`,
-		impacts: [
-			'Mengirim pesan WhatsApp keluar melalui akun WhatsApp Business yang terhubung di Koneksi.',
-			'Penerima akan menerima pesan ini secara langsung setelah disetujui.'
-		]
-	}),
+		.strict()
+		.refine((params) => Boolean(params.toNumber) !== Boolean(params.contactId), {
+			path: ['contactId']
+		})
+		.refine((params) => !params.channelId || params.contactId, { path: ['channelId'] }),
+	baseTargets: (params) => (params.contactId ? [{ table: 'contacts', id: params.contactId }] : []),
+	describe: async (params, db) => {
+		const contact = params.contactId
+			? await resolveContactAddress(db, null, params.contactId, 'whatsapp', params.channelId)
+			: null;
+		const target = contact
+			? `${contact.name} (${contact.address ?? 'belum ada nomor WhatsApp'})`
+			: (params.toNumber ?? 'kontak tidak ditemukan');
+		return {
+			summary: `Kirim pesan WhatsApp ke ${target}`,
+			impacts: [
+				'Mengirim pesan WhatsApp keluar melalui akun WhatsApp Business yang terhubung di Koneksi.',
+				'Penerima akan menerima pesan ini secara langsung setelah disetujui.'
+			]
+		};
+	},
 	execute: async (db, params, context) => {
+		const contact = params.contactId
+			? await resolveContactAddress(
+					db,
+					context.workspaceId,
+					params.contactId,
+					'whatsapp',
+					params.channelId
+				)
+			: null;
+		if (params.contactId && !contact) throw new ActionError('Kontak tidak ditemukan');
+		const destination = contact ? contact.address : params.toNumber;
+		if (!destination || !phoneE164.safeParse(destination).success)
+			throw new ActionError('Kontak ini belum punya nomor WhatsApp yang valid');
 		const apiKey = config.oauthEnv.COMPOSIO_API_KEY;
 		if (!apiKey) throw new ActionError('Layanan OAuth Composio belum dikonfigurasi di server');
 		const connected = await hasSecret(db, {
@@ -611,7 +690,7 @@ const whatsappSend = define({
 				'WhatsApp Business belum terhubung. Hubungkan di menu Koneksi terlebih dahulu.'
 			);
 		}
-		const toNumber = params.toNumber.replace(/^\+/, '');
+		const toNumber = destination.replace(/^\+/, '');
 		const res = await executeComposioTool(apiKey, {
 			slug: 'WHATSAPP_SEND_MESSAGE',
 			userId: context.workspaceId,
@@ -628,7 +707,11 @@ const whatsappSend = define({
 			entityType: 'whatsapp_message',
 			entityId: randomUUID(),
 			before: null,
-			after: { toNumber: params.toNumber, sentVia: 'whatsapp_composio' }
+			after: {
+				toNumber: destination,
+				contactId: params.contactId ?? null,
+				sentVia: 'whatsapp_composio'
+			}
 		};
 	}
 });

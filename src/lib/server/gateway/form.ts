@@ -1,5 +1,10 @@
 import { fail, type ActionFailure } from '@sveltejs/kit';
 import { z } from 'zod';
+import {
+	extraChannelKinds,
+	normalizeChannelValue,
+	normalizePhone
+} from '../../contact-channels.js';
 import type { Session } from '../auth/service.js';
 import { submitProposal, type WithWorkspace } from './service.js';
 
@@ -16,12 +21,24 @@ export function formParams(data: FormData) {
 	return params;
 }
 
-export function normalizePhone(value: string) {
-	const digits = value.replace(/[\s\-().]/g, '');
-	if (digits.startsWith('+')) return digits;
-	if (digits.startsWith('62')) return `+${digits}`;
-	if (digits.startsWith('0')) return `+62${digits.slice(1)}`;
-	return digits;
+export { normalizePhone };
+
+export function channelParams(params: Record<string, string>) {
+	const channels: Record<string, string | null> = {};
+	for (const kind of extraChannelKinds) {
+		const next = params[kind] ? normalizeChannelValue(kind, params[kind]) : null;
+		const before = params[`${kind}Before`] ?? null;
+		if (next !== before) channels[kind] = next;
+	}
+	return channels;
+}
+
+export function withoutChannelInputs(params: Record<string, string>) {
+	return Object.fromEntries(
+		Object.entries(params).filter(
+			([key]) => !extraChannelKinds.some((kind) => key === kind || key === `${kind}Before`)
+		)
+	);
 }
 
 export function parseRupiah(value: string) {

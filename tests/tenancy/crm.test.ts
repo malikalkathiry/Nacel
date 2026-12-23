@@ -269,7 +269,7 @@ async function withLead(label: string) {
 		name: 'Dewi',
 		businessName: 'Katering Dewi',
 		phone: '0877 1234 5678',
-		source: 'Instagram'
+		source: 'instagram'
 	});
 	const [lead] = await t.run(listLeads);
 	return { t, lead };
@@ -323,7 +323,7 @@ describe('lead', () => {
 			name: 'Dewi',
 			businessName: 'Katering Dewi',
 			phoneE164: '+6287712345678',
-			source: 'Instagram'
+			source: 'instagram'
 		});
 		const again = await t.submit(leadActions.convertLead, {
 			leadId: lead.id,
