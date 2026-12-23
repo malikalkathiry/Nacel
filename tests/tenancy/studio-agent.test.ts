@@ -440,6 +440,22 @@ describe('studio editor gateway ops dan alat agen', () => {
 		};
 		expect(exported).toEqual(buildStudioOpsJsonSchema());
 
+		const uuidProperties: unknown[] = [];
+		const collectUuidProperties = (node: unknown) => {
+			if (Array.isArray(node)) node.forEach(collectUuidProperties);
+			else if (node && typeof node === 'object') {
+				for (const [key, value] of Object.entries(node)) {
+					if (key === 'id' || key === 'layerId') uuidProperties.push(value);
+					collectUuidProperties(value);
+				}
+			}
+		};
+		collectUuidProperties(exported);
+		expect(uuidProperties.length).toBeGreaterThan(0);
+		for (const property of uuidProperties) {
+			expect(property).toEqual({ type: 'string', format: 'uuid' });
+		}
+
 		const full = z.toJSONSchema(studioOpsBatchSchema, {
 			io: 'input',
 			unrepresentable: 'any'

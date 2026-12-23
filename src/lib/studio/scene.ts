@@ -359,12 +359,29 @@ function compactToolJsonSchema(node: unknown): unknown {
 	return out;
 }
 
+const UUID_PROPERTY_KEYS = new Set(['id', 'layerId']);
+const UUID_HINT = 'id, layerId: UUID v4 baru (bukan layer-1)';
+
+function markUuidProperties(node: unknown): unknown {
+	if (Array.isArray(node)) return node.map(markUuidProperties);
+	if (!node || typeof node !== 'object') return node;
+	const out: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(node)) {
+		out[key] =
+			UUID_PROPERTY_KEYS.has(key) && JSON.stringify(value) === '{"type":"string"}'
+				? { type: 'string', format: 'uuid' }
+				: markUuidProperties(value);
+	}
+	return out;
+}
+
 export function buildStudioOpsJsonSchema(): Record<string, unknown> {
 	const raw = z.toJSONSchema(studioOpsBatchSchema, {
 		io: 'input',
 		unrepresentable: 'any'
 	}) as Record<string, unknown>;
-	return compactToolJsonSchema(raw) as Record<string, unknown>;
+	const compact = markUuidProperties(compactToolJsonSchema(raw)) as Record<string, unknown>;
+	return { ...compact, description: UUID_HINT };
 }
 
 export function createDefaultScene(
