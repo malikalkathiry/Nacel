@@ -91,11 +91,33 @@ describe('sambungan Composio dan Zernio hanya sah untuk akun aktif milik workspa
 		).rejects.toThrow(/bukan milik/);
 	});
 
-	it('menolak akun yang tidak menyebut pemiliknya', async () => {
-		stubFetch({ 'GET /connected_accounts/ca_1': { body: { id: 'ca_1', status: 'ACTIVE' } } });
+	it('membuktikan pemilik lewat daftar akun workspace saat Composio tidak lagi mengirim user_id', async () => {
+		const byId = {
+			'GET /connected_accounts/ca_1': { body: { id: 'ca_1', status: 'ACTIVE' } }
+		};
+		stubFetch({
+			...byId,
+			'GET /connected_accounts?': { body: { items: [{ id: 'ca_lain', status: 'ACTIVE' }] } }
+		});
 		await expect(
 			completeComposioGmailOAuth(env, { workspaceId, connectedAccountId: 'ca_1' })
 		).rejects.toThrow(/bukan milik/);
+
+		stubFetch({ ...byId, 'GET /connected_accounts?': { status: 503, body: {} } });
+		await expect(
+			completeComposioGmailOAuth(env, { workspaceId, connectedAccountId: 'ca_1' })
+		).rejects.toThrow(/belum bisa diverifikasi/);
+
+		const calls = stubFetch({
+			...byId,
+			'GET /connected_accounts?': { body: { items: [{ id: 'ca_1', status: 'ACTIVE' }] } }
+		});
+		await expect(
+			completeComposioGmailOAuth(env, { workspaceId, connectedAccountId: 'ca_1' })
+		).resolves.toMatchObject({ connectedAccountId: 'ca_1' });
+		const list = new URL(calls.find((call) => call.url.includes('connected_accounts?'))!.url);
+		expect(list.searchParams.get('user_ids')).toBe(workspaceId);
+		expect(list.searchParams.get('auth_config_ids')).toBe('ac_gmail');
 	});
 
 	it('menolak akun dari konfigurasi otorisasi lain', async () => {
@@ -361,6 +383,10 @@ describe('pemeriksaan kesehatan kanal terkelola', () => {
 		result = await checkManagedChannelHealth(env, workspaceId, [instagram]);
 		expect(result.get('ch_ig')?.verdict).toBe('unknown');
 
+		stubFetch({ 'GET /connected_accounts?': { body: { message: 'bukan daftar' } } });
+		result = await checkManagedChannelHealth(env, workspaceId, [instagram]);
+		expect(result.get('ch_ig')?.verdict).toBe('unknown');
+
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(() => Promise.reject(new Error('jaringan putus')))
@@ -375,7 +401,7 @@ describe('pemeriksaan kesehatan kanal terkelola', () => {
 			'GET /accounts/health?profileId=p_own': {
 				body: {
 					accounts: [
-						{ accountId: 'a1', platform: 'threads', status: 'healthy', tokenValid: true },
+						{ accountId: 'a1', platform: 'threads', status: 'error', canPost: false },
 						{ accountId: 'a2', platform: 'tiktok', status: 'error', needsReconnect: true }
 					]
 				}

@@ -545,7 +545,7 @@
 							</div>
 							<span class="text-xs text-muted-foreground">
 								{data.figmaConnected
-									? 'Akun Figma tersambung melalui Composio untuk impor frame PNG & token desain.'
+									? 'Akun Figma tersambung melalui Composio untuk mengimpor gambar frame ke Studio.'
 									: 'Sambungkan akun Figma agar agen bisa mengimpor gambar frame dari file Figma.'}
 							</span>
 						</div>

@@ -99,8 +99,17 @@ async function verifyComposioAccount(
 		throw new ManagedConnectionError(`${label} belum aktif di Composio.`);
 	}
 	const owner = data.user_id ?? nested.user_id;
-	if (owner !== workspaceId) {
+	if (typeof owner === 'string' && owner !== workspaceId) {
 		throw new ManagedConnectionError(`${label} bukan milik workspace ini.`);
+	}
+	if (typeof owner !== 'string') {
+		const owned = await listComposioAccounts(apiKey, workspaceId, authConfigId);
+		if (!owned.ok) {
+			throw new ManagedConnectionError(`${label} belum bisa diverifikasi di Composio.`);
+		}
+		if (!owned.items.some((item) => item.id === accountId)) {
+			throw new ManagedConnectionError(`${label} bukan milik workspace ini.`);
+		}
 	}
 	const configId = idOf(data.auth_config ?? nested.auth_config);
 	if (configId && configId !== authConfigId) {
@@ -117,13 +126,14 @@ async function listComposioAccounts(
 	const listUrl = new URL(`${COMPOSIO_BASE}/connected_accounts`);
 	listUrl.searchParams.set('user_ids', workspaceId);
 	listUrl.searchParams.set('auth_config_ids', authConfigId);
+	listUrl.searchParams.set('statuses', 'ACTIVE');
 	const { status, data } = await fetchJson(listUrl.toString(), {
 		method: 'GET',
 		headers: { 'x-api-key': apiKey }
 	});
 	return {
-		ok: status >= 200 && status < 300,
-		items: Array.isArray(data.items) ? (data.items as Array<Record<string, unknown>>) : []
+		ok: status >= 200 && status < 300 && Array.isArray(data.items),
+		items: recordsOf(data.items).filter((item) => item.status === 'ACTIVE')
 	};
 }
 
@@ -414,9 +424,7 @@ async function zernioChannelsHealth(
 	const accounts = recordsOf(data.accounts);
 	for (const channel of channels) {
 		const entry = accounts.find((account) => idOf(account.accountId) === channel.externalAccountId);
-		const broken =
-			entry &&
-			(entry.needsReconnect === true || entry.tokenValid === false || entry.status === 'error');
+		const broken = entry && (entry.needsReconnect === true || entry.tokenValid === false);
 		result.set(
 			channel.id,
 			!entry
