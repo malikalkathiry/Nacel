@@ -1253,8 +1253,8 @@ describe('Tool API', () => {
 		const chB = await callB<{ status: string }>('submit_proposal', {
 			actionType: 'social_channel.create',
 			params: {
-				platform: 'tiktok',
-				displayName: 'TikTok B',
+				platform: 'threads',
+				displayName: 'Threads B',
 				handle: '@tokob'
 			}
 		});
