@@ -88,6 +88,33 @@ async function setupTenant(label: string) {
 	};
 }
 
+type Tenant = Awaited<ReturnType<typeof setupTenant>>;
+
+async function storeOAuthToken(t: Tenant, channelId: string) {
+	const ring = createSecretsKeyRing({ key: randomBytes(32).toString('base64'), version: 1 });
+	await t.run((db) =>
+		putSecret(
+			db,
+			{
+				workspaceId: t.workspaceId,
+				kind: medsosOAuthSecretKind(channelId),
+				label: 'Token uji',
+				plaintext: 'token-uji'
+			},
+			ring
+		)
+	);
+}
+
+async function activateChannel(t: Tenant, channelId: string) {
+	await storeOAuthToken(t, channelId);
+	const activated = await t.submit(t.user, 'social_channel.set_status', {
+		channelId,
+		status: 'aktif'
+	});
+	expect(activated.kind).toBe('executed');
+}
+
 async function createApprovedPoster(t: Awaited<ReturnType<typeof setupTenant>>, title: string) {
 	const [prod] = await t.run((db) =>
 		db
@@ -232,7 +259,21 @@ describe('medsos kanal dan jadwal posting', () => {
 		});
 		expect(igDirect.kind).toBe('executed');
 		const channelsNow = await t.run((db) => listSocialChannels(db));
-		expect(channelsNow.find((c) => c.platform === 'instagram')?.status).toBe('aktif');
+		const ig = channelsNow.find((c) => c.platform === 'instagram');
+		expect(ig?.status).toBe('perlu_sambung_ulang');
+		if (!ig) throw new Error('kanal instagram tidak ditemukan');
+
+		const activateWithoutToken = await t.submit(t.user, 'social_channel.set_status', {
+			channelId: ig.id,
+			status: 'aktif'
+		});
+		expect(activateWithoutToken.kind).toBe('failed');
+		if (activateWithoutToken.kind === 'failed') {
+			expect(activateWithoutToken.proposal.error).toContain('Sambungkan OAuth');
+		}
+		await activateChannel(t, ig.id);
+		const igActive = await t.run((db) => listSocialChannels(db));
+		expect(igActive.find((c) => c.platform === 'instagram')?.status).toBe('aktif');
 
 		const [siapProd] = await t.run((db) =>
 			db
@@ -275,6 +316,13 @@ describe('medsos kanal dan jadwal posting', () => {
 			postId: post.id
 		});
 		expect(schedWhilePilihPage.kind).toBe('failed');
+
+		const selectWithoutToken = await t.submit(t.user, 'social_channel.select_page', {
+			channelId: fb.id,
+			pageName: 'FB Bisnis Toko'
+		});
+		expect(selectWithoutToken.kind).toBe('failed');
+		await storeOAuthToken(t, fb.id);
 
 		const selectedPage = await t.postList(koneksiActions.selectPage, [
 			['channelId', fb.id],
@@ -328,6 +376,7 @@ describe('medsos kanal dan jadwal posting', () => {
 			handle: '@r2'
 		});
 		const [ch] = await t.run((db) => listSocialChannels(db));
+		await activateChannel(t, ch.id);
 
 		await t.postList(medsosActions.createPost, [
 			['title', 'Posting R2'],
@@ -540,6 +589,11 @@ describe('medsos kanal dan jadwal posting', () => {
 				.set({ oauthScopes: 'pages_show_list,pages_read_engagement,read_insights' })
 				.where(eq(socialChannels.id, ch.id));
 		});
+		const activatedFb = await a.submit(a.user, 'social_channel.set_status', {
+			channelId: ch.id,
+			status: 'aktif'
+		});
+		expect(activatedFb.kind).toBe('executed');
 
 		const enableInsightsAndSchedule = (await a.postList(koneksiActions.updateMonitoring, [
 			['channelId', ch.id],

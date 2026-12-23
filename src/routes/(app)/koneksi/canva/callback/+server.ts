@@ -1,6 +1,9 @@
 import { redirect } from '@sveltejs/kit';
 import { config } from '#lib/server/config.js';
-import { completeComposioCanvaOAuth } from '#lib/server/medsos/managed-oauth.js';
+import {
+	completeComposioCanvaOAuth,
+	ManagedConnectionError
+} from '#lib/server/medsos/managed-oauth.js';
 import { putSecret } from '#lib/server/vault/index.js';
 import type { RequestHandler } from './$types';
 
@@ -41,8 +44,11 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 				config.secretsKeyRing
 			)
 		);
-	} catch {
-		redirect(303, '/koneksi?oauth_error=gagal_tukar_token#desain-studio');
+	} catch (error) {
+		redirect(
+			303,
+			`/koneksi?oauth_error=${error instanceof ManagedConnectionError ? 'akun_belum_aktif' : 'gagal_tukar_token'}#desain-studio`
+		);
 	}
 
 	redirect(303, '/koneksi?canva_done=1#desain-studio');

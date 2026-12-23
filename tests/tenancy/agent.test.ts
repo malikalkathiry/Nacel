@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { cancelWorkspaceRuns, enqueueRun } from '../../src/lib/server/agent/enqueue.ts';
@@ -11,6 +12,7 @@ import {
 	newRunToken,
 	runTokenPattern
 } from '../../src/lib/server/agent/run-token.ts';
+import { medsosOAuthSecretKind } from '../../src/lib/medsos/posts.ts';
 import { callTool } from '../../src/lib/server/agent/tool-call.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import {
@@ -32,6 +34,8 @@ import {
 	staffMembers
 } from '../../src/lib/server/db/schema.ts';
 import { setAgentPaused, submitProposal } from '../../src/lib/server/gateway/service.ts';
+import { createSecretsKeyRing } from '../../src/lib/server/vault/crypto.ts';
+import { putSecret } from '../../src/lib/server/vault/index.ts';
 import { useDatabase } from '../support/database.ts';
 import { failureCode } from '../support/errors.ts';
 
@@ -1268,7 +1272,7 @@ describe('Tool API', () => {
 			displayName: 'Threads A',
 			handle: '@tokoa',
 			pageName: null,
-			status: 'aktif',
+			status: 'perlu_sambung_ulang',
 			version: 1
 		});
 		expect(channelsA.data?.[0]).not.toHaveProperty('note');
@@ -1368,6 +1372,32 @@ describe('Tool API', () => {
 				? ((draftA2.proposal.result as { entityId?: string } | null)?.entityId ?? '')
 				: '';
 		expect(postA2Id).toBeTruthy();
+
+		await a.run((db) =>
+			putSecret(
+				db,
+				{
+					workspaceId: a.workspaceId,
+					kind: medsosOAuthSecretKind(channelAId),
+					label: 'Token uji',
+					plaintext: 'token-uji'
+				},
+				createSecretsKeyRing({ key: randomBytes(32).toString('base64'), version: 1 })
+			)
+		);
+		const activatedA = await a.run((db) =>
+			submitProposal(
+				db,
+				{ workspaceId: a.workspaceId, actor: { type: 'user', id: a.userId } },
+				{
+					actionType: 'social_channel.set_status',
+					params: { channelId: channelAId, status: 'aktif' },
+					idempotencyKey: crypto.randomUUID(),
+					mode: 'direct'
+				}
+			)
+		);
+		expect(activatedA.kind).toBe('executed');
 
 		const scheduledDirect = await a.run((db) =>
 			submitProposal(

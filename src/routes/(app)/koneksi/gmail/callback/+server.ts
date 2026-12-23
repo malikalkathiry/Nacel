@@ -1,6 +1,9 @@
 import { redirect } from '@sveltejs/kit';
 import { config } from '#lib/server/config.js';
-import { completeComposioGmailOAuth } from '#lib/server/medsos/managed-oauth.js';
+import {
+	completeComposioGmailOAuth,
+	ManagedConnectionError
+} from '#lib/server/medsos/managed-oauth.js';
 import { putSecret } from '#lib/server/vault/index.js';
 import type { RequestHandler } from './$types';
 
@@ -39,8 +42,11 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 				config.secretsKeyRing
 			)
 		);
-	} catch {
-		redirect(303, '/koneksi?oauth_error=gagal_tukar_token#bank-mutasi');
+	} catch (error) {
+		redirect(
+			303,
+			`/koneksi?oauth_error=${error instanceof ManagedConnectionError ? 'akun_belum_aktif' : 'gagal_tukar_token'}#bank-mutasi`
+		);
 	}
 
 	redirect(303, '/koneksi?gmail_done=1#bank-mutasi');

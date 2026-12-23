@@ -38,6 +38,8 @@ export const oauthErrorMessages: Record<string, string> = {
 	state_tidak_valid: 'Sesi otorisasi OAuth tidak valid, kedaluwarsa, atau sudah dipakai.',
 	kode_ganda: 'Kode otorisasi OAuth sudah pernah digunakan.',
 	gagal_tukar_token: 'Gagal menukar kode otorisasi dengan penyedia OAuth.',
+	akun_belum_aktif:
+		'Akun belum aktif di penyedia atau bukan milik workspace ini. Selesaikan proses sambung lalu coba lagi.',
 	akun_harus_profesional: 'Ubah akun menjadi Creator atau Business di pengaturan Instagram',
 	tidak_ada_halaman: 'Akun yang disambungkan tidak memiliki Page atau akun bisnis aktif.',
 	gagal_simpan: 'Gagal menyimpan sambungan kanal media sosial.'

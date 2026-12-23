@@ -23,6 +23,13 @@ export type ManagedOAuthExchanged = {
 
 export type ManagedBackend = 'composio' | 'zernio';
 
+export class ManagedConnectionError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'ManagedConnectionError';
+	}
+}
+
 const COMPOSIO_BASE = 'https://backend.composio.dev/api/v3';
 const ZERNIO_BASE = 'https://zernio.com/api/v1';
 
@@ -65,6 +72,51 @@ function buildCallbackWithParams(baseRedirectUri: string, params: Record<string,
 		url.searchParams.set(k, v);
 	}
 	return url.toString();
+}
+
+async function verifyComposioAccount(
+	apiKey: string,
+	accountId: string,
+	workspaceId: string,
+	label: string
+): Promise<Record<string, unknown>> {
+	const { status, data } = await fetchJson(
+		`${COMPOSIO_BASE}/connected_accounts/${encodeURIComponent(accountId)}`,
+		{ method: 'GET', headers: { 'x-api-key': apiKey } }
+	);
+	if (status < 200 || status >= 300) {
+		throw new ManagedConnectionError(`${label} belum bisa diverifikasi di Composio.`);
+	}
+	const nested =
+		(data.data as Record<string, unknown> | undefined) ??
+		(data.params as Record<string, unknown> | undefined) ??
+		{};
+	const accountStatus = data.status ?? nested.status;
+	if (typeof accountStatus !== 'string' || accountStatus.toUpperCase() !== 'ACTIVE') {
+		throw new ManagedConnectionError(`${label} belum aktif di Composio.`);
+	}
+	const owner = data.user_id ?? nested.user_id;
+	if (typeof owner === 'string' && owner !== workspaceId) {
+		throw new ManagedConnectionError(`${label} bukan milik workspace ini.`);
+	}
+	return nested;
+}
+
+async function findActiveComposioAccountId(
+	apiKey: string,
+	workspaceId: string,
+	authConfigId: string
+): Promise<string> {
+	const listUrl = new URL(`${COMPOSIO_BASE}/connected_accounts`);
+	listUrl.searchParams.set('user_ids', workspaceId);
+	listUrl.searchParams.set('auth_config_ids', authConfigId);
+	const { data } = await fetchJson(listUrl.toString(), {
+		method: 'GET',
+		headers: { 'x-api-key': apiKey }
+	});
+	const items = Array.isArray(data.items) ? (data.items as Array<Record<string, unknown>>) : [];
+	const active = items.find((item) => item.status === 'ACTIVE');
+	return typeof active?.id === 'string' ? active.id : '';
 }
 
 async function resolveZernioProfileId(apiKey: string): Promise<string> {
@@ -157,45 +209,21 @@ export async function completeManagedSocialOAuth(
 		if (!apiKey || !authConfigId) {
 			throw new Error('Konfigurasi Composio belum lengkap.');
 		}
-		let accountId = input.connectedAccountId?.trim() || '';
-		let handle = `@${platform}_tersambung`;
-		let displayName = `${platform === 'instagram' ? 'Instagram' : 'Facebook'} (Composio)`;
-
-		if (accountId) {
-			const { status, data } = await fetchJson(
-				`${COMPOSIO_BASE}/connected_accounts/${encodeURIComponent(accountId)}`,
-				{
-					method: 'GET',
-					headers: { 'x-api-key': apiKey }
-				}
-			);
-			if (status >= 200 && status < 300) {
-				const rawUser =
-					(data.data as Record<string, unknown> | undefined)?.username ??
-					(data.params as Record<string, unknown> | undefined)?.username;
-				if (typeof rawUser === 'string' && rawUser.trim()) {
-					const clean = rawUser.trim().replace(/^@+/, '');
-					handle = `@${clean}`;
-					displayName = clean;
-				}
-			}
-		} else {
-			const listUrl = new URL(`${COMPOSIO_BASE}/connected_accounts`);
-			listUrl.searchParams.set('user_ids', input.workspaceId);
-			listUrl.searchParams.set('auth_config_ids', authConfigId);
-			const { data } = await fetchJson(listUrl.toString(), {
-				method: 'GET',
-				headers: { 'x-api-key': apiKey }
-			});
-			const items = Array.isArray(data.items) ? (data.items as Array<Record<string, unknown>>) : [];
-			const latest = items.find((i) => i.status === 'ACTIVE') ?? items[0];
-			if (typeof latest?.id === 'string') {
-				accountId = latest.id;
-			}
-		}
-
+		const accountLabel = platform === 'instagram' ? 'Instagram' : 'Facebook';
+		const accountId =
+			input.connectedAccountId?.trim() ||
+			(await findActiveComposioAccountId(apiKey, input.workspaceId, authConfigId));
 		if (!accountId) {
-			accountId = `composio_${platform}_${input.workspaceId.slice(0, 8)}`;
+			throw new ManagedConnectionError(`${accountLabel} belum tersambung di Composio.`);
+		}
+		const fields = await verifyComposioAccount(apiKey, accountId, input.workspaceId, accountLabel);
+		let handle = `@${platform}_tersambung`;
+		let displayName = `${accountLabel} (Composio)`;
+		const rawUser = fields.username;
+		if (typeof rawUser === 'string' && rawUser.trim()) {
+			const clean = rawUser.trim().replace(/^@+/, '');
+			handle = `@${clean}`;
+			displayName = clean;
 		}
 
 		return {
@@ -250,7 +278,7 @@ export async function completeManagedSocialOAuth(
 		const accounts = Array.isArray(data.accounts)
 			? (data.accounts as Array<Record<string, unknown>>)
 			: [];
-		const matched = accounts.find((a) => a.platform === platform) ?? accounts[0];
+		const matched = accounts.find((a) => a.platform === platform);
 		if (typeof matched?._id === 'string') zernioAccountId = matched._id;
 		if (typeof matched?.username === 'string' && matched.username.trim()) {
 			const clean = matched.username.trim().replace(/^@+/, '');
@@ -260,7 +288,9 @@ export async function completeManagedSocialOAuth(
 	}
 
 	if (!zernioAccountId) {
-		zernioAccountId = `zernio_${platform}_${profileId}`;
+		throw new ManagedConnectionError(
+			`Akun ${platform === 'threads' ? 'Threads' : 'TikTok'} belum tersambung di Zernio.`
+		);
 	}
 
 	return {
@@ -346,46 +376,17 @@ async function completeComposioWorkspaceOAuth(
 	if (!apiKey || !authConfigId) {
 		throw new Error(`Konfigurasi ${label} Composio belum diatur di server.`);
 	}
-	let accountId = input.connectedAccountId?.trim() || '';
-	let email: string | null = null;
-	let displayName: string | null = null;
-
-	if (accountId) {
-		const { status, data } = await fetchJson(
-			`${COMPOSIO_BASE}/connected_accounts/${encodeURIComponent(accountId)}`,
-			{ method: 'GET', headers: { 'x-api-key': apiKey } }
-		);
-		if (status >= 200 && status < 300) {
-			const payload =
-				(data.data as Record<string, unknown> | undefined) ??
-				(data.params as Record<string, unknown> | undefined);
-			const rawEmail = payload?.email;
-			if (typeof rawEmail === 'string' && rawEmail.includes('@')) {
-				email = rawEmail.trim();
-			}
-			const rawName = payload?.display_name ?? payload?.name ?? payload?.username;
-			if (typeof rawName === 'string' && rawName.trim()) {
-				displayName = rawName.trim();
-			}
-		}
-	} else {
-		const listUrl = new URL(`${COMPOSIO_BASE}/connected_accounts`);
-		listUrl.searchParams.set('user_ids', input.workspaceId);
-		listUrl.searchParams.set('auth_config_ids', authConfigId);
-		const { data } = await fetchJson(listUrl.toString(), {
-			method: 'GET',
-			headers: { 'x-api-key': apiKey }
-		});
-		const items = Array.isArray(data.items) ? (data.items as Array<Record<string, unknown>>) : [];
-		const latest = items.find((i) => i.status === 'ACTIVE') ?? items[0];
-		if (typeof latest?.id === 'string') {
-			accountId = latest.id;
-		}
-	}
-
+	const accountId =
+		input.connectedAccountId?.trim() ||
+		(await findActiveComposioAccountId(apiKey, input.workspaceId, authConfigId));
 	if (!accountId) {
-		accountId = `composio_${kind}_${input.workspaceId.slice(0, 8)}`;
+		throw new ManagedConnectionError(`${label} belum tersambung di Composio.`);
 	}
+	const fields = await verifyComposioAccount(apiKey, accountId, input.workspaceId, label);
+	const rawEmail = fields.email;
+	const email = typeof rawEmail === 'string' && rawEmail.includes('@') ? rawEmail.trim() : null;
+	const rawName = fields.display_name ?? fields.name ?? fields.username;
+	const displayName = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : null;
 	return { connectedAccountId: accountId, email, displayName, authConfigId };
 }
 

@@ -58,6 +58,16 @@ async function resolvePostTargets(
 	];
 }
 
+async function requireOAuthToken(db: Database, workspaceId: string, channelId: string) {
+	const connected = await hasSecret(db, {
+		workspaceId,
+		kind: medsosOAuthSecretKind(channelId)
+	});
+	if (!connected) {
+		throw new ActionError('Sambungkan OAuth kanal ini di Koneksi sebelum mengaktifkannya');
+	}
+}
+
 const socialChannelCreate = define({
 	type: 'social_channel.create',
 	risk: 'R1',
@@ -76,13 +86,15 @@ const socialChannelCreate = define({
 		return {
 			summary: `Tambah kanal ${platform}: ${params.displayName} (${params.handle})`,
 			impacts: needsPage
-				? ['Kanal berstatus Pilih Page sampai halaman bisnis dipilih; tanpa token OAuth nyata.']
-				: ['Kanal siap ditautkan ke jadwal posting internal; tanpa token OAuth nyata.']
+				? ['Kanal berstatus Pilih Page dan baru bisa dipakai setelah OAuth tersambung di Koneksi.']
+				: [
+						'Kanal terdaftar berstatus Perlu sambung ulang dan baru bisa dijadwalkan setelah OAuth tersambung di Koneksi.'
+					]
 		};
 	},
 	execute: async (db, params, context) => {
 		const needsPage = requiresPageSelection(params.platform) && !params.pageName;
-		const status = needsPage ? 'pilih_halaman' : 'aktif';
+		const status = needsPage ? 'pilih_halaman' : 'perlu_sambung_ulang';
 		const inserted = await db
 			.insert(socialChannels)
 			.values({
@@ -153,6 +165,7 @@ const socialChannelSelectPage = define({
 		if (existing.status !== 'pilih_halaman') {
 			throw new ActionError('Hanya kanal berstatus Pilih Page yang bisa memilih Page');
 		}
+		await requireOAuthToken(db, context.workspaceId, existing.id);
 
 		const matchedPage = Array.isArray(existing.availablePages)
 			? existing.availablePages.find((p) => p.name === params.pageName || p.id === params.pageName)
@@ -430,6 +443,9 @@ const socialChannelSetStatus = define({
 			throw new ActionError(
 				'Pilih Page Facebook/Instagram terlebih dahulu sebelum mengubah status'
 			);
+		}
+		if (params.status === 'aktif' && existing.status !== 'aktif') {
+			await requireOAuthToken(db, context.workspaceId, existing.id);
 		}
 
 		const nextNote = params.note !== undefined ? (params.note ? params.note : null) : existing.note;

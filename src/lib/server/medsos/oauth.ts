@@ -21,6 +21,7 @@ import { decryptSecret, encryptSecret, type SecretsKeyRing } from '../vault/cryp
 import { putSecret } from '../vault/index.js';
 import {
 	completeManagedSocialOAuth,
+	ManagedConnectionError,
 	getManagedBackendForPlatform,
 	startManagedSocialOAuth
 } from './managed-oauth.js';
@@ -529,15 +530,11 @@ export async function startSocialOAuth(
 
 	if (!provider && managedBackend) {
 		try {
-			const authorizationUrl = await startManagedSocialOAuth(
-				input.platform,
-				options.env ?? {},
-				{
-					workspaceId: context.workspaceId,
-					redirectUri: input.redirectUri,
-					state
-				}
-			);
+			const authorizationUrl = await startManagedSocialOAuth(input.platform, options.env ?? {}, {
+				workspaceId: context.workspaceId,
+				redirectUri: input.redirectUri,
+				state
+			});
 			if (authorizationUrl) {
 				return { authorizationUrl, state };
 			}
@@ -1096,6 +1093,11 @@ export async function completeSocialOAuthCallback(
 				code: input.code,
 				connectedAccountId: input.connectedAccountId,
 				accountId: input.accountId
+			}).catch((error: unknown) => {
+				if (error instanceof ManagedConnectionError) {
+					throw new OAuthFlowError('akun_belum_aktif', error.message);
+				}
+				throw error;
 			});
 
 	const saved = await runWorkspace(async (db) => {
