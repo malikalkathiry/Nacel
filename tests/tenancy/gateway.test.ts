@@ -23,6 +23,7 @@ import {
 	auditEvents,
 	contacts,
 	products,
+	suppliers,
 	proposals,
 	stockMovements
 } from '../../src/lib/server/db/schema.ts';
@@ -239,24 +240,22 @@ describe('aksi R2 dan persetujuan', () => {
 		const t = await tenant('galat-db');
 		expectKind(
 			await t.submit(t.agent, {
-				actionType: 'product.create',
-				params: { name: 'Pertama', sku: 'SKU-1' }
+				actionType: 'supplier.create',
+				params: { name: 'Pemasok Satu' }
 			}),
 			'executed'
 		);
 		const outcome = expectKind(
 			await t.submit(t.agent, {
-				actionType: 'product.create',
-				params: { name: 'Kedua', sku: 'SKU-1' }
+				actionType: 'supplier.create',
+				params: { name: 'Pemasok Satu' }
 			}),
 			'failed'
 		);
 		expect(outcome.proposal.status).toBe('gagal');
-		expect(outcome.proposal.error).toBe(
-			'SKU ini sudah dipakai produk lain. Pakai SKU yang berbeda.'
-		);
-		expect(outcome.proposal.error).not.toMatch(/products_sku_key|duplicate key/);
-		expect(await t.run((db) => db.select().from(products))).toHaveLength(1);
+		expect(outcome.proposal.error).toBe('Nama pemasok ini sudah ada. Pakai nama yang berbeda.');
+		expect(outcome.proposal.error).not.toMatch(/suppliers_name_key|duplicate key/);
+		expect(await t.run((db) => db.select().from(suppliers))).toHaveLength(1);
 		expect((await t.audit()).filter((event) => event.eventType === 'gagal')).toHaveLength(1);
 		expect(await t.chain()).toMatchObject({ valid: true });
 	});
@@ -572,6 +571,7 @@ describe('paritas registri aksi', () => {
 			'product.create',
 			'product.set_price',
 			'product.archive',
+			'product.restore',
 			'catalog.archive_products',
 			'poster.create_draft',
 			'poster.update_slots',

@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	applyStudioOps,
@@ -30,6 +30,22 @@ import { hasSecret } from '../../vault/index.js';
 import { ActionError, type ActionContext, type ActionDefinition } from '../types.js';
 import { define, optionalText, priceIdr, provenance, quantity, rupiah, text } from './shared.js';
 
+async function skuHolder(db: Database, workspaceId: string, sku: string, exceptId?: string) {
+	const [row] = await db
+		.select({ name: products.name, sku: products.sku, archivedAt: products.archivedAt })
+		.from(products)
+		.where(
+			and(
+				eq(products.workspaceId, workspaceId),
+				sql`lower(${products.sku}) = lower(${sku})`,
+				exceptId ? ne(products.id, exceptId) : undefined
+			)
+		)
+		.orderBy(sql`${products.archivedAt} NULLS FIRST`)
+		.limit(1);
+	return row;
+}
+
 const productCreate = define({
 	type: 'product.create',
 	risk: 'R1',
@@ -48,6 +64,14 @@ const productCreate = define({
 		impacts: ['Membuat satu produk baru tanpa stok. Bisa diarsipkan lagi.']
 	}),
 	execute: async (db, params, context) => {
+		const holder = params.sku && (await skuHolder(db, context.workspaceId, params.sku));
+		if (holder) {
+			throw new ActionError(
+				holder.archivedAt
+					? `SKU "${holder.sku}" masih terkunci oleh produk "${holder.name}" yang diarsipkan. Pulihkan produk itu di Stok › Diarsipkan, atau pakai SKU yang berbeda.`
+					: `SKU "${holder.sku}" sudah dipakai produk "${holder.name}". Pakai SKU yang berbeda.`
+			);
+		}
 		const [row] = await db
 			.insert(products)
 			.values({ workspaceId: context.workspaceId, ...params, ...provenance(context) })
@@ -144,6 +168,52 @@ const productArchive = define({
 			entityId: params.productId,
 			before: { archivedAt: null },
 			after: { archivedAt: 'now' }
+		};
+	}
+});
+
+const productRestore = define({
+	type: 'product.restore',
+	risk: 'R1',
+	schema: z.object({ productId: z.uuid() }).strict(),
+	baseTargets: (params) => [{ table: 'products', id: params.productId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ name: products.name })
+			.from(products)
+			.where(eq(products.id, params.productId));
+		return {
+			summary: `Pulihkan produk "${row?.name ?? 'produk'}" dari arsip`,
+			impacts: ['Produk muncul lagi di daftar aktif dan bisa dipilih di PO dan pesanan baru.']
+		};
+	},
+	execute: async (db, params, context) => {
+		const [before] = await db
+			.select({ sku: products.sku, archivedAt: products.archivedAt })
+			.from(products)
+			.where(and(eq(products.workspaceId, context.workspaceId), eq(products.id, params.productId)))
+			.for('update');
+		if (!before?.archivedAt) throw new ActionError('Produk diarsipkan tidak ditemukan');
+		const holder =
+			before.sku && (await skuHolder(db, context.workspaceId, before.sku, params.productId));
+		if (holder && !holder.archivedAt) {
+			throw new ActionError(
+				`SKU "${before.sku}" sekarang dipakai produk aktif "${holder.name}", jadi produk ini belum bisa dipulihkan. Arsipkan produk itu dulu bila memang duplikat.`
+			);
+		}
+		await db
+			.update(products)
+			.set({
+				archivedAt: null,
+				version: sql`${products.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(and(eq(products.workspaceId, context.workspaceId), eq(products.id, params.productId)));
+		return {
+			entityType: 'product',
+			entityId: params.productId,
+			before: { archived: true },
+			after: { archived: false }
 		};
 	}
 });
@@ -1452,6 +1522,7 @@ export const catalogStudioActions: ActionDefinition[] = [
 	productCreate,
 	productSetPrice,
 	productArchive,
+	productRestore,
 	catalogArchiveProducts,
 	posterCreateDraft,
 	posterUpdateSlots,

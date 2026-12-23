@@ -558,7 +558,15 @@ const catalogImportProducts = define({
 				const existing = await db
 					.select({ id: products.id })
 					.from(products)
-					.where(inArray(products.sku, skus))
+					.where(
+						and(
+							inArray(
+								sql`lower(${products.sku})`,
+								skus.map((sku) => sku.toLowerCase())
+							),
+							isNull(products.archivedAt)
+						)
+					)
 					.limit(1);
 				if (existing.length > 0) return 'R2';
 			}
@@ -576,15 +584,14 @@ const catalogImportProducts = define({
 			(r) => r.initialStock && Number(r.initialStock) > 0
 		).length;
 		const single = params.rows.length === 1 ? params.rows[0] : null;
-		const singleExists = single?.sku
-			? (
-					await db
-						.select({ id: products.id })
-						.from(products)
-						.where(eq(products.sku, single.sku))
-						.limit(1)
-				).length > 0
-			: false;
+		const [singleMatch] = single?.sku
+			? await db
+					.select({ archivedAt: products.archivedAt })
+					.from(products)
+					.where(sql`lower(${products.sku}) = lower(${single.sku})`)
+					.orderBy(sql`${products.archivedAt} NULLS FIRST`)
+					.limit(1)
+			: [];
 		const singleLabel = single ? `${single.name}${single.sku ? ` (${single.sku})` : ''}` : '';
 		const previewLines = params.rows.slice(0, 3).map((r) => {
 			const parts = [
@@ -598,8 +605,9 @@ const catalogImportProducts = define({
 		});
 		if (params.rows.length > 3) previewLines.push(`+${params.rows.length - 3} produk lainnya`);
 		return {
-			summary:
-				single && !singleExists
+			summary: singleMatch?.archivedAt
+				? `Impor produk ${singleLabel}: SKU milik produk yang diarsipkan, baris akan ditolak`
+				: single && !singleMatch
 					? `Tambah produk ${singleLabel}`
 					: single && params.duplicateMode === 'update'
 						? `Perbarui produk ${singleLabel}`
@@ -636,12 +644,15 @@ const catalogImportProducts = define({
 				.where(eq(stockLocations.workspaceId, context.workspaceId))
 		]);
 
-		const skuMap = new Map<string, { id: string; archivedAt: Date | null }>();
-		const nameMap = new Map<string, { id: string; archivedAt: Date | null }>();
+		const skuMap = new Map<string, { id: string; name: string; archivedAt: Date | null }>();
+		const nameMap = new Map<string, { id: string; name: string; archivedAt: Date | null }>();
 		const nameKey = (name: string) => name.trim().toLowerCase();
 		for (const p of existingProducts) {
-			if (p.sku) skuMap.set(p.sku.toLowerCase(), { id: p.id, archivedAt: p.archivedAt });
-			if (!p.archivedAt) nameMap.set(nameKey(p.name), { id: p.id, archivedAt: null });
+			const taken = p.sku ? skuMap.get(p.sku.toLowerCase()) : undefined;
+			if (p.sku && (!taken || taken.archivedAt)) {
+				skuMap.set(p.sku.toLowerCase(), { id: p.id, name: p.name, archivedAt: p.archivedAt });
+			}
+			if (!p.archivedAt) nameMap.set(nameKey(p.name), { id: p.id, name: p.name, archivedAt: null });
 		}
 		const locMap = new Map<string, string>();
 		for (const loc of existingLocations) {
@@ -684,7 +695,7 @@ const catalogImportProducts = define({
 					rowNo: row.rowNo,
 					label: row.name,
 					status: 'galat',
-					reason: `SKU "${row.sku}" milik produk yang diarsipkan.`
+					reason: `SKU "${row.sku}" milik produk "${existing.name}" yang diarsipkan. Pulihkan produk itu di Stok › Diarsipkan, lalu impor ulang.`
 				});
 				continue;
 			}
@@ -745,8 +756,9 @@ const catalogImportProducts = define({
 						})
 						.returning({ id: products.id });
 					targetId = created.id;
-					if (skuKey) skuMap.set(skuKey, { id: targetId, archivedAt: null });
-					else nameMap.set(nameKey(row.name), { id: targetId, archivedAt: null });
+					const known = { id: targetId, name: row.name, archivedAt: null };
+					if (skuKey) skuMap.set(skuKey, known);
+					else nameMap.set(nameKey(row.name), known);
 					if (firstEntityId === context.workspaceId) firstEntityId = targetId;
 					imported += 1;
 					rowResults.push({ rowNo: row.rowNo, label: row.name, status: 'diimpor' });
