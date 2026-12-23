@@ -7,6 +7,7 @@
 	import History from '@lucide/svelte/icons/history';
 	import SquarePen from '@lucide/svelte/icons/square-pen';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import Square from '@lucide/svelte/icons/square';
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import AttachmentPicker from './AttachmentPicker.svelte';
@@ -49,6 +50,7 @@
 	let listOpen = $state(false);
 	let confirmOpen = $state(false);
 	let hiding = $state(false);
+	let stopping = $state(false);
 	const runActive = $derived(data.run?.status === 'antre' || data.run?.status === 'berjalan');
 	const blocked = $derived(data.agentPaused || data.circuitSeconds > 0);
 	const cannotSend = $derived(blocked || runActive);
@@ -187,6 +189,20 @@
 			formError = 'Pesan gagal dikirim. Periksa koneksi lalu coba lagi.';
 		} finally {
 			sending = false;
+		}
+	}
+
+	async function stop() {
+		stopping = true;
+		formError = null;
+		try {
+			const result = await postAction(`${resolve('/(app)/agen')}?/stop`, new FormData());
+			if (result.type !== 'success') formError = 'Agen gagal dihentikan. Coba lagi.';
+			await refresh();
+		} catch {
+			formError = 'Agen gagal dihentikan. Periksa koneksi lalu coba lagi.';
+		} finally {
+			stopping = false;
 		}
 	}
 
@@ -614,7 +630,7 @@
 
 	{#if runActive}
 		<p class="shrink-0 px-3 text-xs text-muted-foreground" role="status">
-			Agen masih bekerja. Pesanmu bisa dikirim setelah selesai.
+			Agen masih bekerja. Pesanmu bisa dikirim setelah selesai, atau tekan Hentikan.
 		</p>
 	{/if}
 
@@ -644,14 +660,28 @@
 			placeholder="Tanya stok, catat pesanan, atau minta poster…"
 			class="field-sizing-content max-h-48 min-h-10 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-sm focus-visible:outline-none"
 		></textarea>
-		<Button
-			type="submit"
-			size="icon"
-			class="size-10 shrink-0 rounded-full"
-			disabled={sending || cannotSend || !draft.trim()}
-		>
-			<ArrowUp class="size-5" />
-			<span class="sr-only">Kirim</span>
-		</Button>
+		{#if runActive}
+			<Button
+				type="button"
+				size="icon"
+				variant="outline"
+				class="size-10 shrink-0 rounded-full"
+				disabled={stopping}
+				onclick={stop}
+			>
+				<Square class="size-4 fill-current" />
+				<span class="sr-only">Hentikan agen</span>
+			</Button>
+		{:else}
+			<Button
+				type="submit"
+				size="icon"
+				class="size-10 shrink-0 rounded-full"
+				disabled={sending || cannotSend || !draft.trim()}
+			>
+				<ArrowUp class="size-5" />
+				<span class="sr-only">Kirim</span>
+			</Button>
+		{/if}
 	</form>
 </div>

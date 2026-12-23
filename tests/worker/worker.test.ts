@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
-import { enqueueRun } from '../../src/lib/server/agent/enqueue.ts';
+import { enqueueRun, stopWorkspaceRuns } from '../../src/lib/server/agent/enqueue.ts';
 import { callTool } from '../../src/lib/server/agent/tool-call.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { agentEvents, agentMessages, agentRuns, contacts } from '../../src/lib/server/db/schema.ts';
@@ -294,6 +294,52 @@ describe('eksekusi run', () => {
 		expect(await running).toBe('dihentikan');
 		release();
 		expect(await t.getRun(runId)).toMatchObject({ status: 'dihentikan', errorCode: 'agen_dijeda' });
+	});
+
+	it('tombol berhenti menghentikan run yang berjalan, memutus Hermes, dan tidak menjeda agen', async () => {
+		const t = await tenant('berhenti');
+		let release: () => void = () => undefined;
+		const hermes = await fakeHermes(({ write }) => {
+			write('mulai ');
+			return new Promise<void>((resolve) => {
+				release = resolve;
+			});
+		});
+		const runId = await t.enqueue();
+		const running = executeRun({
+			pool: database.worker,
+			hermes,
+			runId,
+			workerId: 'w1',
+			timing: { ...timing, timeoutMs: 5000 }
+		});
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(await t.run(stopWorkspaceRuns)).toBe(1);
+		expect(await running).toBe('dihentikan');
+		release();
+		expect(await t.getRun(runId)).toMatchObject({ status: 'dihentikan', errorCode: 'dihentikan' });
+		const next = await t.run((db) =>
+			enqueueRun(db, {
+				workspaceId: t.workspaceId,
+				userId: t.userId,
+				threadId: null,
+				prompt: 'Lanjut',
+				...limits
+			})
+		);
+		expect(next.ok).toBe(true);
+	});
+
+	it('tombol berhenti hanya menghentikan run di usahanya sendiri dan aman bila tidak ada run', async () => {
+		const a = await tenant('berhenti-a');
+		const b = await tenant('berhenti-b');
+		expect(await a.run(stopWorkspaceRuns)).toBe(0);
+		const runA = await a.enqueue();
+		const runB = await b.enqueue();
+		expect(await a.run(stopWorkspaceRuns)).toBe(1);
+		expect(await a.getRun(runA)).toMatchObject({ status: 'dihentikan', errorCode: 'dihentikan' });
+		expect(await b.getRun(runB)).toMatchObject({ status: 'antre' });
+		expect(await a.run(stopWorkspaceRuns)).toBe(0);
 	});
 
 	it('run yang sudah diklaim worker lain dilewati', async () => {

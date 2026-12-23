@@ -6,7 +6,12 @@ import {
 	copyImagesToStudio,
 	validateAttachments
 } from '#lib/server/agent/attachments.js';
-import { enqueueRun, wakeWorker, type EnqueueRefusal } from '#lib/server/agent/enqueue.js';
+import {
+	enqueueRun,
+	stopWorkspaceRuns,
+	wakeWorker,
+	type EnqueueRefusal
+} from '#lib/server/agent/enqueue.js';
 import { promptMaxLength } from '#lib/server/agent/limits.js';
 import { chatState } from '#lib/server/agent/read.js';
 import { auth } from '#lib/server/auth/gateway.js';
@@ -81,6 +86,10 @@ export const actions: Actions = {
 		if (!result.ok) return fail(409, { message: refusalMessages[result.reason] });
 		wakeWorker(config.workerWakeUrl, true);
 		return { queued: true };
+	},
+	stop: async ({ locals }) => {
+		await locals.withWorkspace((db) => stopWorkspaceRuns(db));
+		return { stopped: true };
 	},
 	hide: async ({ request, locals }) => {
 		const form = await request.formData();

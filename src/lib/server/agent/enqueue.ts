@@ -74,6 +74,13 @@ export async function cancelWorkspaceRuns(db: Database) {
 	return Number(result.rows[0].count);
 }
 
+export async function stopWorkspaceRuns(db: Database) {
+	const result = await db.execute<{ count: number }>(
+		sql`SELECT stop_workspace_agent_runs() AS count`
+	);
+	return Number(result.rows[0].count);
+}
+
 export async function circuitRemainingSeconds(db: Database) {
 	const result = await db.execute<{ remaining: number }>(
 		sql`SELECT agent_circuit_remaining() AS remaining`
