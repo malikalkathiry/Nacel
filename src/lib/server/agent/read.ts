@@ -113,6 +113,8 @@ export async function chatState(db: Database, userId: string, requestedThreadId?
 		.select({
 			id: proposals.id,
 			runId: proposals.runId,
+			actionType: proposals.actionType,
+			params: sql<unknown>`CASE WHEN ${proposals.status} = 'menunggu' THEN ${proposals.params} END`,
 			riskClass: proposals.riskClass,
 			status: proposals.status,
 			summary: proposals.summary,

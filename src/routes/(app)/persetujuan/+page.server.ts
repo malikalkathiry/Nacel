@@ -1,7 +1,12 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { approvalsOverview } from '#lib/server/gateway/read.js';
-import { cancelProposal, decideAndExecute, setAgentPaused } from '#lib/server/gateway/service.js';
+import {
+	cancelProposal,
+	decideAndExecute,
+	retryProposal,
+	setAgentPaused
+} from '#lib/server/gateway/service.js';
 import type { Actions, PageServerLoad } from './$types';
 
 const decision = z.object({
@@ -42,6 +47,23 @@ export const actions: Actions = {
 		);
 		if (outcome.kind === 'rejected') return fail(409, { message: outcome.message });
 		return { done: 'dibatalkan' };
+	},
+	retry: async ({ request, locals }) => {
+		const parsed = z.uuid().safeParse((await request.formData()).get('proposalId'));
+		if (!parsed.success) return fail(400, { message: 'Permintaan tidak valid.' });
+		const session = locals.session!;
+		const outcome = await locals.withWorkspace((db) =>
+			retryProposal(
+				db,
+				{ workspaceId: session.workspaceId, actor: { type: 'user', id: session.userId } },
+				parsed.data
+			)
+		);
+		if (outcome.kind === 'rejected') return fail(409, { message: outcome.message });
+		if (outcome.kind === 'failed') {
+			return fail(422, { message: outcome.proposal.error ?? 'Aksi gagal dijalankan.' });
+		}
+		return { done: outcome.kind };
 	},
 	pause: async ({ request, locals }) => {
 		const paused = (await request.formData()).get('paused') === 'true';

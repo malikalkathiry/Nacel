@@ -1129,6 +1129,7 @@ export async function runTool(
 		case 'list_connections':
 			return { ok: true, data: await listConnectionsTool(db) };
 		case 'list_emails':
+			await db.execute(sql`SELECT mark_agent_run_tainted(${context.runId}::uuid)`);
 			return listEmailsTool(db, context.workspaceId, input);
 		case 'list_social_channels':
 			return { ok: true, data: await listSocialChannelsTool(db, input) };
