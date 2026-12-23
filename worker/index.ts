@@ -143,6 +143,26 @@ export async function startWorker(options: WorkerOptions) {
 		}
 	};
 
+	const checkChannelHealth = async () => {
+		const webUrl = process.env.NACEL_WEB_URL?.replace(/\/$/, '');
+		const toolKey = process.env.NACEL_TOOL_KEY;
+		if (!webUrl || !toolKey) return;
+		const due = await pool.query<{ workspace_id: string }>(
+			'SELECT workspace_id FROM list_social_channel_health_workspaces()'
+		);
+		for (const row of due.rows) {
+			await fetch(`${webUrl}/api/medsos/check-channels`, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'x-nacel-tool-key': toolKey
+				},
+				body: JSON.stringify({ workspaceId: row.workspace_id }),
+				signal: AbortSignal.timeout(60_000)
+			}).catch((e: Error) => console.error('check channels', row.workspace_id, e.message));
+		}
+	};
+
 	const reapMs = options.reapMs ?? 30_000;
 	let lastReapAt = Date.now();
 	let graceEndsAt = 0;
@@ -175,6 +195,13 @@ export async function startWorker(options: WorkerOptions) {
 			),
 		60_000
 	);
+	const channelHealthChecker = setInterval(
+		() =>
+			void checkChannelHealth().catch((e: Error) =>
+				console.error('check channel health', e.message)
+			),
+		15 * 60_000
+	);
 	const reaper = setInterval(
 		() => void reap().catch((e: Error) => console.error('reaper', e.message)),
 		reapMs
@@ -201,6 +228,7 @@ export async function startWorker(options: WorkerOptions) {
 			clearInterval(dispatcher);
 			clearInterval(posterDispatcher);
 			clearInterval(scheduledPostDispatcher);
+			clearInterval(channelHealthChecker);
 			clearInterval(reaper);
 			if (healthServer) {
 				const activeHealthServer = healthServer;

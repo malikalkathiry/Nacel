@@ -36,7 +36,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		...overview,
 		oauthProviders: listOAuthProviderStatuses(config.oauthEnv),
 		oauthDone: gmailDone
-			? 'Gmail untuk mutasi bank berhasil dihubungkan.'
+			? 'Gmail berhasil dihubungkan.'
 			: canvaDone
 				? 'Canva untuk Studio poster berhasil dihubungkan.'
 				: figmaDone

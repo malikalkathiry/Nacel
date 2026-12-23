@@ -15,6 +15,7 @@ import {
 } from '../../../medsos/posts.js';
 import type { Database } from '../../db/context.js';
 import { posters, socialChannels, socialPosts, socialPostTargets } from '../../db/schema.js';
+import { managedOAuthScopes } from '../../medsos/managed-oauth.js';
 import { publishSocialPost } from '../../medsos/publish.js';
 import { hasSecret } from '../../vault/index.js';
 import { ActionError, type ActionDefinition, type BaseTarget } from '../types.js';
@@ -473,6 +474,15 @@ const socialChannelSetStatus = define({
 		if (existing.status === 'pilih_halaman' && !existing.pageName) {
 			throw new ActionError(
 				'Pilih Page Facebook/Instagram terlebih dahulu sebelum mengubah status'
+			);
+		}
+		if (
+			params.status === 'aktif' &&
+			existing.status === 'perlu_sambung_ulang' &&
+			managedOAuthScopes.includes(existing.oauthScopes ?? '')
+		) {
+			throw new ActionError(
+				'Kanal ini perlu disambung ulang lewat Koneksi; statusnya tidak bisa dipulihkan manual'
 			);
 		}
 		if (params.status === 'aktif' && existing.status !== 'aktif') {
