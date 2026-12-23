@@ -94,7 +94,7 @@ const safePlainText = z
 	});
 
 const baseLayerFields = {
-	id: z.uuid(),
+	id: z.guid(),
 	name: z.string().trim().min(1).max(80).optional(),
 	x: finiteRange(STUDIO_LIMITS.minCoord, STUDIO_LIMITS.maxCoord),
 	y: finiteRange(STUDIO_LIMITS.minCoord, STUDIO_LIMITS.maxCoord),
@@ -270,14 +270,14 @@ export const studioOpSchema = z.discriminatedUnion('op', [
 	z
 		.object({
 			op: z.literal('update_layer'),
-			layerId: z.uuid(),
+			layerId: z.guid(),
 			patch: layerPatchSchema
 		})
 		.strict(),
 	z
 		.object({
 			op: z.literal('move_layer'),
-			layerId: z.uuid(),
+			layerId: z.guid(),
 			x: finiteRange(STUDIO_LIMITS.minCoord, STUDIO_LIMITS.maxCoord),
 			y: finiteRange(STUDIO_LIMITS.minCoord, STUDIO_LIMITS.maxCoord),
 			width: finiteRange(STUDIO_LIMITS.minLayerSize, STUDIO_LIMITS.maxLayerSize).optional(),
@@ -288,13 +288,13 @@ export const studioOpSchema = z.discriminatedUnion('op', [
 	z
 		.object({
 			op: z.literal('delete_layer'),
-			layerId: z.uuid()
+			layerId: z.guid()
 		})
 		.strict(),
 	z
 		.object({
 			op: z.literal('reorder_layer'),
-			layerId: z.uuid(),
+			layerId: z.guid(),
 			toIndex: z
 				.number()
 				.int()

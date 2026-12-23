@@ -507,6 +507,26 @@ describe('studio editor gateway ops dan alat agen', () => {
 			expect([...expLayer.required].sort()).toEqual([...fullLayer.required].sort());
 		}
 
+		const rectLayer = {
+			type: 'shape',
+			shape: 'rect',
+			x: 0,
+			y: 0,
+			width: 100,
+			height: 100,
+			fill: '#111827'
+		};
+		const addLayerWithId = (id: string) =>
+			studioOpSchema.safeParse({ op: 'add_layer', layer: { ...rectLayer, id } }).success;
+		expect(addLayerWithId('c3d4e5f6-a7b8-4901-c234-56789abcdef0')).toBe(true);
+		expect(addLayerWithId('layer-1')).toBe(false);
+		expect(
+			studioOpSchema.safeParse({
+				op: 'delete_layer',
+				layerId: 'd4e5f6a7-b8c9-4012-d345-6789abcdef01'
+			}).success
+		).toBe(true);
+
 		expect(
 			studioOpSchema.safeParse({ op: 'set_background', color: '#FFF7ED', extraField: true }).success
 		).toBe(false);
