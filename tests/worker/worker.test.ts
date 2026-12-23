@@ -20,6 +20,7 @@ type Script = (context: {
 	token: string;
 	headers: Headers;
 	write: (text: string) => void;
+	toolStarted: () => void;
 	end: () => void;
 }) => Promise<void> | void;
 
@@ -38,6 +39,10 @@ async function fakeHermes(script: Script, status = 200) {
 		response.writeHead(200, { 'Content-Type': 'text/event-stream' });
 		const write = (text: string) =>
 			response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`);
+		const toolStarted = () =>
+			response.write(
+				`event: hermes.tool.progress\ndata: ${JSON.stringify({ choices: [{ delta: { content: 'list_products' } }] })}\n\n`
+			);
 		const end = () => {
 			response.write(
 				`data: ${JSON.stringify({ usage: { prompt_tokens: 50, completion_tokens: 9 } })}\n\n`
@@ -46,7 +51,9 @@ async function fakeHermes(script: Script, status = 200) {
 			response.end();
 		};
 		const token = headers.get('x-hermes-session-id') ?? '';
-		void Promise.resolve(script({ token, headers, write, end })).catch(() => response.destroy());
+		void Promise.resolve(script({ token, headers, write, toolStarted, end })).catch(() =>
+			response.destroy()
+		);
 	});
 	servers.push(server);
 	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -130,6 +137,46 @@ describe('eksekusi run', () => {
 		expect(events.at(-1)).toMatchObject({ type: 'status', payload: { status: 'selesai' } });
 		const names = await t.run((db) => db.select().from(contacts).orderBy(contacts.name));
 		expect(names.map((c) => c.name)).toEqual(['Bu Rina', 'Pak Dedi']);
+	});
+
+	it('hanya menyimpan teks sesudah tool terakhir sebagai jawaban, bukan narasi di antaranya', async () => {
+		const t = await tenant('narasi');
+		const hermes = await fakeHermes(({ write, toolStarted, end }) => {
+			write('Saya cek dulu produknya. ');
+			toolStarted();
+			write('Saya perlu schema dulu. ');
+			toolStarted();
+			write('Stok Teh Botol 9 botol.');
+			end();
+		});
+		const runId = await t.enqueue();
+		await executeRun({ pool: database.worker, hermes, runId, workerId: 'w1', timing });
+		const messages = await t.run((db) =>
+			db.select().from(agentMessages).orderBy(agentMessages.createdAt)
+		);
+		expect(messages.at(-1)).toMatchObject({
+			role: 'assistant',
+			content: 'Stok Teh Botol 9 botol.'
+		});
+	});
+
+	it('memakai teks terakhir yang ada bila agen diam sesudah tool terakhir', async () => {
+		const t = await tenant('narasi-diam');
+		const hermes = await fakeHermes(({ write, toolStarted, end }) => {
+			write('Usulan sudah diajukan dan menunggu persetujuanmu.');
+			toolStarted();
+			end();
+		});
+		const runId = await t.enqueue();
+		expect(await executeRun({ pool: database.worker, hermes, runId, workerId: 'w1', timing })).toBe(
+			'selesai'
+		);
+		const messages = await t.run((db) =>
+			db.select().from(agentMessages).orderBy(agentMessages.createdAt)
+		);
+		expect(messages.at(-1)).toMatchObject({
+			content: 'Usulan sudah diajukan dan menunggu persetujuanmu.'
+		});
 	});
 
 	it('token run tidak berlaku lagi sesudah selesai', async () => {

@@ -54,6 +54,7 @@ export function createHermesClient(config: HermesConfig): HermesClient {
 		let buffer = '';
 		let event = '';
 		let text = '';
+		let previous = '';
 		let tokensIn: number | null = null;
 		let tokensOut: number | null = null;
 		for (;;) {
@@ -70,14 +71,17 @@ export function createHermesClient(config: HermesConfig): HermesClient {
 				}
 				if (!line.startsWith('data:')) continue;
 				const data = line.slice(5).trim();
-				if (data === '[DONE]') return { text, tokensIn, tokensOut };
+				if (data === '[DONE]') return { text: text.trim() ? text : previous, tokensIn, tokensOut };
 				const chunk = JSON.parse(data) as StreamChunk;
 				if (chunk.usage) {
 					tokensIn = chunk.usage.prompt_tokens ?? tokensIn;
 					tokensOut = chunk.usage.completion_tokens ?? tokensOut;
 				}
 				const content = chunk.choices?.[0]?.delta?.content ?? '';
-				if (event !== 'hermes.tool.progress' && content) {
+				if (event === 'hermes.tool.progress') {
+					if (text.trim()) previous = text;
+					text = '';
+				} else if (content) {
 					text += content;
 					onText(content);
 				}
