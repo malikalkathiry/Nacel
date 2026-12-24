@@ -7,7 +7,16 @@
 
 	onNavigate((navigation) => {
 		if (typeof document === 'undefined' || !('startViewTransition' in document)) return;
-		if (navigation.from?.url.pathname === navigation.to?.url.pathname) return;
+		const from = navigation.from?.url;
+		const to = navigation.to?.url;
+		const sameScreen =
+			from?.pathname === to?.pathname &&
+			!(
+				to?.pathname === '/medsos' &&
+				(from?.searchParams.get('tampilan') !== to.searchParams.get('tampilan') ||
+					from?.searchParams.get('minggu') !== to.searchParams.get('minggu'))
+			);
+		if (sameScreen) return;
 		return new Promise<void>((resolve) => {
 			document.startViewTransition(async () => {
 				resolve();

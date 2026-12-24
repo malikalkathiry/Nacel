@@ -26,6 +26,17 @@ export function formatDateTime(value: Date | string, timeZone = 'Asia/Jakarta') 
 	return format.format(new Date(value));
 }
 
+const timeFormats = new Map<string, Intl.DateTimeFormat>();
+
+export function formatTime(value: Date | string, timeZone = 'Asia/Jakarta') {
+	let format = timeFormats.get(timeZone);
+	if (!format) {
+		format = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', timeZone });
+		timeFormats.set(timeZone, format);
+	}
+	return format.format(new Date(value));
+}
+
 export const dateLabel = (value: string) =>
 	new Intl.DateTimeFormat('id-ID', {
 		weekday: 'long',

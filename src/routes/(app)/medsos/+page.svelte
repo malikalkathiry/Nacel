@@ -17,6 +17,7 @@
 	import SocialPlatformIcon from '#lib/components/koneksi/SocialPlatformIcon.svelte';
 	import ChannelMonitoringSheet from '#lib/components/medsos/ChannelMonitoringSheet.svelte';
 	import EngagementCard from '#lib/components/medsos/EngagementCard.svelte';
+	import PostChannelBadges from '#lib/components/medsos/PostChannelBadges.svelte';
 	import PostTargetFields from '#lib/components/medsos/PostTargetFields.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -103,32 +104,12 @@
 			(post) => toDateKey(post.scheduledAt!, page.data.timezone)
 		)
 	);
+	const dayPreviewLimit = 4;
 	const unscheduledDrafts = $derived(data.posts.filter((p) => p.scheduledAt === null));
 	const weekRangeLabel = $derived(
 		`${formatShortDate(data.days[0].date)} – ${formatShortDate(data.days[6].date)}`
 	);
 </script>
-
-{#snippet channelBadges(postChannels: PageProps['data']['posts'][number]['channels'])}
-	{#if postChannels.length === 0}
-		<span class="text-xs text-muted-foreground">Tanpa kanal</span>
-	{:else}
-		<span class="flex flex-wrap items-center gap-1.5">
-			{#each postChannels as ch, idx (`${ch.platform}-${ch.displayName}-${idx}`)}
-				<span
-					class="inline-flex items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-xs {ch.targetStatus ===
-					'gagal'
-						? 'border-destructive/40 text-destructive'
-						: ''}"
-				>
-					<SocialPlatformIcon platform={ch.platform} class="size-3.5 shrink-0" />
-					<span class="truncate">{ch.displayName}</span>
-					{#if ch.targetStatus === 'gagal'}<span>· gagal</span>{/if}
-				</span>
-			{/each}
-		</span>
-	{/if}
-{/snippet}
 
 <ModulePage
 	done={form?.done}
@@ -273,7 +254,7 @@
 					onclick={() => void applyQuery({ tampilan: 'minggu' })}
 				>
 					<Calendar class="size-4" />
-					Minggu
+					Jadwal
 				</Button>
 			</div>
 
@@ -407,7 +388,7 @@
 										? formatDateTime(post.scheduledAt, page.data.timezone)
 										: 'Belum dijadwalkan'}
 								</td>
-								<td class="px-4 py-3 text-xs">{@render channelBadges(post.channels)}</td>
+								<td class="px-4 py-3 text-xs"><PostChannelBadges channels={post.channels} /></td>
 								<td class="px-4 py-3">
 									<a
 										href={resolve('/(app)/medsos/[id]', { id: post.id })}
@@ -463,7 +444,7 @@
 								</span>
 							</div>
 							<span class="font-medium">{post.title}</span>
-							{@render channelBadges(post.channels)}
+							<PostChannelBadges channels={post.channels} />
 						</a>
 					</li>
 				{/each}
@@ -473,22 +454,34 @@
 				{#each data.days as day (day.date)}
 					{@const items = postsByDay.get(day.date) ?? []}
 					<div
-						class="flex min-h-40 flex-col gap-2 rounded-xl border bg-card p-2 {day.date ===
+						class="flex min-h-56 flex-col gap-2 rounded-xl border bg-card p-2 {day.date ===
 						data.today
 							? 'border-primary'
 							: ''}"
 					>
-						<div class="flex items-center justify-between border-b pb-1 text-xs">
-							<span class="font-medium text-muted-foreground">{day.weekdayShort}</span>
-							<span class="font-semibold">{day.dayNumber}</span>
-						</div>
-						{#each items as post (post.id)}
+						<a
+							href={resolve('/(app)/medsos/jadwal/[tanggal]', { tanggal: day.date })}
+							class="flex min-h-14 items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 hover:bg-muted"
+						>
+							<span class="flex flex-col leading-tight">
+								<span class="text-xs font-medium text-muted-foreground">{day.weekdayShort}</span>
+								<span class="text-xl font-semibold">{day.dayNumber}</span>
+							</span>
+							{#if items.length > 0}
+								<span
+									class="rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground"
+								>
+									{items.length}
+								</span>
+							{/if}
+						</a>
+						{#each items.slice(0, dayPreviewLimit) as post (post.id)}
 							<a
 								href={resolve('/(app)/medsos/[id]', { id: post.id })}
 								class="flex min-h-11 flex-col gap-1 rounded-lg border p-2 text-xs hover:bg-muted/50"
 							>
 								<span class="line-clamp-2 font-medium">{post.title}</span>
-								{@render channelBadges(post.channels)}
+								<PostChannelBadges channels={post.channels} />
 								<span
 									class="w-fit rounded-full px-1.5 py-0.5 text-xs font-medium {socialPostStatusClasses[
 										post.status
@@ -498,6 +491,14 @@
 								</span>
 							</a>
 						{/each}
+						{#if items.length > dayPreviewLimit}
+							<a
+								href={resolve('/(app)/medsos/jadwal/[tanggal]', { tanggal: day.date })}
+								class="flex min-h-11 items-center justify-center rounded-lg border border-dashed text-xs font-medium text-muted-foreground hover:bg-muted/50"
+							>
+								Lihat semua ({items.length})
+							</a>
+						{/if}
 					</div>
 				{/each}
 			</div>
@@ -509,7 +510,12 @@
 						class="rounded-xl border bg-card p-3 {day.date === data.today ? 'border-primary' : ''}"
 					>
 						<h3 class="mb-2 text-xs font-medium text-muted-foreground">
-							{formatShortDate(day.date)}
+							<a
+								href={resolve('/(app)/medsos/jadwal/[tanggal]', { tanggal: day.date })}
+								class="inline-flex min-h-11 items-center hover:text-foreground"
+							>
+								{formatShortDate(day.date)}
+							</a>
 						</h3>
 						{#if items.length === 0}
 							<p class="text-xs text-muted-foreground">Tidak ada jadwal.</p>
@@ -523,7 +529,7 @@
 										>
 											<div class="min-w-0 space-y-1">
 												<p class="truncate text-sm font-medium">{post.title}</p>
-												{@render channelBadges(post.channels)}
+												<PostChannelBadges channels={post.channels} />
 											</div>
 											<span
 												class="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium {socialPostStatusClasses[

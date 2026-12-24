@@ -5,6 +5,7 @@ import {
 	formatFileSize,
 	formatQty,
 	formatRupiah,
+	formatTime,
 	timezoneZone,
 	workspaceTimezones
 } from './format.js';
@@ -52,6 +53,11 @@ describe('zona waktu workspace', () => {
 		expect(formatDateTime(instant, 'Asia/Jakarta')).toContain('23.30');
 		expect(formatDateTime(instant, 'Asia/Makassar')).toContain('00.30');
 		expect(formatDateTime(instant, 'Asia/Jayapura')).toContain('01.30');
+	});
+
+	it('menampilkan hanya jam lokal untuk jadwal harian', () => {
+		expect(formatTime(instant, 'Asia/Jakarta')).toBe('23.30');
+		expect(formatTime(instant, 'Asia/Makassar')).toBe('00.30');
 	});
 
 	it('mengubah jam lokal ke instan yang sama di ketiga zona', () => {
