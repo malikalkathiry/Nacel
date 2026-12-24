@@ -185,6 +185,25 @@ describe('desain Canva dan Figma lewat Composio', () => {
 		);
 	});
 
+	it.each([
+		['URL alamat internal', 'https://169.254.169.254/latest/meta-data/', 'Gagal mengunduh gambar'],
+		['URL http biasa', 'http://example.com/hasil.png', 'Gagal mengunduh gambar'],
+		[
+			'isi yang bukan gambar',
+			Buffer.from('<html>bukan gambar</html>').toString('base64'),
+			'bukan gambar'
+		]
+	])('PhotoRoom menolak hasil berupa %s', async (_label, output, message) => {
+		const t = await tenant('photoroom-hasil-buruk');
+		composio.mockImplementation(() => reply({ file: { s3url: output } }));
+		const result = await t.submit('studio.photoroom_process', {
+			mode: 'generate',
+			prompt: 'karakter orisinal'
+		});
+		expect(result.kind).toBe('failed');
+		expect(result.kind === 'failed' ? result.proposal.error : null).toContain(message);
+	});
+
 	it('mengimpor frame Figma jadi poster siap dan menolak bila Figma belum terhubung', async () => {
 		const t = await tenant('figma-alur');
 		const refused = await t.submit('studio.figma_import', {

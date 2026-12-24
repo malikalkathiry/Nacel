@@ -26,6 +26,7 @@ import type { Database } from '../../db/context.js';
 import { posterFiles, posters, products, socialPosts } from '../../db/schema.js';
 import { config } from '../../config.js';
 import { executeComposioTool, uploadComposioFile } from '../../medsos/managed-oauth.js';
+import { fetchPublicBytes, sniffImageMime } from '../../net/public-fetch.js';
 import { hasSecret } from '../../vault/index.js';
 import { ActionError, type ActionContext, type ActionDefinition } from '../types.js';
 import { define, optionalText, priceIdr, provenance, quantity, rupiah, text } from './shared.js';
@@ -1141,21 +1142,22 @@ function serviceFailure(
 
 async function fetchImage(urlOrBase64: string): Promise<FetchedImage> {
 	let bytes: Buffer;
-	let mime = 'image/png';
 	if (urlOrBase64.startsWith('http://') || urlOrBase64.startsWith('https://')) {
-		const res = await fetch(urlOrBase64, { signal: AbortSignal.timeout(20_000) });
-		if (!res.ok) throw new ActionError('Gagal mengunduh gambar hasil dari layanan desain.');
-		const contentType = res.headers.get('content-type');
-		if (contentType?.startsWith('image/')) mime = contentType.split(';')[0];
-		bytes = Buffer.from(await res.arrayBuffer());
+		const fetched = await fetchPublicBytes(urlOrBase64, {
+			maxBytes: STUDIO_LIMITS.maxDesignImageBytes
+		}).catch((error: unknown) => {
+			console.error('unduh gambar', error instanceof Error ? error.message : error);
+			throw new ActionError('Gagal mengunduh gambar hasil dari layanan desain.');
+		});
+		bytes = fetched.bytes;
 	} else {
-		const dataUrl = /^data:(image\/[\w+.-]+);base64,/.exec(urlOrBase64);
-		if (dataUrl) mime = dataUrl[1];
 		bytes = Buffer.from(urlOrBase64.replace(/^data:image\/[\w+.-]+;base64,/, ''), 'base64');
 	}
 	if (bytes.byteLength === 0 || bytes.byteLength > STUDIO_LIMITS.maxDesignImageBytes) {
 		throw new ActionError('Ukuran gambar hasil desain tidak valid.');
 	}
+	const mime = sniffImageMime(bytes);
+	if (!mime) throw new ActionError('Hasil dari layanan desain bukan gambar PNG, JPEG, atau WebP.');
 	return { bytes, mime };
 }
 
