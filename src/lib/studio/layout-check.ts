@@ -39,7 +39,7 @@ const TEXT_COVERAGE_LIMIT = 0.08;
 const EDGE_HIT_LIMIT = 3;
 const MIN_EDGE_DETECT_WIDTH = 6;
 const CANVAS_TOLERANCE = 2;
-const WRAP_SLACK = 1.08;
+const WRAP_SLACK = 1.12;
 const MAX_SAMPLES = 600;
 const MIN_SAMPLE_STEP = 3;
 

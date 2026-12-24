@@ -115,7 +115,7 @@
 	description="Buat poster promosi dengan agen AI, kanvas Studio, Canva, atau Figma. Harga diambil dari katalog produk."
 	emptyTitle={onAssets ? 'Belum ada foto' : 'Belum ada poster'}
 	emptyDescription={onAssets
-		? `Lampirkan foto lewat agen atau minta agen merapikan foto dengan PhotoRoom. Hasilnya muncul di sini. ${data.composioApiConfigured ? photoroomHowItWorks : photoroomNotConfiguredMessage}`
+		? `Foto yang kamu lampirkan lewat agen muncul di sini. ${data.composioApiConfigured ? photoroomHowItWorks : photoroomNotConfiguredMessage}`
 		: 'Buat poster pertama atau minta agen menyusun desain dengan Studio/Canva.'}
 	icon={ImagePlus}
 	hasData={onAssets ? data.uploads.length > 0 : data.posters.length > 0}
