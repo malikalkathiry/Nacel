@@ -1,0 +1,22 @@
+{
+	"model": "claude-haiku-5-5",
+	"effortLevel": "high",
+	"permissions": {
+		"allow": ["Skill", "mcp__nacel__*"],
+		"deny": [
+			"Bash",
+			"Read",
+			"Write",
+			"Edit",
+			"NotebookEdit",
+			"WebFetch",
+			"WebSearch",
+			"Task",
+			"Glob",
+			"Grep"
+		]
+	},
+	"env": {
+		"ENABLE_CLAUDEAI_MCP_SERVERS": "false"
+	}
+}
