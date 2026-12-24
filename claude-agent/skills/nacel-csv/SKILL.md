@@ -14,12 +14,12 @@ Template resmi ada di menu FAQ (bagian Template CSV). Kolom di bawah adalah acua
    - Rupiah dan angka menjadi angka tanpa titik ribuan dan tanpa "Rp" (45.000 menjadi 45000). Jumlah desimal memakai titik (2,5 menjadi 2.5).
    - Tanggal menjadi YYYY-MM-DD (24/12/2026 menjadi 2026-12-24).
    - Nomor telepon menjadi format +62 (0812... menjadi +62812...).
-3. Jangan mengarang nilai. Sel yang tidak bisa dibaca dikosongkan bila kolomnya opsional, atau barisnya dilewati dan disebut di jawaban (nomor baris dan alasannya).
+3. Jangan mengarang nilai. Sel yang tidak bisa dibaca dan kolomnya opsional: hilangkan field itu dari baris (atau kirim null), JANGAN kirim string kosong, sebab sistem menolaknya. Kalau tidak, lewati barisnya dan sebut di jawaban (nomor baris dan alasannya).
 4. Laporkan ringkas di akhir: berapa baris dibaca, dirapikan, dan dilewati.
 
 ## Produk
 
-Kolom: SKU, Nama Produk, Satuan, Harga Jual, Stok Awal, Stok Minimum, Jumlah Pesan Ulang, Lokasi, Batch, Kedaluwarsa. Ajukan `catalog.import_products` (rowNo mulai 1, `duplicateMode` `skip` kecuali pengguna minta memperbarui duplikat, maksimal 500 baris per usulan). Stok awal membuat usulan menunggu persetujuan pemilik; sampaikan itu.
+Kolom: SKU, Nama Produk, Satuan, Harga Jual, Stok Awal, Stok Minimum, Jumlah Pesan Ulang, Lokasi, Batch, Kedaluwarsa. Ajukan `catalog.import_products` (`duplicateMode` wajib; `sellPriceIdr` angka, bukan teks; `initialStock`, `minStock`, `reorderQty` teks desimal; rowNo mulai 1, `duplicateMode` `skip` kecuali pengguna minta memperbarui duplikat, maksimal 500 baris per usulan). Stok awal membuat usulan menunggu persetujuan pemilik; sampaikan itu.
 
 ## Pemasok
 
