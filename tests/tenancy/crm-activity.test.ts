@@ -2,7 +2,10 @@ import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { withWorkspace, withWorkspaceAsSystem } from '../../src/lib/server/db/context.ts';
 import {
+	getContactDetail,
 	getConversation,
+	getDealDetail,
+	getLeadDetail,
 	listConversations,
 	listTags,
 	listTasks,
@@ -320,5 +323,42 @@ describe('percakapan netral kanal', () => {
 		const b = await tenant('crm-inbox-b');
 		await inbound(a, { channel: 'whatsapp', peer: '+6281200000001', externalId: 'a1', body: 'A' });
 		expect(await b.run((db) => listConversations(db))).toHaveLength(0);
+	});
+});
+
+describe('pembaca halaman detail', () => {
+	it('mengembalikan data kontak, lead, dan deal milik tenant sendiri saja', async () => {
+		const a = await tenant('crm-detail-a');
+		const b = await tenant('crm-detail-b');
+		const contactId = await a.act('contact.create', { name: 'Sari', phoneE164: '+6281234567890' });
+		const leadId = await a.act('lead.create', { name: 'Budi' });
+		const dealId = await a.act('deal.create', { title: 'Katering', contactId });
+		const contact = await a.run((db) => getContactDetail(db, contactId));
+		expect(contact).toMatchObject({ name: 'Sari', phoneE164: '+6281234567890' });
+		expect(contact?.channels.length).toBeGreaterThan(0);
+		expect(await a.run((db) => getLeadDetail(db, leadId))).toMatchObject({ name: 'Budi' });
+		expect(await a.run((db) => getDealDetail(db, dealId))).toMatchObject({
+			title: 'Katering',
+			contactName: 'Sari'
+		});
+		expect(await b.run((db) => getContactDetail(db, contactId))).toBeNull();
+		expect(await b.run((db) => getLeadDetail(db, leadId))).toBeNull();
+		expect(await b.run((db) => getDealDetail(db, dealId))).toBeNull();
+	});
+
+	it('tugas selesai terpisah dari yang terbuka dan tanggal hari ini tersedia', async () => {
+		const t = await tenant('crm-tugas-halaman');
+		const contactId = await t.act('contact.create', { name: 'Sari' });
+		const taskId = await t.act('crm_task.create', { title: 'Telepon Sari', contactId });
+		await t.act('crm_task.create', { title: 'Kirim katalog' });
+		await t.act('crm_task.set_status', { taskId, version: 1, status: 'selesai' });
+		const open = await t.run((db) => listTasks(db, { status: 'terbuka' }));
+		const done = await t.run((db) => listTasks(db, { status: 'selesai', limit: 20 }));
+		expect(open.map((task) => task.title)).toEqual(['Kirim katalog']);
+		expect(done.map((task) => task.title)).toEqual(['Telepon Sari']);
+		const today = await t.run((db) =>
+			db.execute<{ today: string }>(sql`SELECT workspace_today()::text AS today`)
+		);
+		expect(today.rows[0].today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 	});
 });

@@ -1,7 +1,8 @@
 import { and, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import type { ConversationStatus, TaskStatus } from '../../crm/activity.js';
 import type { Database } from '../db/context.js';
-import { crmTagLinks, crmTags } from '../db/schema.js';
+import { channelsOf } from '../channels.js';
+import { contacts, crmTagLinks, crmTags, deals, leads } from '../db/schema.js';
 import type { ActivityOwner } from './write.js';
 
 export type TimelineItem = {
@@ -334,4 +335,59 @@ export async function ownerIdsWithTag(db: Database, kind: TagKind, name: string)
 		)
 		.where(and(isNotNull(column), sql`lower(${crmTags.name}) = lower(${name})`));
 	return new Set(rows.map((row) => row.ownerId!));
+}
+
+export async function getContactDetail(db: Database, contactId: string) {
+	const [row] = await db
+		.select({
+			id: contacts.id,
+			name: contacts.name,
+			businessName: contacts.businessName,
+			phoneE164: contacts.phoneE164,
+			email: contacts.email,
+			source: contacts.source,
+			notes: contacts.notes,
+			archivedAt: contacts.archivedAt,
+			channels: channelsOf('contacts')
+		})
+		.from(contacts)
+		.where(eq(contacts.id, contactId));
+	return row ?? null;
+}
+
+export async function getLeadDetail(db: Database, leadId: string) {
+	const [row] = await db
+		.select({
+			id: leads.id,
+			name: leads.name,
+			businessName: leads.businessName,
+			email: leads.email,
+			source: leads.source,
+			status: leads.status,
+			notes: leads.notes,
+			convertedContactId: leads.convertedContactId,
+			channels: channelsOf('leads')
+		})
+		.from(leads)
+		.where(eq(leads.id, leadId));
+	return row ?? null;
+}
+
+export async function getDealDetail(db: Database, dealId: string) {
+	const [row] = await db
+		.select({
+			id: deals.id,
+			title: deals.title,
+			stage: deals.stage,
+			valueIdr: deals.valueIdr,
+			expectedCloseDate: deals.expectedCloseDate,
+			lostReason: deals.lostReason,
+			contactId: deals.contactId,
+			contactName: sql<
+				string | null
+			>`(SELECT c.name FROM contacts c WHERE c.workspace_id = ${deals.workspaceId} AND c.id = ${deals.contactId})`
+		})
+		.from(deals)
+		.where(eq(deals.id, dealId));
+	return row ?? null;
 }
