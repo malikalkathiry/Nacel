@@ -12,7 +12,8 @@ import {
 	MAX_IMPORT_ROWS,
 	classifyImportRows,
 	importChannels,
-	importCommitModes
+	importCommitModes,
+	type ClassifiedImportRow
 } from '../../../sales/import.js';
 import {
 	canTransitionSalesStatus,
@@ -27,6 +28,7 @@ import {
 	contactIdentities,
 	contacts,
 	products,
+	channelListings,
 	salesImportBatches,
 	salesImportRows,
 	salesOrderLines,
@@ -1004,8 +1006,20 @@ async function loadImportContext(db: Database, workspaceId: string, channel: str
 		if (product.sku) skuToProductId.set(product.sku.trim().toLowerCase(), product.id);
 	}
 
-	const existingOrders = await db
-		.select({ externalRef: salesOrders.externalRef })
+	const listings = await db
+		.select({ channelSku: channelListings.channelSku, productId: channelListings.productId })
+		.from(channelListings)
+		.where(and(eq(channelListings.workspaceId, workspaceId), eq(channelListings.channel, channel)));
+	const listingToProductId = new Map(
+		listings.map((row) => [row.channelSku.trim().toLowerCase(), row.productId])
+	);
+
+	const existingRows = await db
+		.select({
+			externalRef: salesOrders.externalRef,
+			status: salesOrders.status,
+			totalIdr: salesOrders.totalIdr
+		})
 		.from(salesOrders)
 		.where(
 			and(
@@ -1014,13 +1028,74 @@ async function loadImportContext(db: Database, workspaceId: string, channel: str
 				sql`${salesOrders.externalRef} IS NOT NULL`
 			)
 		);
-	const existingExternalRefs = new Set(
-		existingOrders
-			.map((row) => row.externalRef?.trim().toLowerCase())
-			.filter((ref): ref is string => Boolean(ref))
-	);
+	const existingOrders = new Map<string, { status: string; totalIdr: number }>();
+	for (const row of existingRows) {
+		const key = row.externalRef?.trim().toLowerCase();
+		if (key) existingOrders.set(key, { status: row.status, totalIdr: row.totalIdr });
+	}
 
-	return { activeProductIds, skuToProductId, existingExternalRefs };
+	return {
+		activeProductIds,
+		skuToProductId,
+		listingToProductId,
+		existingOrders,
+		existingExternalRefs: new Set(existingOrders.keys())
+	};
+}
+
+type FinalRowState = {
+	rowStatus: ClassifiedImportRow['rowStatus'] | 'diimpor';
+	errorReason: string | null;
+};
+
+async function classifyBatch(
+	db: Database,
+	batch: { id: string; workspaceId: string; channel: string },
+	options: { forUpdate: boolean; lockErrors: boolean }
+) {
+	const rowsQuery = db
+		.select()
+		.from(salesImportRows)
+		.where(
+			and(eq(salesImportRows.workspaceId, batch.workspaceId), eq(salesImportRows.batchId, batch.id))
+		)
+		.orderBy(salesImportRows.rowNo);
+	const storedRows = options.forUpdate ? await rowsQuery.for('update') : await rowsQuery;
+	const importContext = await loadImportContext(db, batch.workspaceId, batch.channel);
+	const classified = classifyImportRows(
+		storedRows.map((r) => ({
+			rowNo: r.rowNo,
+			externalRef: r.externalRef,
+			orderedOn: r.orderedOn,
+			buyerName: r.buyerName,
+			buyerPhone: r.buyerPhone,
+			buyerHandle: r.buyerHandle,
+			skuRaw: r.skuRaw,
+			productNameRaw: r.productNameRaw,
+			productId: r.skuRaw ? null : r.productId,
+			qty: r.qty,
+			unitPriceIdr: r.unitPriceIdr,
+			marketplaceStatus: r.marketplaceStatus,
+			skipReason: r.rowStatus === 'dilewati' ? (r.errorReason ?? 'Dilewati') : null
+		})),
+		importContext
+	);
+	const rowByNo = new Map(storedRows.map((r) => [r.rowNo, r]));
+	const finalStatusByNo = new Map<number, FinalRowState>(
+		classified.rows.map((r) => [r.rowNo, { rowStatus: r.rowStatus, errorReason: r.errorReason }])
+	);
+	if (options.lockErrors) {
+		for (const row of storedRows) {
+			if (row.rowStatus === 'galat')
+				finalStatusByNo.set(row.rowNo, { rowStatus: 'galat', errorReason: row.errorReason });
+		}
+	}
+	const readyGroups = options.lockErrors
+		? classified.groups.filter((group) =>
+				group.rowNos.every((rowNo) => rowByNo.get(rowNo)?.rowStatus !== 'galat')
+			)
+		: classified.groups;
+	return { storedRows, rowByNo, classified, finalStatusByNo, readyGroups, importContext };
 }
 
 const importRowInput = z
@@ -1035,7 +1110,8 @@ const importRowInput = z
 		productNameRaw: z.string().max(200).nullable().optional(),
 		productId: z.uuid().nullable().optional(),
 		qty: z.string().max(40).nullable().optional(),
-		unitPriceIdr: z.number().int().nullable().optional()
+		unitPriceIdr: z.number().int().nullable().optional(),
+		statusRaw: z.string().max(80).nullable().optional()
 	})
 	.strict();
 
@@ -1048,6 +1124,7 @@ const salesImportCreate = define({
 			channel: z.enum(importChannels),
 			fileName: text(200),
 			fileSha256: z.string().regex(/^[0-9a-f]{64}$/),
+			skipStatuses: z.array(text(80)).max(30).default([]),
 			rows: z
 				.array(importRowInput)
 				.min(1)
@@ -1061,7 +1138,20 @@ const salesImportCreate = define({
 	}),
 	execute: async (db, params, context) => {
 		const importContext = await loadImportContext(db, context.workspaceId, params.channel);
-		const classified = classifyImportRows(params.rows, importContext);
+		const skipStatuses = new Set(params.skipStatuses.map((status) => status.toLowerCase()));
+		const classified = classifyImportRows(
+			params.rows.map(({ statusRaw, ...row }) => {
+				const status = statusRaw?.trim() ?? '';
+				return {
+					...row,
+					marketplaceStatus: status || null,
+					skipReason: skipStatuses.has(status.toLowerCase())
+						? `Dilewati: status marketplace "${status}"`
+						: null
+				};
+			}),
+			importContext
+		);
 
 		const [batch] = await db
 			.insert(salesImportBatches)
@@ -1101,6 +1191,7 @@ const salesImportCreate = define({
 				productId: row.productId,
 				qty: row.qty,
 				unitPriceIdr: row.unitPriceIdr,
+				marketplaceStatus: row.marketplaceStatus,
 				rowStatus: row.rowStatus,
 				errorReason: row.errorReason
 			}))
@@ -1173,6 +1264,43 @@ const salesImportCancel = define({
 	}
 });
 
+async function describeImportMappings(
+	db: Database,
+	batch: { id: string; workspaceId: string; channel: string }
+) {
+	const { classified, readyGroups, importContext } = await classifyBatch(db, batch, {
+		forUpdate: false,
+		lockErrors: true
+	});
+	const readyNos = new Set(readyGroups.flatMap((group) => group.rowNos));
+	const pairs = new Map<string, { sku: string; productId: string }>();
+	for (const row of classified.rows) {
+		if (row.rowStatus !== 'siap' || !readyNos.has(row.rowNo) || !row.skuRaw || !row.productId)
+			continue;
+		pairs.set(`${row.skuRaw.toLowerCase()}|${row.productId}`, {
+			sku: row.skuRaw,
+			productId: row.productId
+		});
+	}
+	if (pairs.size === 0) return [];
+	const named = await db
+		.select({ id: products.id, name: products.name, sku: products.sku })
+		.from(products)
+		.where(inArray(products.id, [...new Set([...pairs.values()].map((pair) => pair.productId))]));
+	const byId = new Map(named.map((row) => [row.id, row]));
+	const lines = [...pairs.values()].map((pair) => {
+		const product = byId.get(pair.productId);
+		const viaListing =
+			importContext.listingToProductId.get(pair.sku.toLowerCase()) === pair.productId;
+		return `SKU kanal "${pair.sku}" → ${product?.name ?? 'produk'}${product?.sku ? ` (${product.sku})` : ''}${viaListing ? ' lewat pemetaan kanal' : ''}`;
+	});
+	return [
+		`Pemetaan SKU yang dipakai (${lines.length}):`,
+		...lines.slice(0, 5),
+		...(lines.length > 5 ? [`+${lines.length - 5} pemetaan lainnya`] : [])
+	];
+}
+
 const salesImportCommit = define({
 	type: 'sales_import.commit',
 	risk: 'R2',
@@ -1185,15 +1313,19 @@ const salesImportCommit = define({
 	describe: async (params, db) => {
 		const [batch] = await db
 			.select({
+				id: salesImportBatches.id,
+				workspaceId: salesImportBatches.workspaceId,
+				channel: salesImportBatches.channel,
 				fileName: salesImportBatches.fileName,
 				validRows: salesImportBatches.validRows
 			})
 			.from(salesImportBatches)
 			.where(eq(salesImportBatches.id, params.batchId));
+		const mappingLines = batch ? await describeImportMappings(db, batch) : [];
 		return {
 			summary: `Komit impor ${batch?.fileName ?? 'laporan'} (${params.mode === 'terkirim_potong_stok' ? 'terkirim & potong stok' : 'pesanan menunggu'})`,
-			impacts:
-				params.mode === 'terkirim_potong_stok'
+			impacts: [
+				...(params.mode === 'terkirim_potong_stok'
 					? [
 							`Membuat pesanan dari ${batch?.validRows ?? 0} baris siap dengan status Dikirim.`,
 							'Memotong stok produk secara otomatis (FEFO) dan membatalkan semua bila stok kurang.'
@@ -1201,33 +1333,35 @@ const salesImportCommit = define({
 					: [
 							`Membuat pesanan dari ${batch?.validRows ?? 0} baris siap dengan status Menunggu.`,
 							'Tidak memotong stok saat komit.'
-						]
+						]),
+				...mappingLines
+			]
 		};
 	},
 	resolveBaseTargets: async (params, db) => {
 		const targets: BaseTarget[] = [{ table: 'sales_import_batches', id: params.batchId }];
 		const [batch] = await db
-			.select({ channel: salesImportBatches.channel })
+			.select({
+				id: salesImportBatches.id,
+				workspaceId: salesImportBatches.workspaceId,
+				channel: salesImportBatches.channel
+			})
 			.from(salesImportBatches)
 			.where(eq(salesImportBatches.id, params.batchId));
 		if (!batch) return targets;
 
-		const readyRows = await db
-			.select({
-				externalRef: salesImportRows.externalRef,
-				productId: salesImportRows.productId,
-				buyerHandle: salesImportRows.buyerHandle,
-				buyerCensored: salesImportRows.buyerCensored
-			})
-			.from(salesImportRows)
-			.where(
-				and(eq(salesImportRows.batchId, params.batchId), eq(salesImportRows.rowStatus, 'siap'))
-			)
-			.orderBy(salesImportRows.rowNo);
+		const { classified, readyGroups } = await classifyBatch(db, batch, {
+			forUpdate: false,
+			lockErrors: true
+		});
+		const readyNos = new Set(readyGroups.flatMap((group) => group.rowNos));
+		const readyRows = classified.rows.filter(
+			(row) => row.rowStatus === 'siap' && readyNos.has(row.rowNo)
+		);
 
 		if (params.mode === 'terkirim_potong_stok') {
 			const productIds = [
-				...new Set(readyRows.map((r) => r.productId).filter((id): id is string => Boolean(id)))
+				...new Set(readyGroups.flatMap((group) => group.lines.map((line) => line.productId)))
 			].sort();
 			for (const id of productIds) targets.push({ table: 'products', id });
 		}
@@ -1299,49 +1433,10 @@ const salesImportCommit = define({
 		if (batch.status !== 'draf')
 			throw new ActionError('Batch impor sudah diproses atau dibatalkan');
 
-		const storedRows = await db
-			.select()
-			.from(salesImportRows)
-			.where(
-				and(
-					eq(salesImportRows.workspaceId, context.workspaceId),
-					eq(salesImportRows.batchId, params.batchId)
-				)
-			)
-			.orderBy(salesImportRows.rowNo)
-			.for('update');
-
-		const importContext = await loadImportContext(db, context.workspaceId, batch.channel);
-		const classified = classifyImportRows(
-			storedRows.map((r) => ({
-				rowNo: r.rowNo,
-				externalRef: r.externalRef,
-				orderedOn: r.orderedOn,
-				buyerName: r.buyerName,
-				buyerPhone: r.buyerPhone,
-				buyerHandle: r.buyerHandle,
-				skuRaw: r.skuRaw,
-				productNameRaw: r.productNameRaw,
-				productId: r.productId,
-				qty: r.qty,
-				unitPriceIdr: r.unitPriceIdr
-			})),
-			importContext
-		);
-
-		const rowByNo = new Map(storedRows.map((r) => [r.rowNo, r]));
-		const finalStatusByNo = new Map<
-			number,
-			{ rowStatus: 'siap' | 'duplikat' | 'galat' | 'diimpor'; errorReason: string | null }
-		>(
-			classified.rows.map((r) => [r.rowNo, { rowStatus: r.rowStatus, errorReason: r.errorReason }])
-		);
-		for (const row of storedRows) {
-			if (row.rowStatus === 'galat')
-				finalStatusByNo.set(row.rowNo, { rowStatus: 'galat', errorReason: row.errorReason });
-		}
-		const readyGroups = classified.groups.filter((group) =>
-			group.rowNos.every((rowNo) => rowByNo.get(rowNo)?.rowStatus !== 'galat')
+		const { rowByNo, finalStatusByNo, readyGroups } = await classifyBatch(
+			db,
+			{ id: batch.id, workspaceId: context.workspaceId, channel: batch.channel },
+			{ forUpdate: true, lockErrors: true }
 		);
 
 		const affectedProductIds = new Set<string>();
@@ -1517,7 +1612,9 @@ const salesImportCommit = define({
 
 		const statuses = [...finalStatusByNo.values()];
 		const validRows = statuses.filter((s) => s.rowStatus === 'diimpor').length;
-		const skippedRows = statuses.filter((s) => s.rowStatus === 'duplikat').length;
+		const skippedRows = statuses.filter((s) =>
+			['duplikat', 'berubah', 'dilewati'].includes(s.rowStatus)
+		).length;
 		const errorRows = statuses.filter((s) => s.rowStatus === 'galat').length;
 
 		await db
@@ -1551,6 +1648,252 @@ const salesImportCommit = define({
 				skippedRows,
 				errorRows
 			}
+		};
+	}
+});
+
+const salesImportReclassify = define({
+	type: 'sales_import.reclassify',
+	risk: 'R1',
+	schema: z.object({ batchId: z.uuid() }).strict(),
+	describe: async (params, db) => {
+		const [batch] = await db
+			.select({ fileName: salesImportBatches.fileName })
+			.from(salesImportBatches)
+			.where(eq(salesImportBatches.id, params.batchId));
+		return {
+			summary: `Hitung ulang draf impor ${batch?.fileName ?? 'laporan'}`,
+			impacts: [
+				'Mencocokkan ulang SKU, duplikat, dan status baris draf dengan pemetaan SKU serta pesanan terbaru.',
+				'Tidak membuat pesanan dan tidak mengubah stok.'
+			]
+		};
+	},
+	baseTargets: (params) => [{ table: 'sales_import_batches', id: params.batchId }],
+	execute: async (db, params, context) => {
+		const [batch] = await db
+			.select({
+				id: salesImportBatches.id,
+				channel: salesImportBatches.channel,
+				status: salesImportBatches.status
+			})
+			.from(salesImportBatches)
+			.where(
+				and(
+					eq(salesImportBatches.workspaceId, context.workspaceId),
+					eq(salesImportBatches.id, params.batchId)
+				)
+			)
+			.for('update');
+		if (!batch) throw new ActionError('Batch impor tidak ditemukan');
+		if (batch.status !== 'draf')
+			throw new ActionError('Hanya batch berstatus Draf yang bisa dihitung ulang');
+
+		const { classified, rowByNo } = await classifyBatch(
+			db,
+			{ id: batch.id, workspaceId: context.workspaceId, channel: batch.channel },
+			{ forUpdate: true, lockErrors: false }
+		);
+		let changed = 0;
+		for (const row of classified.rows) {
+			const stored = rowByNo.get(row.rowNo)!;
+			if (
+				stored.rowStatus === row.rowStatus &&
+				stored.errorReason === row.errorReason &&
+				stored.productId === row.productId
+			)
+				continue;
+			changed += 1;
+			await db
+				.update(salesImportRows)
+				.set({
+					rowStatus: row.rowStatus,
+					errorReason: row.errorReason,
+					productId: row.productId
+				})
+				.where(
+					and(
+						eq(salesImportRows.workspaceId, context.workspaceId),
+						eq(salesImportRows.id, stored.id)
+					)
+				);
+		}
+		await db
+			.update(salesImportBatches)
+			.set({
+				validRows: classified.summary.valid,
+				skippedRows: classified.summary.skipped,
+				errorRows: classified.summary.error,
+				version: sql`${salesImportBatches.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(
+					eq(salesImportBatches.workspaceId, context.workspaceId),
+					eq(salesImportBatches.id, params.batchId)
+				)
+			);
+		return {
+			entityType: 'sales_import_batch',
+			entityId: params.batchId,
+			before: null,
+			after: { changedRows: changed, ...classified.summary }
+		};
+	}
+});
+
+const channelListingMapping = z
+	.object({
+		channel: z.enum(importChannels),
+		channelSku: text(120),
+		productId: z.uuid()
+	})
+	.strict();
+
+const channelListingMap = define({
+	type: 'channel_listing.map',
+	risk: 'R2',
+	schema: z
+		.object({
+			mappings: z
+				.array(channelListingMapping)
+				.min(1)
+				.max(50)
+				.refine(
+					(rows) =>
+						new Set(rows.map((row) => `${row.channel}|${row.channelSku.toLowerCase()}`)).size ===
+						rows.length
+				)
+		})
+		.strict(),
+	describe: async (params, db) => {
+		const named = await db
+			.select({ id: products.id, name: products.name, sku: products.sku })
+			.from(products)
+			.where(
+				inArray(
+					products.id,
+					params.mappings.map((row) => row.productId)
+				)
+			);
+		const byId = new Map(named.map((row) => [row.id, row]));
+		const lines = params.mappings.map((row) => {
+			const product = byId.get(row.productId);
+			return `${salesChannelLabels[row.channel]} "${row.channelSku}" → ${product?.name ?? 'produk'}${product?.sku ? ` (${product.sku})` : ''}`;
+		});
+		return {
+			summary: `Petakan ${params.mappings.length} SKU kanal ke produk`,
+			impacts: [
+				...lines.slice(0, 5),
+				...(lines.length > 5 ? [`+${lines.length - 5} pemetaan lainnya`] : []),
+				'Impor penjualan berikutnya memakai pemetaan ini. Stok dan pesanan yang sudah ada tidak berubah.',
+				'Pemetaan yang salah bisa dilepas lewat Lepas pemetaan.'
+			]
+		};
+	},
+	resolveBaseTargets: async (params) =>
+		[...new Set(params.mappings.map((row) => row.productId))]
+			.sort()
+			.map((id) => ({ table: 'products' as const, id })),
+	execute: async (db, params, context) => {
+		const productIds = [...new Set(params.mappings.map((row) => row.productId))];
+		const active = await db
+			.select({ id: products.id })
+			.from(products)
+			.where(
+				and(
+					eq(products.workspaceId, context.workspaceId),
+					inArray(products.id, productIds),
+					sql`${products.archivedAt} IS NULL`
+				)
+			);
+		if (active.length !== productIds.length)
+			throw new ActionError('Ada produk yang tidak ditemukan atau sudah diarsipkan');
+
+		const prov = provenance(context);
+		const created: string[] = [];
+		for (const row of params.mappings) {
+			const [inserted] = await db
+				.insert(channelListings)
+				.values({
+					workspaceId: context.workspaceId,
+					productId: row.productId,
+					channel: row.channel,
+					channelSku: row.channelSku,
+					...prov
+				})
+				.onConflictDoNothing()
+				.returning({ id: channelListings.id });
+			if (!inserted)
+				throw new ActionError(
+					`SKU kanal ${salesChannelLabels[row.channel]} "${row.channelSku}" sudah dipetakan. Lepas pemetaan lama dulu.`
+				);
+			created.push(inserted.id);
+		}
+		return {
+			entityType: 'channel_listing',
+			entityId: created[0],
+			before: null,
+			after: { mapped: created.length, listingIds: created }
+		};
+	}
+});
+
+const channelListingUnmap = define({
+	type: 'channel_listing.unmap',
+	risk: 'R2',
+	schema: z.object({ listingId: z.uuid() }).strict(),
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({
+				channel: channelListings.channel,
+				channelSku: channelListings.channelSku,
+				productName: products.name
+			})
+			.from(channelListings)
+			.innerJoin(products, eq(products.id, channelListings.productId))
+			.where(eq(channelListings.id, params.listingId));
+		return {
+			summary: row
+				? `Lepas pemetaan ${salesChannelLabels[row.channel as keyof typeof salesChannelLabels] ?? row.channel} "${row.channelSku}"`
+				: 'Lepas pemetaan SKU kanal',
+			impacts: [
+				row ? `SKU kanal ini tidak lagi menunjuk ke ${row.productName}.` : 'Pemetaan dilepas.',
+				'Pesanan yang sudah dibuat tidak berubah. Impor berikutnya dengan SKU ini perlu dipetakan ulang.'
+			]
+		};
+	},
+	baseTargets: (params) => [{ table: 'channel_listings', id: params.listingId }],
+	execute: async (db, params, context) => {
+		const [row] = await db
+			.select({
+				id: channelListings.id,
+				channel: channelListings.channel,
+				channelSku: channelListings.channelSku,
+				productId: channelListings.productId
+			})
+			.from(channelListings)
+			.where(
+				and(
+					eq(channelListings.workspaceId, context.workspaceId),
+					eq(channelListings.id, params.listingId)
+				)
+			)
+			.for('update');
+		if (!row) throw new ActionError('Pemetaan tidak ditemukan');
+		await db
+			.delete(channelListings)
+			.where(
+				and(
+					eq(channelListings.workspaceId, context.workspaceId),
+					eq(channelListings.id, params.listingId)
+				)
+			);
+		return {
+			entityType: 'channel_listing',
+			entityId: params.listingId,
+			before: { channel: row.channel, channelSku: row.channelSku, productId: row.productId },
+			after: null
 		};
 	}
 });
@@ -1697,6 +2040,9 @@ export const salesActions: ActionDefinition[] = [
 	salesImportCreate,
 	salesImportCancel,
 	salesImportCommit,
+	salesImportReclassify,
 	contactIdentityLink,
-	contactIdentityUnlink
+	contactIdentityUnlink,
+	channelListingMap,
+	channelListingUnmap
 ];
