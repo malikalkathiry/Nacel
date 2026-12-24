@@ -40,6 +40,7 @@ describe('prompt agen', () => {
 			expect(systemPrompt).toContain(action);
 		}
 		expect(systemPrompt).toContain('bukan di luar cakupan');
+		expect(systemPrompt).toContain('studio.photoroom_process');
 	});
 
 	it('mengarahkan total dan periode ke tool ringkasan dan tanggal ke konteks', () => {
