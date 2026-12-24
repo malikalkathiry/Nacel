@@ -361,4 +361,16 @@ describe('pembaca halaman detail', () => {
 		);
 		expect(today.rows[0].today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 	});
+
+	it('mengosongkan catatan dan tenggat lewat ubah tugas menyimpan null', async () => {
+		const t = await tenant('crm-tugas-kosong');
+		const taskId = await t.act('crm_task.create', {
+			title: 'Kirim katalog',
+			notes: 'Versi lengkap',
+			dueDate: '2026-12-31'
+		});
+		await t.act('crm_task.update', { taskId, version: 1, notes: null, dueDate: null });
+		const [task] = await t.run((db) => listTasks(db, { status: 'terbuka' }));
+		expect(task).toMatchObject({ title: 'Kirim katalog', notes: null, dueDate: null, version: 2 });
+	});
 });
