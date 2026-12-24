@@ -15,17 +15,24 @@ export const bulkRowActions = new Set(['catalog.import_products', 'catalog.impor
 export const taintedVerbPattern =
 	/\.(archive\w*|delete\w*|cancel|unlink|set_status|remove|import\w*)$/;
 
-export async function isRunTainted(db: Database, runId: string) {
-	const result = await db.execute<{ tainted: boolean }>(sql`
+export const automationBlockedActions = new Set([
+	'gmail.send',
+	'whatsapp.send',
+	'social_post.publish',
+	'social_post.schedule'
+]);
+
+async function readRun(db: Database, runId: string) {
+	const result = await db.execute<{ tainted: boolean; automation: boolean }>(sql`
 		SELECT (
 			r.tainted_at IS NOT NULL OR EXISTS (
 				SELECT 1 FROM agent_attachments a
 				WHERE a.workspace_id = r.workspace_id AND a.run_id = r.id AND a.mime LIKE 'text/%'
 			)
-		) AS tainted
+		) AS tainted, r.automation
 		FROM agent_runs r WHERE r.id = ${runId}::uuid
 	`);
-	return result.rows[0]?.tainted ?? true;
+	return result.rows[0] ?? { tainted: true, automation: true };
 }
 
 export async function escalateAgentRisk(input: {
@@ -34,8 +41,23 @@ export async function escalateAgentRisk(input: {
 	params: unknown;
 	runId: string | undefined;
 	db: Database;
-}): Promise<{ risk: RiskClass; reason: string | null }> {
+}): Promise<{ risk: RiskClass; reason: string | null; refusal?: string }> {
 	const { type, risk, params, runId, db } = input;
+	const run = runId ? await readRun(db, runId) : null;
+	if (run?.automation) {
+		if (automationBlockedActions.has(type)) {
+			return {
+				risk: 'R2',
+				reason: null,
+				refusal:
+					'Run otomasi tidak boleh mengirim pesan atau menerbitkan ke pihak luar. Tulis drafnya di jawaban untuk pemilik.'
+			};
+		}
+		return {
+			risk: 'R2',
+			reason: risk === 'R2' ? null : 'Disiapkan otomasi agen, jadi menunggu persetujuanmu.'
+		};
+	}
 	if (risk === 'R2') return { risk, reason: null };
 	if (agentApprovalActions.has(type)) {
 		return { risk: 'R2', reason: 'Agen tidak menjalankan aksi ini sendiri; kamu yang memutuskan.' };
@@ -47,7 +69,7 @@ export async function escalateAgentRisk(input: {
 			reason: `Lebih dari ${maxAutoBulkRows} baris sekaligus, jadi menunggu persetujuanmu.`
 		};
 	}
-	if (taintedVerbPattern.test(type) && runId && (await isRunTainted(db, runId))) {
+	if (taintedVerbPattern.test(type) && run?.tainted) {
 		return {
 			risk: 'R2',
 			reason:

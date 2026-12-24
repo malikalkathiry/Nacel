@@ -422,6 +422,7 @@ export const agentThreads = pgTable(
 		workspaceId: uuid('workspace_id').notNull(),
 		userId: uuid('user_id').notNull(),
 		title: text('title'),
+		kind: text('kind').notNull().default('chat'),
 		hiddenAt: timestamp('hidden_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
@@ -437,6 +438,7 @@ export const agentRuns = pgTable(
 		userId: uuid('user_id').notNull(),
 		status: text('status').notNull(),
 		toolCallsCount: integer('tool_calls_count').notNull().default(0),
+		automation: boolean('automation').notNull().default(false),
 		errorCode: text('error_code'),
 		startedAt: timestamp('started_at', { withTimezone: true }),
 		finishedAt: timestamp('finished_at', { withTimezone: true }),
@@ -903,3 +905,15 @@ export const socialOauthStates = pgTable(
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
 );
+
+export const automationSettings = pgTable('automation_settings', {
+	workspaceId: uuid('workspace_id').primaryKey(),
+	lowStock: boolean('low_stock').notNull().default(false),
+	newOrder: boolean('new_order').notNull().default(false),
+	newLead: boolean('new_lead').notNull().default(false),
+	postFailed: boolean('post_failed').notNull().default(false),
+	dailyDigest: boolean('daily_digest').notNull().default(false),
+	weeklyDigest: boolean('weekly_digest').notNull().default(false),
+	digestHour: integer('digest_hour').notNull().default(7),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
