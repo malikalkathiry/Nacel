@@ -1488,6 +1488,136 @@ const studioCanvaSync = define({
 	}
 });
 
+function canvaDesignIdFrom(value: string): string | null {
+	const trimmed = value.trim();
+	if (/^D[A-Za-z0-9_-]{6,}$/.test(trimmed)) return trimmed;
+	return trimmed.match(/\/design\/(D[A-Za-z0-9_-]{6,})/)?.[1] ?? null;
+}
+
+const studioCanvaImport = define({
+	type: 'studio.canva_import',
+	risk: 'R1',
+	schema: z
+		.object({
+			title: text(120),
+			designId: optionalText(300)
+		})
+		.strict(),
+	describe: (params) => ({
+		summary: `Ambil desain Canva "${params.title}" yang sudah ada ke Studio`,
+		impacts: [
+			'Mencari desain itu di akun Canva terhubung, mengunduh PNG halaman pertamanya, dan menyimpannya sebagai poster Studio siap ditinjau. Desain di Canva tidak diubah dan tidak ada desain baru dibuat.'
+		]
+	}),
+	execute: async (db, params, context) => {
+		const apiKey = composioApiKey('Canva');
+		await requireServiceConnected(db, context.workspaceId, 'Canva');
+		let designId: string | null;
+		let editUrl: string | null = null;
+		let posterTitle = params.title;
+		if (params.designId) {
+			designId = canvaDesignIdFrom(params.designId);
+			if (!designId) {
+				throw new ActionError(
+					'ID atau tautan desain Canva tidak dikenali. Tempel tautan desainnya (canva.com/design/D...).'
+				);
+			}
+		} else {
+			const slug = 'CANVA_LIST_USER_DESIGNS';
+			const listRes = await executeComposioTool(apiKey, {
+				slug,
+				version: 'latest',
+				userId: context.workspaceId,
+				arguments: { query: params.title, ownership: 'any', limit: 25 }
+			});
+			if (!listRes.ok) throw serviceFailure('Canva', slug, listRes);
+			const payload = (listRes.data.data as Record<string, unknown> | undefined) ?? listRes.data;
+			const items = Array.isArray(payload.items)
+				? (payload.items as Record<string, unknown>[])
+				: [];
+			if (!Array.isArray(payload.items)) {
+				console.error(
+					'composio',
+					slug,
+					'tanpa daftar desain',
+					JSON.stringify(listRes.data).slice(0, 400)
+				);
+			}
+			const wanted = params.title.toLowerCase();
+			const matches = items.filter(
+				(item) =>
+					typeof item.id === 'string' &&
+					typeof item.title === 'string' &&
+					item.title.trim().toLowerCase() === wanted
+			);
+			if (matches.length === 0) {
+				throw new ActionError(
+					`Tidak ada desain Canva berjudul "${params.title}" di akun terhubung. Periksa judulnya, atau kirim tautan desainnya.`
+				);
+			}
+			if (matches.length > 1) {
+				throw new ActionError(
+					`Ada ${matches.length} desain Canva berjudul "${params.title}". Kirim tautan desain yang dimaksud.`
+				);
+			}
+			designId = matches[0].id as string;
+			posterTitle = (matches[0].title as string).trim();
+			const urls = matches[0].urls as Record<string, unknown> | undefined;
+			editUrl = typeof urls?.edit_url === 'string' ? urls.edit_url : null;
+		}
+		const [existing] = await db
+			.select({ id: posters.id })
+			.from(posters)
+			.where(
+				and(
+					eq(posters.workspaceId, context.workspaceId),
+					sql`${posters.slotValues}->>'canvaDesignId' = ${designId}`
+				)
+			)
+			.limit(1);
+		if (existing) {
+			throw new ActionError(
+				'Desain Canva ini sudah ada di Studio. Pakai studio.canva_sync untuk mengambil ulang PNG-nya.'
+			);
+		}
+		const renderFileId = await exportCanvaPng(
+			db,
+			apiKey,
+			context.workspaceId,
+			designId,
+			posterTitle
+		);
+		const [row] = await db
+			.insert(posters)
+			.values({
+				workspaceId: context.workspaceId,
+				title: posterTitle,
+				templateKey: 'promo-feed',
+				slotValues: {
+					source: 'canva',
+					canvaDesignId: designId,
+					...(editUrl ? { canvaEditUrl: editUrl } : {})
+				},
+				renderFileId,
+				status: 'siap',
+				...provenance(context)
+			})
+			.returning({ id: posters.id, title: posters.title, status: posters.status });
+		return {
+			entityType: 'poster',
+			entityId: row.id,
+			before: null,
+			after: {
+				posterId: row.id,
+				title: row.title,
+				status: row.status,
+				canvaDesignId: designId,
+				renderFileId
+			}
+		};
+	}
+});
+
 const studioFigmaImport = define({
 	type: 'studio.figma_import',
 	risk: 'R1',
@@ -1603,6 +1733,7 @@ export const catalogStudioActions: ActionDefinition[] = [
 	studioPhotoroomProcess,
 	studioCanvaCreate,
 	studioCanvaSync,
+	studioCanvaImport,
 	studioFigmaImport,
 	studioUploadPoster
 ];

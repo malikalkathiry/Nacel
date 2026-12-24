@@ -42,6 +42,18 @@ beforeEach(() => {
 				design: { id: 'DAGuji', urls: { edit_url: 'https://canva.test/edit/DAGuji' } }
 			});
 		}
+		if (input.slug === 'CANVA_LIST_USER_DESIGNS') {
+			return reply({
+				items: [
+					{
+						id: 'DAGlama',
+						title: 'Nacel post 1',
+						urls: { edit_url: 'https://canva.test/edit/DAGlama' }
+					},
+					{ id: 'DAGlain', title: 'Nacel post 10' }
+				]
+			});
+		}
 		if (input.slug === 'CANVA_POST_EXPORTS') return reply({ job: { id: 'job-1' } });
 		if (input.slug === 'CANVA_GET_DESIGN_EXPORT_JOB_RESULT') {
 			return reply({ job: { id: 'job-1', status: 'success', urls: [pngBase64] } });
@@ -161,6 +173,70 @@ describe('desain Canva dan Figma lewat Composio', () => {
 		const synced = await t.submit('studio.canva_sync', { posterId: poster.id });
 		expect(synced.kind).toBe('failed');
 		expect(synced.kind === 'failed' ? synced.proposal.error : null).toContain(expected);
+	});
+
+	it('Canva: mengambil desain yang sudah ada lewat judul persis jadi poster siap, tanpa membuat desain baru', async () => {
+		const t = await tenant('canva-impor');
+		await t.connect('studio_canva_composio');
+		const imported = await t.submit('studio.canva_import', { title: 'nacel post 1' });
+		expect(imported.kind).toBe('executed');
+		expect(slugs()).toEqual([
+			'CANVA_LIST_USER_DESIGNS',
+			'CANVA_POST_EXPORTS',
+			'CANVA_GET_DESIGN_EXPORT_JOB_RESULT'
+		]);
+		expect(composio.mock.calls[0][1]).toMatchObject({ arguments: { query: 'nacel post 1' } });
+		expect(composio.mock.calls[1][1]).toMatchObject({ arguments: { design_id: 'DAGlama' } });
+		const [poster] = await t.run((db) => db.select().from(posters));
+		expect(poster).toMatchObject({ status: 'siap', title: 'Nacel post 1' });
+		expect(poster.slotValues).toMatchObject({
+			source: 'canva',
+			canvaDesignId: 'DAGlama',
+			canvaEditUrl: 'https://canva.test/edit/DAGlama'
+		});
+		expect(poster.renderFileId).not.toBeNull();
+		const again = await t.submit('studio.canva_import', { title: 'Nacel post 1' });
+		expect(again.kind).toBe('failed');
+		expect(again.kind === 'failed' ? again.proposal.error : null).toContain('studio.canva_sync');
+	});
+
+	it('Canva: impor memakai tautan desain tanpa mencari, dan menolak tautan yang bukan desain Canva', async () => {
+		const t = await tenant('canva-impor-tautan');
+		await t.connect('studio_canva_composio');
+		const bad = await t.submit('studio.canva_import', {
+			title: 'Kembar',
+			designId: 'https://example.com/foto.png'
+		});
+		expect(bad.kind).toBe('failed');
+		expect(composio).not.toHaveBeenCalled();
+		const ok = await t.submit('studio.canva_import', {
+			title: 'Dari tautan',
+			designId: 'https://www.canva.com/design/DAGtautan/abc123/edit'
+		});
+		expect(ok.kind).toBe('executed');
+		expect(slugs()).not.toContain('CANVA_LIST_USER_DESIGNS');
+		expect(composio.mock.calls[0][1]).toMatchObject({ arguments: { design_id: 'DAGtautan' } });
+	});
+
+	it.each([
+		['tidak ada judul yang cocok', [{ id: 'DAGx', title: 'Lain' }], 'Tidak ada desain Canva'],
+		[
+			'judulnya kembar',
+			[
+				{ id: 'DAGa', title: 'Nacel post 1' },
+				{ id: 'DAGb', title: 'Nacel post 1' }
+			],
+			'Ada 2 desain Canva'
+		]
+	])('Canva: impor ditolak bila %s, tanpa poster atau ekspor', async (_label, items, expected) => {
+		const t = await tenant('canva-impor-tolak');
+		await t.connect('studio_canva_composio');
+		composio.mockImplementation(() => reply({ items }));
+		const result = await t.submit('studio.canva_import', { title: 'Nacel post 1' });
+		expect(result.kind).toBe('failed');
+		expect(result.kind === 'failed' ? result.proposal.error : null).toContain(expected);
+		expect(slugs()).toEqual(['CANVA_LIST_USER_DESIGNS']);
+		expect(await t.run((db) => db.select().from(posters))).toHaveLength(0);
 	});
 
 	it('Canva: gambar ekspor di atas 8 MB ditolak dengan pesan ukuran', async () => {

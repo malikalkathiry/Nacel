@@ -605,6 +605,7 @@ describe('paritas registri aksi', () => {
 			'studio.photoroom_process',
 			'studio.canva_create',
 			'studio.canva_sync',
+			'studio.canva_import',
 			'studio.figma_import',
 			'studio.upload_poster',
 			'supplier.create',

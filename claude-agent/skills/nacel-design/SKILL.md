@@ -23,7 +23,7 @@ Prinsip desain dan warna tema ada di tool `get_design_guide` (sumber tunggal; ja
 
 ## Layanan luar (semuanya bagian Studio)
 
-- Canva: `studio.canva_create` hanya membuat desain KOSONG; isinya diisi pemilik di Canva, lalu `studio.canva_sync` mengambil PNG. Tidak ada API untuk mengedit isi desain Canva.
+- Canva: `studio.canva_create` hanya membuat desain KOSONG; isinya diisi pemilik di Canva, lalu `studio.canva_sync` mengambil PNG. Desain yang sudah jadi di Canva diambil dengan `studio.canva_import {title, designId?}` (judul persis, atau tautan desain bila judulnya kembar); jangan membuat desain kosong untuk itu. Tidak ada API untuk mengedit isi desain Canva.
 - Figma: `studio.figma_import` butuh `fileKey` dan `nodeId` dari pemilik; hanya membaca.
 - PhotoRoom: `studio.photoroom_process` mode `remove_bg`, `generate`, atau `edit`. Gaya gambar bukan alasan menolak. Setiap panggilan berbiaya, jadi jangan diulang tanpa perlu.
 - Foto referensi karakter atau merek berhak cipta: jangan diambil dari web. Buat karakter orisinal lewat mode `generate`.

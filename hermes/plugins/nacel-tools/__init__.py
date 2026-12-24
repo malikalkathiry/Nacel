@@ -279,6 +279,7 @@ _TOOLS = [
      "studio.photoroom_process {mode: remove_bg|generate|edit, prompt?, fileId?} (hapus latar / generate / edit foto produk via PhotoRoom, mengembalikan fileId); "
      "studio.canva_create {title, width?, height?} (buat desain KOSONG di akun Canva terhubung; isinya diisi pemilik di Canva, lalu studio.canva_sync mengambil PNG-nya); "
      "studio.canva_sync {posterId} (ambil ulang PNG terbaru dari desain Canva poster itu); "
+     "studio.canva_import {title, designId?} (ambil desain Canva yang SUDAH ADA di akun terhubung jadi poster Studio siap tinjau; dicari lewat judul persis, atau isi designId dengan tautan/ID desain bila judulnya kembar; tidak membuat desain baru di Canva); "
      "studio.figma_import {title, fileKey, nodeId} (impor gambar frame PNG dari akun Figma terhubung ke Studio); "
      "studio.upload_poster {title, fileId} (jadikan gambar galeri, misalnya poster jadi yang dilampirkan pemilik di chat, sebagai poster Studio berstatus siap); "
      "studio.render {posterId, expectedVersion}; "

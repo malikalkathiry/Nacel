@@ -36,7 +36,12 @@ describe('lingkup agen', () => {
 
 describe('prompt agen', () => {
 	it('menjelaskan Canva dan Figma sebagai bagian Studio supaya tidak ditolak', () => {
-		for (const action of ['studio.canva_create', 'studio.canva_sync', 'studio.figma_import']) {
+		for (const action of [
+			'studio.canva_create',
+			'studio.canva_sync',
+			'studio.canva_import',
+			'studio.figma_import'
+		]) {
 			expect(systemPrompt).toContain(action);
 		}
 		expect(systemPrompt).toContain('bukan di luar cakupan');
