@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../../src/lib/server/config.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
+import { sql } from 'drizzle-orm';
 import { posters } from '../../src/lib/server/db/schema.ts';
 import { submitProposal } from '../../src/lib/server/gateway/service.ts';
 import { createSecretsKeyRing } from '../../src/lib/server/vault/crypto.ts';
@@ -9,9 +10,11 @@ import { putSecret } from '../../src/lib/server/vault/index.ts';
 import { useDatabase } from '../support/database.ts';
 
 const composio = vi.hoisted(() => vi.fn());
+const composioUpload = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/server/medsos/managed-oauth.ts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../src/lib/server/medsos/managed-oauth.ts')>()),
-	executeComposioTool: composio
+	executeComposioTool: composio,
+	uploadComposioFile: composioUpload
 }));
 vi.spyOn(config, 'oauthEnv', 'get').mockReturnValue({
 	...config.oauthEnv,
@@ -26,6 +29,12 @@ const pngBase64 =
 const reply = (data: Record<string, unknown>) => ({ ok: true, status: 200, data: { data } });
 
 beforeEach(() => {
+	composioUpload.mockReset();
+	composioUpload.mockResolvedValue({
+		name: 'foto.png',
+		mimetype: 'image/png',
+		s3key: 'k/foto.png'
+	});
 	composio.mockReset();
 	composio.mockImplementation((_key: string, input: { slug: string }) => {
 		if (input.slug === 'CANVA_POST_DESIGNS') {
@@ -37,6 +46,7 @@ beforeEach(() => {
 		if (input.slug === 'CANVA_GET_DESIGN_EXPORT_JOB_RESULT') {
 			return reply({ job: { id: 'job-1', status: 'success', urls: [pngBase64] } });
 		}
+		if (input.slug.startsWith('PHOTOROOM_')) return reply({ file: { s3url: pngBase64 } });
 		if (input.slug === 'FIGMA_DOWNLOAD_FIGMA_IMAGES')
 			return reply({ images: [{ url: pngBase64 }] });
 		return { ok: false, status: 404, data: {} };
@@ -117,6 +127,44 @@ describe('desain Canva dan Figma lewat Composio', () => {
 		expect(synced.kind).toBe('failed');
 		const [after] = await t.run((db) => db.select().from(posters));
 		expect(after).toMatchObject({ status: 'draf', renderFileId: null });
+	});
+
+	it('PhotoRoom: unggah berkas ke Composio, pakai versi latest dan environment live', async () => {
+		const t = await tenant('photoroom-alur');
+		const bytes = Buffer.from(pngBase64, 'base64');
+		const fileId = await t.run(async (db) => {
+			const res = await db.execute<{ id: string }>(
+				sql`SELECT store_poster_upload('karakter.png', 'image/png', ${bytes}, 50) AS id`
+			);
+			return res.rows[0].id;
+		});
+		const removed = await t.submit('studio.photoroom_process', { mode: 'remove_bg', fileId });
+		expect(removed.kind).toBe('executed');
+		expect(composioUpload.mock.calls[0][1]).toMatchObject({
+			toolkitSlug: 'photoroom',
+			toolSlug: 'PHOTOROOM_REMOVE_BACKGROUND',
+			mimetype: 'image/png'
+		});
+		expect(composio.mock.calls[0][1]).toMatchObject({
+			slug: 'PHOTOROOM_REMOVE_BACKGROUND',
+			version: 'latest',
+			arguments: { environment: 'live', image_file: { s3key: 'k/foto.png' } }
+		});
+
+		const generated = await t.submit('studio.photoroom_process', {
+			mode: 'generate',
+			prompt: 'karakter bergaya anime orisinal, berdiri, latar polos'
+		});
+		expect(generated.kind).toBe('executed');
+		expect(composio.mock.calls[1][1]).toMatchObject({
+			slug: 'PHOTOROOM_GENERATE_IMAGE',
+			version: 'latest',
+			arguments: {
+				environment: 'live',
+				prompt: 'karakter bergaya anime orisinal, berdiri, latar polos'
+			}
+		});
+		expect(composioUpload).toHaveBeenCalledTimes(1);
 	});
 
 	it('mengimpor frame Figma jadi poster siap dan menolak bila Figma belum terhubung', async () => {

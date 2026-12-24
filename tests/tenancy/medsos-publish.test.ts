@@ -283,6 +283,19 @@ describe('penerbitan medsos per kanal', () => {
 		expect(row.byChannel.get(ig)?.external_id).toBeNull();
 	});
 
+	it('menjelaskan bahwa posting mungkin sudah tayang bila Zernio tidak menjawab tepat waktu', async () => {
+		const t = await setupTenant('pub-zernio-timeout');
+		const th = await seedChannel(t, 'threads', 'Threads Uji');
+		const postId = await seedPost(t, [th]);
+		fetchMock.mockRejectedValueOnce(
+			Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' })
+		);
+		await expect(
+			t.run((db) => publishSocialPost(db, { workspaceId: t.workspaceId, postId }))
+		).rejects.toThrow(/mungkin sudah tayang di Threads/);
+		expect((await readPost(postId)).status).toBe('draf');
+	});
+
 	it('mengembalikan hasil sebagian lewat gateway tanpa membatalkan kanal yang sudah terbit', async () => {
 		const t = await setupTenant('pub-gateway');
 		const fb = await seedChannel(t, 'facebook', 'FB Gateway');

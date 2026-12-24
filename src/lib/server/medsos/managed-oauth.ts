@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { SocialOAuthPage, SocialOAuthPlatform } from '../../medsos/posts.js';
 
 export type ManagedOAuthEnv = {
@@ -33,6 +34,7 @@ export class ManagedConnectionError extends Error {
 }
 
 const COMPOSIO_BASE = 'https://backend.composio.dev/api/v3';
+const COMPOSIO_FILES_UPLOAD_URL = 'https://backend.composio.dev/api/v3.1/files/upload/request';
 const ZERNIO_BASE = 'https://zernio.com/api/v1';
 
 function composioAuthConfigFor(platform: SocialOAuthPlatform, env: ManagedOAuthEnv): string | null {
@@ -624,6 +626,48 @@ export function completeComposioWhatsAppOAuth(
 	input: { workspaceId: string; connectedAccountId?: string | null }
 ) {
 	return completeComposioWorkspaceOAuth(env, 'whatsapp', input);
+}
+
+export async function uploadComposioFile(
+	apiKey: string,
+	input: {
+		toolkitSlug: string;
+		toolSlug: string;
+		filename: string;
+		mimetype: string;
+		bytes: Buffer;
+	}
+): Promise<{ name: string; mimetype: string; s3key: string }> {
+	const { status, data } = await fetchJson(COMPOSIO_FILES_UPLOAD_URL, {
+		method: 'POST',
+		headers: { 'x-api-key': apiKey, 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			toolkit_slug: input.toolkitSlug,
+			tool_slug: input.toolSlug,
+			filename: input.filename,
+			mimetype: input.mimetype,
+			md5: createHash('md5').update(input.bytes).digest('hex')
+		})
+	});
+	const key = data.key;
+	const uploadUrl = data.new_presigned_url;
+	if (status < 200 || status >= 300 || typeof key !== 'string' || typeof uploadUrl !== 'string') {
+		throw new Error(`Composio menolak permintaan unggah berkas (${status})`);
+	}
+	const azure =
+		(data.metadata as { storage_backend?: unknown } | undefined)?.storage_backend ===
+		'azure_blob_storage';
+	const put = await fetch(uploadUrl, {
+		method: 'PUT',
+		headers: {
+			'Content-Type': input.mimetype,
+			...(azure ? { 'x-ms-blob-type': 'BlockBlob' } : {})
+		},
+		body: new Uint8Array(input.bytes),
+		signal: AbortSignal.timeout(30_000)
+	});
+	if (!put.ok) throw new Error(`Unggah berkas ke Composio gagal (${put.status})`);
+	return { name: input.filename, mimetype: input.mimetype, s3key: key };
 }
 
 export async function executeComposioTool(

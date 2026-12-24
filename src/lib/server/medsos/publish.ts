@@ -82,6 +82,7 @@ export type PublishOutcome = {
 const publishableStatuses = ['draf', 'terjadwal', 'gagal'];
 const retryableTargetStatuses = ['menunggu', 'gagal'];
 const errorLimit = 280;
+const zernioPublishTimeoutMs = 40_000;
 const uncertainMessage =
 	'Tidak diketahui apakah sudah terbit; periksa di platform sebelum mencoba lagi';
 
@@ -182,7 +183,14 @@ async function publishViaZernio(plan: PublishPlan, context: PublishContext) {
 			...(context.imageUrl ? { mediaItems: [{ type: 'image', url: context.imageUrl }] } : {}),
 			publishNow: true
 		}),
-		signal: AbortSignal.timeout(15_000)
+		signal: AbortSignal.timeout(zernioPublishTimeoutMs)
+	}).catch((error: unknown) => {
+		if (error instanceof Error && error.name === 'TimeoutError') {
+			throw new Error(
+				`Zernio belum menjawab dalam ${zernioPublishTimeoutMs / 1000} detik. Posting mungkin sudah tayang di ${label}; periksa di platform sebelum menerbitkan ulang.`
+			);
+		}
+		throw error;
 	});
 	const raw = await res.text().catch(() => '');
 	let body: Record<string, unknown>;

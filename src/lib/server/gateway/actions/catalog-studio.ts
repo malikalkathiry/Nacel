@@ -25,7 +25,7 @@ import {
 import type { Database } from '../../db/context.js';
 import { posterFiles, posters, products, socialPosts } from '../../db/schema.js';
 import { config } from '../../config.js';
-import { executeComposioTool } from '../../medsos/managed-oauth.js';
+import { executeComposioTool, uploadComposioFile } from '../../medsos/managed-oauth.js';
 import { hasSecret } from '../../vault/index.js';
 import { ActionError, type ActionContext, type ActionDefinition } from '../types.js';
 import { define, optionalText, priceIdr, provenance, quantity, rupiah, text } from './shared.js';
@@ -1081,7 +1081,15 @@ function findImageOutput(obj: unknown): string | null {
 		return null;
 	}
 	const rec = obj as Record<string, unknown>;
-	for (const key of ['image_url', 'url', 'download_url', 'output_url', 'image_base64', 'base64']) {
+	for (const key of [
+		'image_url',
+		'url',
+		'download_url',
+		'output_url',
+		's3url',
+		'image_base64',
+		'base64'
+	]) {
 		const val = rec[key];
 		if (typeof val === 'string' && val.length > 10) return val;
 	}
@@ -1281,21 +1289,31 @@ const studioPhotoroomProcess = define({
 			`);
 			const file = fileRes.rows[0];
 			if (!file) throw new ActionError('Berkas foto tidak ditemukan.');
-			args.image_file = `data:${file.mime};base64,${file.bytes.toString('base64')}`;
 			if (params.mode === 'remove_bg') {
 				slug = 'PHOTOROOM_REMOVE_BACKGROUND';
 			} else {
 				slug = 'PHOTOROOM_EDIT_IMAGE';
 				if (params.prompt) args.prompt = params.prompt;
 			}
+			args.image_file = await uploadComposioFile(apiKey, {
+				toolkitSlug: 'photoroom',
+				toolSlug: slug,
+				filename: `foto.${file.mime === 'image/jpeg' ? 'jpg' : file.mime.split('/')[1]}`,
+				mimetype: file.mime,
+				bytes: file.bytes
+			}).catch((error: unknown) => {
+				console.error('composio upload', slug, error instanceof Error ? error.message : error);
+				throw new ActionError('PhotoRoom belum bisa menerima foto. Coba lagi nanti.');
+			});
 		} else {
 			if (!params.prompt) throw new ActionError('Isi deskripsi gambar (prompt) terlebih dahulu.');
 			args.prompt = params.prompt;
 		}
 		const res = await executeComposioTool(apiKey, {
 			slug,
+			version: 'latest',
 			userId: context.workspaceId,
-			arguments: args
+			arguments: { ...args, environment: 'live' }
 		});
 		if (!res.ok) throw serviceFailure('PhotoRoom', slug, res);
 		const imageOut = findImageOutput(res.data);
