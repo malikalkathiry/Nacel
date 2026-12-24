@@ -15,7 +15,7 @@ Business OS (ERP + CRM) open-source untuk UMKM Indonesia. Satu operator dan satu
 
 ## Tech stack
 
-SvelteKit 2 dan Svelte 5, TypeScript, Tailwind CSS, shadcn-svelte, Drizzle ORM, Postgres 16 (Neon di produksi), pg-boss untuk antrean, Hermes sebagai agen (plugin `hermes/plugins/nacel-tools`), Vercel untuk web, dan worker Node di server terpisah.
+SvelteKit 3 dan Svelte 5, TypeScript, Tailwind CSS, shadcn-svelte, Drizzle ORM, Postgres 16 (Neon di produksi), pg-boss untuk antrean, Hermes sebagai agen (plugin `hermes/plugins/nacel-tools`), Vercel untuk web, dan worker Node di server terpisah.
 
 ## Prasyarat sistem
 
@@ -57,7 +57,7 @@ Panduan deploy web, worker, agen Claude Code, dan Hermes ada di `docs/deploy.md`
 
 ## Akun demo
 
-Workspace demo ("Toko Demo") sengaja kosong, tanpa data contoh.
+Workspace demo ("Toko Demo") berisi data uji hasil pengujian (produk, pesanan, kontak, poster), bukan data contoh yang disiapkan khusus.
 
 - Alamat masuk: https://nacell-id.vercel.app/masuk
 - Email: `demo@nacel.example`
