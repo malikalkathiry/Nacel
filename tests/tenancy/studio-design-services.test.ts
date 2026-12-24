@@ -129,6 +129,56 @@ describe('desain Canva dan Figma lewat Composio', () => {
 		expect(after).toMatchObject({ status: 'draf', renderFileId: null });
 	});
 
+	it.each([
+		[
+			'ekspor ditolak karena elemen premium',
+			(slug: string) =>
+				slug === 'CANVA_POST_EXPORTS'
+					? reply({ job: { id: 'job-3' } })
+					: reply({ job: { id: 'job-3', status: 'failed', error: { code: 'license_required' } } }),
+			'elemen premium Canva'
+		],
+		[
+			'Canva membalas 403 license_required saat memulai ekspor',
+			(slug: string) =>
+				slug === 'CANVA_POST_EXPORTS'
+					? {
+							ok: false,
+							status: 403,
+							data: {},
+							error: "User doesn't have the required license to export in PRO quality"
+						}
+					: reply({}),
+			'elemen premium Canva'
+		],
+		['Canva tidak memberi nomor ekspor', () => reply({}), 'tidak memberi nomor ekspor']
+	])('Canva: %s dilaporkan dengan sebab yang jelas', async (_label, answer, expected) => {
+		const t = await tenant('canva-sebab-jelas');
+		await t.connect('studio_canva_composio');
+		await t.submit('studio.canva_create', { title: 'UJI Sebab', width: 1080, height: 1080 });
+		const [poster] = await t.run((db) => db.select().from(posters));
+		composio.mockImplementation((_key: string, input: { slug: string }) => answer(input.slug));
+		const synced = await t.submit('studio.canva_sync', { posterId: poster.id });
+		expect(synced.kind).toBe('failed');
+		expect(synced.kind === 'failed' ? synced.proposal.error : null).toContain(expected);
+	});
+
+	it('Canva: gambar ekspor di atas 8 MB ditolak dengan pesan ukuran', async () => {
+		const t = await tenant('canva-terlalu-besar');
+		await t.connect('studio_canva_composio');
+		await t.submit('studio.canva_create', { title: 'UJI Besar', width: 1080, height: 1080 });
+		const [poster] = await t.run((db) => db.select().from(posters));
+		const big = Buffer.concat([Buffer.from(pngBase64, 'base64'), Buffer.alloc(8_388_608)]);
+		composio.mockImplementation((_key: string, input: { slug: string }) =>
+			input.slug === 'CANVA_POST_EXPORTS'
+				? reply({ job: { id: 'job-4' } })
+				: reply({ job: { id: 'job-4', status: 'success', urls: [big.toString('base64')] } })
+		);
+		const synced = await t.submit('studio.canva_sync', { posterId: poster.id });
+		expect(synced.kind).toBe('failed');
+		expect(synced.kind === 'failed' ? synced.proposal.error : null).toContain('lebih dari 8 MB');
+	});
+
 	it('PhotoRoom: unggah berkas ke Composio, pakai versi latest dan environment live', async () => {
 		const t = await tenant('photoroom-alur');
 		const bytes = Buffer.from(pngBase64, 'base64');

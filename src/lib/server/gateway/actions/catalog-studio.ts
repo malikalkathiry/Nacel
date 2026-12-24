@@ -26,7 +26,7 @@ import type { Database } from '../../db/context.js';
 import { posterFiles, posters, products, socialPosts } from '../../db/schema.js';
 import { config } from '../../config.js';
 import { executeComposioTool, uploadComposioFile } from '../../medsos/managed-oauth.js';
-import { fetchPublicBytes, sniffImageMime } from '../../net/public-fetch.js';
+import { fetchPublicBytes, PublicFetchError, sniffImageMime } from '../../net/public-fetch.js';
 import { hasSecret } from '../../vault/index.js';
 import { ActionError, type ActionContext, type ActionDefinition } from '../types.js';
 import { define, optionalText, priceIdr, provenance, quantity, rupiah, text } from './shared.js';
@@ -1112,12 +1112,22 @@ function composioApiKey(service: DesignService) {
 	return apiKey;
 }
 
+const canvaExportRefusals: Record<string, string> = {
+	license_required:
+		'Desain ini memakai elemen premium Canva yang belum dibeli, jadi Canva menolak mengekspornya. Ganti elemen itu atau beli lisensinya di Canva, lalu ambil PNG lagi.',
+	approval_required:
+		'Desain ini menunggu persetujuan di Canva sebelum bisa diekspor. Setujui dulu di Canva, lalu ambil PNG lagi.'
+};
+
 function serviceFailure(
 	service: DesignService,
 	slug: string,
 	res: { status: number; error?: string }
 ): ActionError {
 	console.error('composio', slug, res.status, res.error);
+	if (service === 'Canva' && /license_required|required license/i.test(res.error ?? '')) {
+		return new ActionError(canvaExportRefusals.license_required);
+	}
 	if (res.status === 401 || res.status === 403) {
 		return new ActionError(
 			service === 'PhotoRoom'
@@ -1140,22 +1150,28 @@ function serviceFailure(
 	);
 }
 
+const renderMaxBytes = Math.min(STUDIO_LIMITS.maxDesignImageBytes, 8_388_608);
+const tooLargeMessage = `Gambar hasil desain lebih dari ${renderMaxBytes / 1_048_576} MB, jadi tidak bisa disimpan. Kecilkan desainnya (kurangi foto resolusi besar) lalu ambil lagi.`;
+
 async function fetchImage(urlOrBase64: string): Promise<FetchedImage> {
 	let bytes: Buffer;
 	if (urlOrBase64.startsWith('http://') || urlOrBase64.startsWith('https://')) {
-		const fetched = await fetchPublicBytes(urlOrBase64, {
-			maxBytes: STUDIO_LIMITS.maxDesignImageBytes
-		}).catch((error: unknown) => {
-			console.error('unduh gambar', error instanceof Error ? error.message : error);
-			throw new ActionError('Gagal mengunduh gambar hasil dari layanan desain.');
-		});
+		const fetched = await fetchPublicBytes(urlOrBase64, { maxBytes: renderMaxBytes }).catch(
+			(error: unknown) => {
+				console.error('unduh gambar', error instanceof Error ? error.message : error);
+				throw new ActionError(
+					error instanceof PublicFetchError && error.message === 'isi terlalu besar'
+						? tooLargeMessage
+						: 'Gagal mengunduh gambar hasil dari layanan desain.'
+				);
+			}
+		);
 		bytes = fetched.bytes;
 	} else {
 		bytes = Buffer.from(urlOrBase64.replace(/^data:image\/[\w+.-]+;base64,/, ''), 'base64');
 	}
-	if (bytes.byteLength === 0 || bytes.byteLength > STUDIO_LIMITS.maxDesignImageBytes) {
-		throw new ActionError('Ukuran gambar hasil desain tidak valid.');
-	}
+	if (bytes.byteLength > renderMaxBytes) throw new ActionError(tooLargeMessage);
+	if (bytes.byteLength === 0) throw new ActionError('Gambar hasil desain kosong.');
 	const mime = sniffImageMime(bytes);
 	if (!mime) throw new ActionError('Hasil dari layanan desain bukan gambar PNG, JPEG, atau WebP.');
 	return { bytes, mime };
@@ -1189,13 +1205,16 @@ async function saveUploadFile(db: Database, image: FetchedImage, name: string): 
 	}
 }
 
+const canvaPollAttempts = 20;
+const canvaPollIntervalMs = 2000;
+
 async function exportCanvaPng(
 	db: Database,
 	apiKey: string,
 	workspaceId: string,
 	designId: string,
 	title: string
-): Promise<string | null> {
+): Promise<string> {
 	const slug = 'CANVA_POST_EXPORTS';
 	const exportRes = await executeComposioTool(apiKey, {
 		slug,
@@ -1215,12 +1234,12 @@ async function exportCanvaPng(
 			'tanpa id ekspor',
 			JSON.stringify(exportRes.data).slice(0, 400)
 		);
-		return null;
+		throw new ActionError('Canva tidak memberi nomor ekspor untuk desain ini. Coba ambil lagi.');
 	}
 	const pollSlug = 'CANVA_GET_DESIGN_EXPORT_JOB_RESULT';
 	let lastPoll: unknown = null;
-	for (let attempt = 0; attempt < 8; attempt++) {
-		await new Promise((r) => setTimeout(r, 1500));
+	for (let attempt = 0; attempt < canvaPollAttempts; attempt++) {
+		await new Promise((r) => setTimeout(r, canvaPollIntervalMs));
 		const poll = await executeComposioTool(apiKey, {
 			slug: pollSlug,
 			version: 'latest',
@@ -1231,7 +1250,13 @@ async function exportCanvaPng(
 		lastPoll = poll.data;
 		const pollPayload = (poll.data.data as Record<string, unknown> | undefined) ?? poll.data;
 		const pollJob = (pollPayload.job as Record<string, unknown> | undefined) ?? pollPayload;
-		if (pollJob.status === 'failed') throw new ActionError('Canva gagal mengekspor desain ke PNG.');
+		if (pollJob.status === 'failed') {
+			const code = (pollJob.error as { code?: string } | undefined)?.code ?? '';
+			console.error('composio', pollSlug, 'ekspor gagal', JSON.stringify(pollJob.error ?? null));
+			throw new ActionError(
+				canvaExportRefusals[code] ?? 'Canva gagal mengekspor desain ke PNG. Coba ambil lagi.'
+			);
+		}
 		const urls = pollJob.urls;
 		const imgUrl =
 			Array.isArray(urls) && typeof urls[0] === 'string' ? urls[0] : findImageOutput(poll.data);
@@ -1243,7 +1268,9 @@ async function exportCanvaPng(
 		'ekspor belum selesai',
 		JSON.stringify(lastPoll)?.slice(0, 400)
 	);
-	return null;
+	throw new ActionError(
+		`Canva belum selesai membuat PNG setelah ${(canvaPollAttempts * canvaPollIntervalMs) / 1000} detik. Coba ambil lagi sebentar lagi.`
+	);
 }
 
 async function requireServiceConnected(
@@ -1440,9 +1467,6 @@ const studioCanvaSync = define({
 		const apiKey = composioApiKey('Canva');
 		await requireServiceConnected(db, context.workspaceId, 'Canva');
 		const renderFileId = await exportCanvaPng(db, apiKey, context.workspaceId, designId, row.title);
-		if (!renderFileId) {
-			throw new ActionError('PNG dari Canva belum siap. Coba ambil lagi sebentar lagi.');
-		}
 		await db.execute(sql`SELECT set_poster_render(${row.id}::uuid, ${renderFileId}::uuid)`);
 		await db
 			.update(posters)
