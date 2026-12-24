@@ -113,6 +113,9 @@ export const designPrinciples = [
 	'Bentuk geometris rapi dan berulang (garis, lingkaran, blok, pola grid) lebih baik daripada hiasan acak; ulangi bentuk untuk membangun irama.',
 	'Rujukan ke topik dibuat halus lewat bentuk dan warna, bukan klise (mis. lengkung uap kopi sebagai garis, bukan gambar cangkir kartun).',
 	'Hasil harus terlihat dikerjakan dengan teliti oleh desainer ahli: rata kiri/tengah konsisten, jarak seragam, tepi sejajar.',
+	'Jangan biarkan satu kata sendirian di baris terakhir judul: pecah judul di titik yang bermakna dengan baris baru ("\\n") di teks layer, atau lebarkan kotak teks, jangan andalkan pembungkusan otomatis.',
+	'Hindari kebiasaan desain generik: label huruf kapital pengisi di atas judul (mis. "PROMO SPESIAL"), menonjolkan satu kata saja di judul dengan warna atau miring, dan penanda 01 / 02 / 03 bila isinya bukan urutan. Badge diskon tetap boleh.',
+	'Tulisan di desain: hindari memakai -, //, [ ], dan tanda kutip ganda, dan hindari teks berpola AI. Ajakan menyebut tindakannya ("Pesan sekarang", bukan "Klik di sini"); kalimat aktif dan bahasa sehari-hari yang jelas.',
 	'Saat merapikan atau mengedit, perhalus yang sudah ada; jangan menambah elemen baru kecuali diminta.',
 	'Karya harus orisinal: jangan meniru karya seniman, ilustrator, atau merek lain.'
 ];

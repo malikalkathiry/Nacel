@@ -35,5 +35,8 @@ describe('panduan desain', () => {
 		]);
 		expect(designGuide().themes).toHaveLength(10);
 		expect(designGuide().principles.length).toBeGreaterThan(5);
+		const principles = designGuide().principles.join(' ');
+		expect(principles).toContain('satu kata sendirian');
+		expect(principles).toContain('Pesan sekarang');
 	});
 });
