@@ -105,16 +105,17 @@ export const actions: Actions = {
 			'Gagal membuat poster dari foto.'
 		);
 	},
-	buatCanva: async (event) => {
+	imporCanva: async (event) => {
 		const data = await event.request.formData();
 		const title = field(data, 'title').slice(0, 120);
-		if (!title) return fail(400, { message: 'Isi nama poster dulu.' });
+		if (!title) return fail(400, { message: 'Isi judul desain di Canva dulu.' });
+		const designId = field(data, 'designId').slice(0, 300);
 		return submitAndOpen(
 			event,
 			data,
-			'studio.canva_create',
-			{ title },
-			'Gagal membuat desain di Canva.'
+			'studio.canva_import',
+			{ title, ...(designId ? { designId } : {}) },
+			'Gagal mengimpor desain dari Canva.'
 		);
 	},
 	imporFigma: async (event) => {

@@ -23,17 +23,17 @@
 		<Dialog.Header class="px-5 pt-5 pr-14">
 			<Dialog.Title class="flex items-center gap-2">
 				<DesignServiceIcon {service} class={canva ? 'size-5' : 'h-5 w-3.5'} />
-				{canva ? 'Buat desain di Canva' : 'Impor frame dari Figma'}
+				{canva ? 'Impor desain dari Canva' : 'Impor frame dari Figma'}
 			</Dialog.Title>
 			<Dialog.Description>
 				{canva
-					? 'Nacel membuat desain kosong di akun Canva-mu. Isi desainnya di Canva, lalu ambil gambarnya ke Studio.'
+					? 'Nacel mengambil desain yang sudah jadi di akun Canva-mu dan menyimpannya jadi poster. Desain di Canva tidak diubah.'
 					: 'Nacel mengunduh satu frame dari Figma sebagai PNG dan menyimpannya jadi poster. Figma hanya dibaca, tidak diubah.'}
 			</Dialog.Description>
 		</Dialog.Header>
 		<form
 			method="POST"
-			action={canva ? '?/buatCanva' : '?/imporFigma'}
+			action={canva ? '?/imporCanva' : '?/imporFigma'}
 			class="flex flex-col gap-4 px-5 pb-5"
 			use:enhance={({ formData }) => {
 				formData.set('idempotencyKey', crypto.randomUUID());
@@ -50,17 +50,35 @@
 				};
 			}}
 		>
-			<Field label="Nama poster" id={`${service}-judul`}>
+			<Field
+				label={canva ? 'Judul desain di Canva' : 'Nama poster'}
+				id={`${service}-judul`}
+				hint={canva ? 'Tulis persis seperti judul di Canva.' : undefined}
+			>
 				<Input
 					id={`${service}-judul`}
 					name="title"
 					required
 					maxlength={120}
 					class="h-11"
-					placeholder={canva ? 'Promo akhir tahun' : 'Poster promo dari Figma'}
+					placeholder={canva ? 'Nacel post 1' : 'Poster promo dari Figma'}
 				/>
 			</Field>
-			{#if !canva}
+			{#if canva}
+				<Field
+					label="Tautan desain Canva (opsional)"
+					id="canva-tautan"
+					hint="Isi bila ada beberapa desain dengan judul yang sama."
+				>
+					<Input
+						id="canva-tautan"
+						name="designId"
+						class="h-11"
+						placeholder="https://www.canva.com/design/…"
+						aria-describedby="canva-tautan-hint"
+					/>
+				</Field>
+			{:else}
 				<Field
 					label="Tautan frame Figma"
 					id="figma-tautan"
@@ -100,10 +118,10 @@
 				<Button type="submit" class="h-11" disabled={busy}>
 					{busy
 						? canva
-							? 'Membuat di Canva…'
+							? 'Mengimpor dari Canva…'
 							: 'Mengimpor dari Figma…'
 						: canva
-							? 'Buat di Canva'
+							? 'Impor dari Canva'
 							: 'Impor dari Figma'}
 				</Button>
 			</div>

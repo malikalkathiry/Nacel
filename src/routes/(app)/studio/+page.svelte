@@ -96,7 +96,7 @@
 	</Button>
 	{#if data.canvaConnected}
 		<Button variant="outline" class="h-11" onclick={() => (canvaOpen = true)}>
-			<DesignServiceIcon service="canva" class="size-4" /> Buat di Canva
+			<DesignServiceIcon service="canva" class="size-4" /> Impor dari Canva
 		</Button>
 	{/if}
 	{#if data.figmaConnected}
