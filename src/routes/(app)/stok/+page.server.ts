@@ -21,6 +21,33 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	};
 };
 
+function parseCountLines(data: FormData) {
+	const column = (name: string) => data.getAll(name).map(String);
+	const [counted, system, locations, batches, expiries] = [
+		column('countedQty'),
+		column('systemQty'),
+		column('locationId'),
+		column('batch'),
+		column('expiresOn')
+	];
+	const at = (values: string[], index: number) => (values[index] ?? '').trim();
+	return counted
+		.map((value, index) => ({
+			countedQty: value.trim().replace(',', '.'),
+			systemQty: at(system, index),
+			locationId: at(locations, index),
+			batch: at(batches, index),
+			expiresOn: at(expiries, index)
+		}))
+		.filter((line) => line.countedQty && Number(line.countedQty) !== Number(line.systemQty))
+		.map(({ locationId, batch, expiresOn, ...line }) => ({
+			...line,
+			...(locationId ? { locationId } : {}),
+			...(batch ? { batch } : {}),
+			...(expiresOn ? { expiresOn } : {})
+		}));
+}
+
 export const actions: Actions = {
 	createProduct: (event) =>
 		handleUserForm(
@@ -42,7 +69,20 @@ export const actions: Actions = {
 			}),
 			{ sellPriceIdr: 'sellPriceIdr' }
 		),
-	createLocation: (event) => handleUserForm(event, 'stock_location.create'),
+	createLocation: (event) =>
+		handleUserForm(event, 'stock_location.create', ({ unsellable, ...rest }) => ({
+			...rest,
+			sellable: !unsellable
+		})),
+	countStock: (event) =>
+		handleUserForm(event, 'stock.count', ({ productId, note }, data) => ({
+			lines: parseCountLines(data).map((line) => ({
+				productId,
+				...line,
+				...(note ? { note } : {})
+			}))
+		})),
+	transferStock: (event) => handleUserForm(event, 'stock.transfer'),
 	adjustStock: (event) =>
 		handleUserForm(
 			event,
