@@ -35,7 +35,7 @@ beforeEach(() => {
 		}
 		if (input.slug === 'CANVA_POST_EXPORTS') return reply({ job: { id: 'job-1' } });
 		if (input.slug === 'CANVA_GET_DESIGN_EXPORT_JOB_RESULT') {
-			return reply({ job: { result: { url: pngBase64 } } });
+			return reply({ job: { id: 'job-1', status: 'success', urls: [pngBase64] } });
 		}
 		if (input.slug === 'FIGMA_DOWNLOAD_FIGMA_IMAGES')
 			return reply({ images: [{ url: pngBase64 }] });
@@ -102,6 +102,21 @@ describe('desain Canva dan Figma lewat Composio', () => {
 		const [after] = await t.run((db) => db.select().from(posters));
 		expect(after).toMatchObject({ status: 'siap', version: 2 });
 		expect(after.renderFileId).not.toBeNull();
+	});
+
+	it('menandai sinkronisasi Canva gagal bila ekspor Canva gagal, poster tetap draf', async () => {
+		const t = await tenant('canva-ekspor-gagal');
+		await t.connect('studio_canva_composio');
+		await t.submit('studio.canva_create', { title: 'UJI Gagal', width: 1080, height: 1080 });
+		const [poster] = await t.run((db) => db.select().from(posters));
+		composio.mockImplementation((_key: string, input: { slug: string }) => {
+			if (input.slug === 'CANVA_POST_EXPORTS') return reply({ job: { id: 'job-2' } });
+			return reply({ job: { id: 'job-2', status: 'failed' } });
+		});
+		const synced = await t.submit('studio.canva_sync', { posterId: poster.id });
+		expect(synced.kind).toBe('failed');
+		const [after] = await t.run((db) => db.select().from(posters));
+		expect(after).toMatchObject({ status: 'draf', renderFileId: null });
 	});
 
 	it('mengimpor frame Figma jadi poster siap dan menolak bila Figma belum terhubung', async () => {

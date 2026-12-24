@@ -1193,18 +1193,41 @@ async function exportCanvaPng(
 		(exportRes.data.data as Record<string, unknown> | undefined) ?? exportRes.data;
 	const job = exportPayload.job as Record<string, unknown> | undefined;
 	const jobId = typeof job?.id === 'string' ? job.id : null;
-	if (!jobId) return null;
-	for (let attempt = 0; attempt < 5; attempt++) {
+	if (!jobId) {
+		console.error(
+			'composio',
+			slug,
+			'tanpa id ekspor',
+			JSON.stringify(exportRes.data).slice(0, 400)
+		);
+		return null;
+	}
+	const pollSlug = 'CANVA_GET_DESIGN_EXPORT_JOB_RESULT';
+	let lastPoll: unknown = null;
+	for (let attempt = 0; attempt < 8; attempt++) {
 		await new Promise((r) => setTimeout(r, 1500));
 		const poll = await executeComposioTool(apiKey, {
-			slug: 'CANVA_GET_DESIGN_EXPORT_JOB_RESULT',
+			slug: pollSlug,
 			version: 'latest',
 			userId: workspaceId,
 			arguments: { exportId: jobId }
 		});
-		const imgUrl = findImageOutput(poll.data);
+		if (!poll.ok) throw serviceFailure('Canva', pollSlug, poll);
+		lastPoll = poll.data;
+		const pollPayload = (poll.data.data as Record<string, unknown> | undefined) ?? poll.data;
+		const pollJob = (pollPayload.job as Record<string, unknown> | undefined) ?? pollPayload;
+		if (pollJob.status === 'failed') throw new ActionError('Canva gagal mengekspor desain ke PNG.');
+		const urls = pollJob.urls;
+		const imgUrl =
+			Array.isArray(urls) && typeof urls[0] === 'string' ? urls[0] : findImageOutput(poll.data);
 		if (imgUrl) return saveRenderFile(db, await fetchImage(imgUrl), `${title}.png`);
 	}
+	console.error(
+		'composio',
+		pollSlug,
+		'ekspor belum selesai',
+		JSON.stringify(lastPoll)?.slice(0, 400)
+	);
 	return null;
 }
 
