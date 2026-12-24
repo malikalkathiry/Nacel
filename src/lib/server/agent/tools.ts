@@ -1209,7 +1209,10 @@ async function submit(
 			runId: context.runId
 		}
 	);
-	if (outcome.kind === 'rejected') return { ok: false, error: outcome.message } as const;
+	if (outcome.kind === 'rejected') {
+		const fields = outcome.fields?.length ? ` Kolom bermasalah: ${outcome.fields.join(', ')}.` : '';
+		return { ok: false, error: `${outcome.message}${fields}` } as const;
+	}
 	const { proposal } = outcome;
 	return {
 		ok: true,

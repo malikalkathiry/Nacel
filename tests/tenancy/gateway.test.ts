@@ -123,6 +123,19 @@ describe('aksi R1', () => {
 		}
 		expect(await t.run((db) => db.select().from(proposals))).toHaveLength(0);
 	});
+
+	it('menyebut kolom yang tidak dikenal agar pengaju bisa memperbaikinya', async () => {
+		const t = await tenant('kolom-asing');
+		const outcome = await t.submit(t.agent, {
+			actionType: 'contact.create',
+			params: { name: 'x', version: 1 }
+		});
+		expect(outcome).toMatchObject({
+			kind: 'rejected',
+			code: 'invalid_params',
+			fields: ['version']
+		});
+	});
 });
 
 describe('aksi R3 dan tak dikenal', () => {

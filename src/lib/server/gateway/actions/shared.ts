@@ -33,7 +33,9 @@ export const extraChannelFields = {
 export function invalidFields(error: z.ZodError) {
 	const fieldOf = ({ path }: z.core.$ZodIssue) =>
 		typeof path[1] === 'number' && typeof path[2] === 'string' ? path[2] : String(path[0] ?? '');
-	return [...new Set(error.issues.map(fieldOf).filter(Boolean))];
+	const fieldsOf = (issue: z.core.$ZodIssue) =>
+		issue.code === 'unrecognized_keys' ? issue.keys : [fieldOf(issue)];
+	return [...new Set(error.issues.flatMap(fieldsOf).filter(Boolean))];
 }
 
 export function provenance(context: ActionContext) {
