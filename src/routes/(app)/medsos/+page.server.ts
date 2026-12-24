@@ -2,7 +2,7 @@ import { fail } from '@sveltejs/kit';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-	parseJakartaDatetimeLocal,
+	parseDatetimeLocal,
 	socialPostStatuses,
 	weekDays,
 	weekStartMonday,
@@ -21,7 +21,7 @@ import {
 	listSocialPosts,
 	MEDSOS_POSTS_LIMIT
 } from '#lib/server/medsos/read.js';
-import { workspaceToday } from '#lib/server/shift/read.js';
+import { workspaceTimezone, workspaceToday } from '#lib/server/shift/read.js';
 import { datePattern, isRealDate, shiftDate } from '#lib/shift/times.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -93,6 +93,7 @@ export const actions: Actions = {
 		const formData = await cloned.formData();
 		const mediaFile = formData.get('mediaFile');
 		let uploadedPosterId: string | null = null;
+		const timezone = await event.locals.withWorkspace(workspaceTimezone);
 
 		const aliases = { scheduledAt: 'scheduledLocal', channelIds: 'channelIds' };
 		const draftParams = (
@@ -103,7 +104,7 @@ export const actions: Actions = {
 			const channelIds = data
 				.getAll('channelIds')
 				.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
-			const scheduledAt = parseJakartaDatetimeLocal(scheduledLocal);
+			const scheduledAt = parseDatetimeLocal(scheduledLocal, timezone);
 			const effectivePosterId = uploadedId ?? (posterId || null);
 			return {
 				title,

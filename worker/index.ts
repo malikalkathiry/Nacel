@@ -2,6 +2,13 @@ import { createServer, type Server } from 'node:http';
 import { hostname } from 'node:os';
 import { PgBoss } from 'pg-boss';
 import pg from 'pg';
+import {
+	digestQueue,
+	recordDigest,
+	startAutomationRuns,
+	syncDigestSchedules,
+	type DigestJob
+} from './automation.ts';
 import { createHermesClient, type HermesClient } from './hermes.ts';
 import { executeRender } from './render.ts';
 import { defaultTiming, executeRun, type RunTiming } from './run.ts';
@@ -19,6 +26,7 @@ export type WorkerOptions = {
 	timing?: RunTiming;
 	pollMs?: number;
 	reapMs?: number;
+	automationMs?: number;
 	healthPort?: number;
 };
 
@@ -92,6 +100,14 @@ export async function startWorker(options: WorkerOptions) {
 		}
 	);
 
+	await boss.createQueue(digestQueue);
+	await boss.work<DigestJob>(digestQueue, { localConcurrency: 1 }, async ([job]) => {
+		await recordDigest(pool, job.data);
+	});
+	await syncDigestSchedules(boss, pool).catch((e: Error) =>
+		console.error('digest schedules', e.message)
+	);
+
 	const dispatchPosters = async () => {
 		const queued = await pool.query<{ poster_id: string; version: number }>(
 			'SELECT poster_id, version FROM list_queued_poster_renders(10)'
@@ -141,6 +157,12 @@ export async function startWorker(options: WorkerOptions) {
 				signal: AbortSignal.timeout(120_000)
 			}).catch((e: Error) => console.error('publish scheduled', row.post_id, e.message));
 		}
+	};
+
+	const runAutomation = async () => {
+		if (!options.enabled()) return;
+		await syncDigestSchedules(boss, pool);
+		await startAutomationRuns(pool);
 	};
 
 	const checkChannelHealth = async () => {
@@ -215,6 +237,10 @@ export async function startWorker(options: WorkerOptions) {
 			),
 		60_000
 	);
+	const automationDispatcher = setInterval(
+		() => void runAutomation().catch((e: Error) => console.error('automation', e.message)),
+		options.automationMs ?? 60_000
+	);
 	const channelHealthChecker = setInterval(
 		() =>
 			void checkChannelHealth().catch((e: Error) =>
@@ -252,6 +278,7 @@ export async function startWorker(options: WorkerOptions) {
 			clearInterval(dispatcher);
 			clearInterval(posterDispatcher);
 			clearInterval(scheduledPostDispatcher);
+			clearInterval(automationDispatcher);
 			clearInterval(channelHealthChecker);
 			clearInterval(insightPuller);
 			clearInterval(reaper);

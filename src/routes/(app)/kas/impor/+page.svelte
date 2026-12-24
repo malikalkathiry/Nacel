@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import FileSpreadsheet from '@lucide/svelte/icons/file-spreadsheet';
 	import Upload from '@lucide/svelte/icons/upload';
@@ -398,7 +399,7 @@
 								{batch.fileName}
 							</a>
 							<p class="text-xs text-muted-foreground">
-								{batch.accountName} · {formatDateTime(batch.createdAt)} · {batch.importedCount}/{batch.totalRows}
+								{batch.accountName} · {formatDateTime(batch.createdAt, page.data.timezone)} · {batch.importedCount}/{batch.totalRows}
 								diimpor
 							</p>
 						</div>

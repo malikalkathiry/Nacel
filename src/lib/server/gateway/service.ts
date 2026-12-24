@@ -251,9 +251,9 @@ export async function submitProposal(
 	const baseRisk = definition.resolveRisk
 		? await definition.resolveRisk(parsed.data, db, actor)
 		: (definition.riskFor?.(parsed.data) ?? definition.risk);
-	const { risk, reason } =
+	const { risk, reason, refusal } =
 		direct || actor.type !== 'agent'
-			? { risk: baseRisk, reason: null }
+			? { risk: baseRisk, reason: null, refusal: undefined }
 			: await escalateAgentRisk({
 					type: definition.type,
 					risk: baseRisk,
@@ -261,6 +261,10 @@ export async function submitProposal(
 					runId: input.runId,
 					db
 				});
+	if (refusal) {
+		await logAttempt(db, context, input.actionType, 'forbidden');
+		return reject('forbidden', refusal);
+	}
 	const status: ProposalStatus = direct
 		? 'disetujui'
 		: risk === 'R1'

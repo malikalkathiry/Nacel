@@ -5,6 +5,7 @@ import {
 	listCashReconciliations
 } from '#lib/server/cash/read.js';
 import { handleUserForm, parseRupiah } from '#lib/server/gateway/form.js';
+import { workspaceToday } from '#lib/server/shift/read.js';
 import type { Actions, PageServerLoad } from './$types';
 
 function parseSignedBalance(raw: string) {
@@ -35,7 +36,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		? await locals.withWorkspace((db) => getCashReconciliationDetail(db, selectedSessionId))
 		: null;
 
-	const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+	const today = await locals.withWorkspace(workspaceToday);
 	const monthStart = `${today.slice(0, 8)}01`;
 
 	return {

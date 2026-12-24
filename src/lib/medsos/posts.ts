@@ -1,3 +1,4 @@
+import { timezoneZone } from '../format.js';
 import { datePattern, isRealDate, shiftDate } from '../shift/times.js';
 
 export const socialPlatforms = ['facebook', 'instagram', 'threads', 'tiktok'] as const;
@@ -185,14 +186,17 @@ export function formatShortDate(dateIso: string) {
 	}).format(new Date(`${dateIso}T00:00:00Z`));
 }
 
-export function toJakartaDateKey(value: Date | string) {
-	return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date(value));
+export function toDateKey(value: Date | string, timeZone = 'Asia/Jakarta') {
+	return new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(value));
 }
 
-export function toJakartaDatetimeLocal(value: Date | string | null | undefined) {
+export function toDatetimeLocal(
+	value: Date | string | null | undefined,
+	timeZone = 'Asia/Jakarta'
+) {
 	if (!value) return '';
 	const parts = new Intl.DateTimeFormat('en-GB', {
-		timeZone: 'Asia/Jakarta',
+		timeZone,
 		year: 'numeric',
 		month: '2-digit',
 		day: '2-digit',
@@ -204,14 +208,14 @@ export function toJakartaDatetimeLocal(value: Date | string | null | undefined) 
 	return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
 }
 
-export function parseJakartaDatetimeLocal(raw: string | undefined) {
+export function parseDatetimeLocal(raw: string | undefined, timeZone = 'Asia/Jakarta') {
 	const trimmed = raw?.trim();
 	if (!trimmed) return undefined;
 	const localMatch = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d)$/.exec(trimmed);
 	if (localMatch) {
 		const [, day, hour, minute] = localMatch;
 		if (!datePattern.test(day) || !isRealDate(day)) return 'INVALID';
-		return `${day}T${hour}:${minute}:00+07:00`;
+		return `${day}T${hour}:${minute}:00${timezoneZone(timeZone).offset}`;
 	}
 	const parsed = Date.parse(trimmed);
 	return Number.isNaN(parsed) ? 'INVALID' : new Date(parsed).toISOString();

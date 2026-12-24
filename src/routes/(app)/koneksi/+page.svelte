@@ -208,7 +208,7 @@
 							<span class="font-medium">Mesin agen</span>
 							<span class="text-xs text-muted-foreground">
 								{#if data.health.lastSeenAt}
-									Terakhir terlihat {formatDateTime(data.health.lastSeenAt)}
+									Terakhir terlihat {formatDateTime(data.health.lastSeenAt, page.data.timezone)}
 									{data.health.ageSeconds !== null
 										? ` (${formatElapsed(data.health.ageSeconds)} lalu)`
 										: ''}
@@ -237,7 +237,7 @@
 										data.health.circuitSeconds
 									)}
 								{:else if data.health.hermesCheckedAt && data.health.hermesState !== 'belum_dicek'}
-									Diperiksa {formatDateTime(data.health.hermesCheckedAt)}
+									Diperiksa {formatDateTime(data.health.hermesCheckedAt, page.data.timezone)}
 								{:else if data.health.lastSeenAt}
 									Belum ada eksekusi sejak mesin agen terakhir dinyalakan
 								{:else}
@@ -740,7 +740,8 @@
 											<p class="text-xs text-muted-foreground">
 												OAuth tersimpan terenkripsi
 												{#if ch.tokenExpiresAt}
-													· berlaku s.d. {formatDateTime(ch.tokenExpiresAt)} (tanpa refresh otomatis)
+													· berlaku s.d. {formatDateTime(ch.tokenExpiresAt, page.data.timezone)} (tanpa
+													refresh otomatis)
 												{/if}
 											</p>
 										{/if}

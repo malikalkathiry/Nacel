@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import CalendarCheck from '@lucide/svelte/icons/calendar-check';
@@ -19,7 +20,7 @@
 		socialPostStatusLabels,
 		socialTargetStatusClasses,
 		socialTargetStatusLabels,
-		toJakartaDatetimeLocal
+		toDatetimeLocal
 	} from '#lib/medsos/posts.js';
 	import type { PageProps } from './$types';
 
@@ -58,8 +59,10 @@
 				</span>
 			</div>
 			<p class="text-sm text-muted-foreground">
-				{post.scheduledAt ? `Jadwal: ${formatDateTime(post.scheduledAt)}` : 'Belum dijadwalkan'}
-				{#if post.approvedAt}· Disetujui {formatDateTime(post.approvedAt)}{/if}
+				{post.scheduledAt
+					? `Jadwal: ${formatDateTime(post.scheduledAt, page.data.timezone)}`
+					: 'Belum dijadwalkan'}
+				{#if post.approvedAt}· Disetujui {formatDateTime(post.approvedAt, page.data.timezone)}{/if}
 			</p>
 		</div>
 
@@ -132,7 +135,7 @@
 							{#if ch.targetStatus === 'terbit'}
 								<p class="text-xs text-muted-foreground">
 									{ch.publishedAt
-										? `Terbit ${formatDateTime(ch.publishedAt)}`
+										? `Terbit ${formatDateTime(ch.publishedAt, page.data.timezone)}`
 										: 'Terbit'}{ch.externalId ? ` · ID ${ch.externalId}` : ''}
 								</p>
 							{:else if ch.errorReason}
@@ -210,7 +213,7 @@
 					id="edit-schedule"
 					type="datetime-local"
 					name="scheduledLocal"
-					value={toJakartaDatetimeLocal(post.scheduledAt)}
+					value={toDatetimeLocal(post.scheduledAt, page.data.timezone)}
 				/>
 			</Field>
 		{/snippet}

@@ -146,7 +146,8 @@
 						<span class="truncate font-medium">{uploadLabel(item)}</span>
 						<span class="text-xs text-muted-foreground">
 							{isPhotoroom(item) ? 'PhotoRoom' : 'Unggahan'} · {formatFileSize(item.sizeBytes)} · {formatDateTime(
-								item.createdAt
+								item.createdAt,
+								page.data.timezone
 							)}
 						</span>
 					</div>

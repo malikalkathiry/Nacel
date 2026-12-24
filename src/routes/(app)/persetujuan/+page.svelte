@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import ClipboardCheck from '@lucide/svelte/icons/clipboard-check';
@@ -70,7 +71,7 @@
 								<span>{actorLabels[proposal.proposerType] ?? proposal.proposerType}</span>
 								{#if proposal.decidedAt}
 									<span>·</span>
-									<span>Disetujui {formatDateTime(proposal.decidedAt)}</span>
+									<span>Disetujui {formatDateTime(proposal.decidedAt, page.data.timezone)}</span>
 								{/if}
 							</div>
 							<h3 class="text-base font-medium">{proposal.summary}</h3>
@@ -117,10 +118,11 @@
 							</span>
 							<span>{actorLabels[proposal.proposerType] ?? proposal.proposerType}</span>
 							<span>·</span>
-							<span>{formatDateTime(proposal.createdAt)}</span>
+							<span>{formatDateTime(proposal.createdAt, page.data.timezone)}</span>
 							<span>·</span>
 							<span>
-								Berlaku sampai {formatDateTime(proposal.expiresAt)}, lewat itu batal otomatis
+								Berlaku sampai {formatDateTime(proposal.expiresAt, page.data.timezone)}, lewat itu
+								batal otomatis
 							</span>
 						</div>
 						<h2 class="text-base font-medium">{proposal.summary}</h2>
@@ -157,7 +159,10 @@
 							{/if}
 						</span>
 						<span class="text-xs text-muted-foreground">
-							{statusLabels[item.status] ?? item.status} · {formatDateTime(item.updatedAt)}
+							{statusLabels[item.status] ?? item.status} · {formatDateTime(
+								item.updatedAt,
+								page.data.timezone
+							)}
 						</span>
 					</li>
 				{/each}

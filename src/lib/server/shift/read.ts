@@ -1,7 +1,7 @@
 import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { channelsOf } from '../channels.js';
 import type { Database } from '../db/context.js';
-import { shiftAssignments, shiftTypes, staffMembers } from '../db/schema.js';
+import { shiftAssignments, shiftTypes, staffMembers, workspaces } from '../db/schema.js';
 import { monthBounds } from '../../shift/times.js';
 
 export async function listStaff(db: Database) {
@@ -33,6 +33,11 @@ export async function listShiftTypes(db: Database) {
 		.from(shiftTypes)
 		.where(isNull(shiftTypes.archivedAt))
 		.orderBy(asc(shiftTypes.startTime), asc(shiftTypes.name), asc(shiftTypes.id));
+}
+
+export async function workspaceTimezone(db: Database) {
+	const [row] = await db.select({ timezone: workspaces.timezone }).from(workspaces);
+	return row.timezone;
 }
 
 export async function workspaceToday(db: Database) {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CASH_TRANSACTIONS_LIMIT, listCashPageData } from '#lib/server/cash/read.js';
 import { handleUserForm, parseRupiah } from '#lib/server/gateway/form.js';
+import { workspaceToday } from '#lib/server/shift/read.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -10,14 +11,16 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const tabRaw = url.searchParams.get('tab')?.trim();
 	const tab: 'semua' | 'belum' = tabRaw === 'belum' ? 'belum' : 'semua';
 	const query = url.searchParams.get('q')?.trim().slice(0, 80) ?? '';
-	const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
-
-	const pageData = await locals.withWorkspace((db) =>
-		listCashPageData(db, {
-			accountId: accountId || undefined,
-			tab,
-			query: query || undefined
-		})
+	const [pageData, today] = await locals.withWorkspace(
+		async (db) =>
+			[
+				await listCashPageData(db, {
+					accountId: accountId || undefined,
+					tab,
+					query: query || undefined
+				}),
+				await workspaceToday(db)
+			] as const
 	);
 
 	return {
