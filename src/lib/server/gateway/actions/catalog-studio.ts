@@ -1127,6 +1127,11 @@ function serviceFailure(
 	if (res.status === 402 || res.status === 429) {
 		return new ActionError(`Kuota ${service} sedang habis. Coba lagi nanti.`);
 	}
+	if (res.status === 404 && /no connected account/i.test(res.error ?? '')) {
+		return new ActionError(
+			`${service} belum punya akun tersambung di Composio. Pengelola Nacel perlu menyiapkannya dulu.`
+		);
+	}
 	return new ActionError(
 		service === 'PhotoRoom'
 			? 'PhotoRoom sedang tidak bisa dipakai. Coba lagi nanti, atau unggah foto yang latarnya sudah bersih.'

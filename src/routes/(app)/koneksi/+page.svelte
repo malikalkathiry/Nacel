@@ -584,7 +584,8 @@
 						<div class="flex flex-col gap-0.5">
 							<span class="font-medium">PhotoRoom (Hapus latar &amp; foto produk AI)</span>
 							<span class="text-xs text-muted-foreground">
-								Berjalan otomatis melalui Composio Instant tanpa perlu login akun PhotoRoom.
+								Lewat Composio dengan akun tersambung PhotoRoom yang disiapkan pengelola Nacel. Bila
+								Studio menolak, akun itu belum dibuat.
 							</span>
 						</div>
 						<span
@@ -592,7 +593,7 @@
 								? 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200'
 								: 'bg-muted text-muted-foreground'}"
 						>
-							{data.composioApiConfigured ? 'Aktif (Composio)' : 'Belum aktif'}
+							{data.composioApiConfigured ? 'Composio siap' : 'Belum aktif'}
 						</span>
 					</div>
 				</div>

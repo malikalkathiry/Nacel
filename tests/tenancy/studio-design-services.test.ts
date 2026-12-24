@@ -167,6 +167,24 @@ describe('desain Canva dan Figma lewat Composio', () => {
 		expect(composioUpload).toHaveBeenCalledTimes(1);
 	});
 
+	it('PhotoRoom: menjelaskan bila akun tersambung di Composio belum ada', async () => {
+		const t = await tenant('photoroom-tanpa-akun');
+		composio.mockImplementation(() => ({
+			ok: false,
+			status: 404,
+			data: {},
+			error: 'No connected account found for user ID u for toolkit photoroom'
+		}));
+		const result = await t.submit('studio.photoroom_process', {
+			mode: 'generate',
+			prompt: 'karakter orisinal'
+		});
+		expect(result.kind).toBe('failed');
+		expect(result.kind === 'failed' ? result.proposal.error : null).toContain(
+			'belum punya akun tersambung di Composio'
+		);
+	});
+
 	it('mengimpor frame Figma jadi poster siap dan menolak bila Figma belum terhubung', async () => {
 		const t = await tenant('figma-alur');
 		const refused = await t.submit('studio.figma_import', {
