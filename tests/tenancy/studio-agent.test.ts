@@ -344,6 +344,85 @@ describe('studio editor gateway ops dan alat agen', () => {
 		expect(typedByUser.kind).toBe('executed');
 	});
 
+	it('mengembalikan peringatan tata letak ke agen tanpa menolak desainnya, dan peringatan hilang setelah diperbaiki', async () => {
+		const t = await setupTenant('studio-layout');
+		const titleId = crypto.randomUUID();
+		const circleId = crypto.randomUUID();
+		const created = await t.tool('studio_create_design', {
+			title: 'Earbuds X1',
+			ops: [
+				{
+					op: 'add_layer',
+					layer: {
+						id: titleId,
+						type: 'text',
+						name: 'Judul',
+						x: 380,
+						y: 180,
+						width: 320,
+						height: 200,
+						text: 'X1',
+						fontFamily: 'Bebas Neue',
+						fontSize: 160,
+						fontWeight: 700,
+						fill: '#111827',
+						align: 'center'
+					}
+				},
+				{
+					op: 'add_layer',
+					layer: {
+						id: circleId,
+						type: 'shape',
+						name: 'Lingkaran merah',
+						shape: 'ellipse',
+						x: 330,
+						y: 130,
+						width: 420,
+						height: 420,
+						fill: '#DC2626'
+					}
+				}
+			]
+		});
+		if (!created.ok) throw new Error(created.error);
+		const createdData = created.data as {
+			posterId: string;
+			version: number;
+			peringatanTataLetak: { layerId: string; targetId: string; pesan: string }[];
+		};
+		expect(createdData.peringatanTataLetak).toHaveLength(1);
+		expect(createdData.peringatanTataLetak[0]).toMatchObject({
+			layerId: circleId,
+			targetId: titleId
+		});
+		expect(createdData.peringatanTataLetak[0].pesan).toContain('Lingkaran merah');
+
+		const stored = await t.run((db) => getPoster(db, createdData.posterId));
+		expect(stored?.scene?.layers).toHaveLength(2);
+
+		const design = await t.tool('studio_get_design', { posterId: createdData.posterId });
+		if (!design.ok) throw new Error(design.error);
+		expect((design.data as { layoutWarnings: unknown[] }).layoutWarnings).toHaveLength(1);
+
+		const fixed = await t.tool('studio_apply_ops', {
+			posterId: createdData.posterId,
+			expectedVersion: createdData.version,
+			ops: [{ op: 'delete_layer', layerId: circleId }]
+		});
+		if (!fixed.ok) throw new Error(fixed.error);
+		expect((fixed.data as { peringatanTataLetak?: unknown }).peringatanTataLetak).toBeUndefined();
+
+		const proposal = await t.run(async (db) => {
+			const rows = await db
+				.select({ result: proposals.result })
+				.from(proposals)
+				.where(eq(proposals.actionType, 'studio.create_design'));
+			return rows[0].result as { after: { warnings: unknown[] } };
+		});
+		expect(proposal.after.warnings).toHaveLength(1);
+	});
+
 	it('mewajibkan R2 dan membuat baris revisi baru saat menyunting poster disetujui, serta studio_render', async () => {
 		const t = await setupTenant('studio-rev');
 		const created = await t.submitUser('studio.create_design', {

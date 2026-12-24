@@ -15,6 +15,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { posterErrorLabels, posterStatusClasses, posterStatusLabels } from '#lib/format.js';
+	import { figmaOpenUrl } from '#lib/studio/figma-url.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -22,6 +23,9 @@
 	const rendering = $derived(poster.status === 'antre' || poster.status === 'merender');
 	let deleteOpen = $state(false);
 	let syncingCanva = $state(false);
+	const figmaUrl = $derived(
+		figmaOpenUrl(poster.slotValues?.figmaFileKey, poster.slotValues?.figmaNodeId)
+	);
 
 	$effect(() => {
 		if (!rendering || poster.scene) return;
@@ -224,6 +228,18 @@
 							? 'Poster ini diimpor dari frame Figma. Kamu bisa menyetujui dan mengunduh PNG di sini.'
 							: 'Nacel membuat desain kosong di Canva. Isi desainnya di Canva, lalu ambil PNG-nya ke sini untuk disetujui. Setiap kali kamu mengubahnya di Canva, ambil ulang PNG-nya.'}
 					</p>
+					{#if poster.slotValues?.source === 'figma' && figmaUrl}
+						<Button
+							variant="outline"
+							class="h-11 w-fit"
+							href={figmaUrl}
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							<DesignServiceIcon service="figma" class="h-4 w-3" />
+							Buka di Figma
+						</Button>
+					{/if}
 					{#if poster.slotValues?.source === 'canva' && typeof poster.slotValues?.canvaDesignId === 'string'}
 						<form
 							method="POST"

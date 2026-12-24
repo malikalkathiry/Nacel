@@ -17,6 +17,11 @@ import {
 } from '../../../studio/scene.js';
 import { convertLegacyPosterToScene } from '../../../studio/convert.js';
 import {
+	photoroomNoAccountMessage,
+	photoroomNotConfiguredMessage
+} from '../../../studio/photoroom.js';
+import { checkSceneLayout } from '../../../studio/layout-check.js';
+import {
 	findTemplate,
 	invalidSlotKeys,
 	uploadLimits,
@@ -27,6 +32,7 @@ import { posterFiles, posters, products, socialPosts } from '../../db/schema.js'
 import { config } from '../../config.js';
 import { executeComposioTool, uploadComposioFile } from '../../medsos/managed-oauth.js';
 import { fetchPublicBytes, PublicFetchError, sniffImageMime } from '../../net/public-fetch.js';
+import { shrinkToUploadLimit } from '../../studio/shrink-image.js';
 import { hasSecret } from '../../vault/index.js';
 import { ActionError, type ActionContext, type ActionDefinition } from '../types.js';
 import { define, optionalText, priceIdr, provenance, quantity, rupiah, text } from './shared.js';
@@ -640,17 +646,20 @@ const studioCreateDesign = define({
 				version: posters.version,
 				status: posters.status
 			});
+		const warnings = checkSceneLayout(scene);
 		return {
 			entityType: 'poster',
 			entityId: row.id,
 			before: null,
 			after: {
+				posterId: row.id,
 				title: row.title,
 				version: row.version,
 				status: row.status,
 				width: scene.width,
 				height: scene.height,
-				layerCount: scene.layers.length
+				layerCount: scene.layers.length,
+				...(warnings.length > 0 ? { warnings } : {})
 			}
 		};
 	}
@@ -718,6 +727,7 @@ const studioApplyOps = define({
 		requireAgentPricesFromProducts(context, row.scene, applied.scene);
 		await validateSceneAssetsInDb(db, context.workspaceId, applied.scene);
 
+		const warnings = checkSceneLayout(applied.scene);
 		if (row.status === 'disetujui') {
 			const nextTitle = params.title ?? row.title;
 			const [revision] = await db
@@ -743,7 +753,8 @@ const studioApplyOps = define({
 					revisionOf: row.id,
 					title: revision.title,
 					status: 'draf',
-					version: revision.version
+					version: revision.version,
+					...(warnings.length > 0 ? { warnings } : {})
 				}
 			};
 		}
@@ -769,9 +780,11 @@ const studioApplyOps = define({
 			entityId: row.id,
 			before: { version: row.version, status: row.status },
 			after: {
+				posterId: row.id,
 				version: nextVersion,
 				status: params.autoRender ? 'antre' : 'draf',
-				layerCount: applied.scene.layers.length
+				layerCount: applied.scene.layers.length,
+				...(warnings.length > 0 ? { warnings } : {})
 			}
 		};
 	}
@@ -1107,7 +1120,11 @@ type FetchedImage = { bytes: Buffer; mime: string };
 function composioApiKey(service: DesignService) {
 	const apiKey = config.oauthEnv.COMPOSIO_API_KEY?.trim();
 	if (!apiKey) {
-		throw new ActionError(`${service} belum disiapkan di server Nacel. Hubungi pengelola Nacel.`);
+		throw new ActionError(
+			service === 'PhotoRoom'
+				? photoroomNotConfiguredMessage
+				: `${service} belum disiapkan di server Nacel. Hubungi pengelola Nacel.`
+		);
 	}
 	return apiKey;
 }
@@ -1139,6 +1156,7 @@ function serviceFailure(
 		return new ActionError(`Kuota ${service} sedang habis. Coba lagi nanti.`);
 	}
 	if (res.status === 404 && /no connected account/i.test(res.error ?? '')) {
+		if (service === 'PhotoRoom') return new ActionError(photoroomNoAccountMessage);
 		return new ActionError(
 			`${service} belum punya akun tersambung di Composio. Pengelola Nacel perlu menyiapkannya dulu.`
 		);
@@ -1186,7 +1204,7 @@ async function saveRenderFile(db: Database, image: FetchedImage, name: string): 
 
 const uploadRefusals: Record<string, string> = {
 	NA301:
-		'Hasil PhotoRoom lebih dari 2 MB, jadi tidak bisa dipasang di poster. Coba foto sumber yang lebih kecil.',
+		'Hasil PhotoRoom lebih dari 2 MB dan belum berhasil dikecilkan, jadi tidak bisa dipasang di poster. Coba foto sumber yang lebih kecil.',
 	NA302: 'Hasil PhotoRoom bukan PNG, JPEG, atau WebP.',
 	NA303: `Galeri foto Studio sudah penuh (${uploadLimits.maxFilesPerWorkspace} foto). Hapus foto yang tidak dipakai dulu.`
 };
@@ -1352,12 +1370,18 @@ const studioPhotoroomProcess = define({
 		if (!res.ok) throw serviceFailure('PhotoRoom', slug, res);
 		const imageOut = findImageOutput(res.data);
 		if (!imageOut) throw new ActionError('PhotoRoom tidak mengembalikan gambar.');
-		const fileId = await saveUploadFile(db, await fetchImage(imageOut), `photoroom-${params.mode}`);
+		const fetched = await fetchImage(imageOut);
+		const image = await shrinkToUploadLimit(fetched);
+		const fileId = await saveUploadFile(db, image ?? fetched, `photoroom-${params.mode}`);
 		return {
 			entityType: 'poster_file',
 			entityId: fileId,
 			before: null,
-			after: { fileId, mode: params.mode }
+			after: {
+				fileId,
+				mode: params.mode,
+				...(image && image !== fetched ? { shrunkFromBytes: fetched.bytes.byteLength } : {})
+			}
 		};
 	}
 });
