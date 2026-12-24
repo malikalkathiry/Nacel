@@ -230,6 +230,8 @@ export type ChannelMonitoringCapabilities = {
 	schedulePosts: MonitoringCapability;
 };
 
+export const managedOAuthScopes = ['composio_managed', 'zernio_managed'];
+
 export function parseOAuthScopes(oauthScopes: string | null | undefined): Set<string> {
 	if (!oauthScopes) return new Set();
 	return new Set(
@@ -320,10 +322,14 @@ export function channelMonitoringCapabilities(channel: {
 		tiktok: [['user.info.basic', 'video.list']]
 	};
 
+	const managed = isActiveOAuth && managedOAuthScopes.includes(channel.oauthScopes ?? '');
+
 	return {
 		comments: checkScopes(commentsByPlatform[channel.platform], true),
 		mentions: checkScopes(mentionsByPlatform[channel.platform], true),
-		weeklyInsights: checkScopes(insightsByPlatform[channel.platform], false),
+		weeklyInsights: managed
+			? { available: true, missingScopes: [], reason: null }
+			: checkScopes(insightsByPlatform[channel.platform], false),
 		schedulePosts: { available: true, missingScopes: [], reason: null }
 	};
 }

@@ -23,7 +23,7 @@ export type ManagedOAuthExchanged = {
 
 export type ManagedBackend = 'composio' | 'zernio';
 
-export const managedOAuthScopes = ['composio_managed', 'zernio_managed'];
+export { managedOAuthScopes } from '../../medsos/posts.js';
 
 export class ManagedConnectionError extends Error {
 	constructor(message: string) {
@@ -147,11 +147,11 @@ async function findActiveComposioAccountId(
 	return typeof active?.id === 'string' ? active.id : '';
 }
 
-function recordsOf(value: unknown): Array<Record<string, unknown>> {
+export function recordsOf(value: unknown): Array<Record<string, unknown>> {
 	return Array.isArray(value) ? (value as Array<Record<string, unknown>>) : [];
 }
 
-function idOf(value: unknown): string | null {
+export function idOf(value: unknown): string | null {
 	if (typeof value === 'string') return value || null;
 	if (value && typeof value === 'object') {
 		const record = value as Record<string, unknown>;
@@ -163,7 +163,10 @@ function idOf(value: unknown): string | null {
 
 const zernioHeaders = (apiKey: string) => ({ Authorization: `Bearer ${apiKey}` });
 
-async function findZernioProfileId(apiKey: string, workspaceId: string): Promise<string | null> {
+export async function findZernioProfileId(
+	apiKey: string,
+	workspaceId: string
+): Promise<string | null> {
 	const { status, data } = await fetchJson(
 		`${ZERNIO_BASE}/profiles?externalId=${encodeURIComponent(workspaceId)}`,
 		{ method: 'GET', headers: zernioHeaders(apiKey) }

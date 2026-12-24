@@ -1154,6 +1154,7 @@ describe('oauth sambung kanal medsos tanpa posting keluar', () => {
 		for (const [machinePath, method] of [
 			['/api/medsos/publish-scheduled', 'POST'],
 			['/api/medsos/check-channels', 'POST'],
+			['/api/medsos/pull-insights', 'POST'],
 			['/api/medsos/media/token', 'GET']
 		]) {
 			const event = (headers: Record<string, string>) =>

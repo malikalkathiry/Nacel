@@ -143,23 +143,23 @@ export async function startWorker(options: WorkerOptions) {
 		}
 	};
 
-	const checkChannelHealth = async () => {
+	const postToDueWorkspaces = async (listFunction: string, path: string, timeoutMs: number) => {
 		const webUrl = process.env.NACEL_WEB_URL?.replace(/\/$/, '');
 		const toolKey = process.env.NACEL_TOOL_KEY;
 		if (!webUrl || !toolKey) return;
 		const due = await pool.query<{ workspace_id: string }>(
-			'SELECT workspace_id FROM list_social_channel_health_workspaces()'
+			`SELECT workspace_id FROM ${listFunction}()`
 		);
 		for (const row of due.rows) {
-			await fetch(`${webUrl}/api/medsos/check-channels`, {
+			await fetch(`${webUrl}${path}`, {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
 					'x-nacel-tool-key': toolKey
 				},
 				body: JSON.stringify({ workspaceId: row.workspace_id }),
-				signal: AbortSignal.timeout(60_000)
-			}).catch((e: Error) => console.error('check channels', row.workspace_id, e.message));
+				signal: AbortSignal.timeout(timeoutMs)
+			}).catch((e: Error) => console.error(path, row.workspace_id, e.message));
 		}
 	};
 
@@ -197,9 +197,20 @@ export async function startWorker(options: WorkerOptions) {
 	);
 	const channelHealthChecker = setInterval(
 		() =>
-			void checkChannelHealth().catch((e: Error) =>
-				console.error('check channel health', e.message)
-			),
+			void postToDueWorkspaces(
+				'list_social_channel_health_workspaces',
+				'/api/medsos/check-channels',
+				60_000
+			).catch((e: Error) => console.error('check channel health', e.message)),
+		15 * 60_000
+	);
+	const insightPuller = setInterval(
+		() =>
+			void postToDueWorkspaces(
+				'list_social_insight_workspaces',
+				'/api/medsos/pull-insights',
+				280_000
+			).catch((e: Error) => console.error('pull insights', e.message)),
 		15 * 60_000
 	);
 	const reaper = setInterval(
@@ -229,6 +240,7 @@ export async function startWorker(options: WorkerOptions) {
 			clearInterval(posterDispatcher);
 			clearInterval(scheduledPostDispatcher);
 			clearInterval(channelHealthChecker);
+			clearInterval(insightPuller);
 			clearInterval(reaper);
 			if (healthServer) {
 				const activeHealthServer = healthServer;
