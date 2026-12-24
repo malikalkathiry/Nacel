@@ -19,6 +19,9 @@ git archive HEAD | instabox exec "$BOX" --stdin --timeout 180 -- bash -c '
 	tar -x -C ~/nacel
 	cd ~/nacel
 	npm install --ignore-scripts --no-audit --no-fund
+	for entry in worker/index.ts worker/nacel-mcp.ts; do
+		node --input-type=module -e "await import(\"./$entry\")" || { echo "Deploy dibatalkan: $entry tidak bisa dimuat Node di box, worker lama tidak disentuh"; exit 1; }
+	done
 	docker cp hermes/plugins/nacel-tools/. hermes:/opt/data/plugins/nacel-tools/
 	docker exec hermes chown -R hermes:hermes /opt/data/plugins/nacel-tools
 	docker restart hermes >/dev/null
