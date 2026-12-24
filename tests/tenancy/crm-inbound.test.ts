@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
+import { config } from '../../src/lib/server/config.ts';
 import { receiveInbound } from '../../src/lib/server/crm/inbound.ts';
 import { listConversations } from '../../src/lib/server/crm/read.ts';
 import { POST } from '../../src/routes/api/crm/inbound/+server.ts';
@@ -33,7 +34,7 @@ describe('titik masuk pesan masuk', () => {
 		const first = await t.send({ peer: '+6281234567890' });
 		expect(first).toMatchObject({ status: 200, body: { ok: true, duplicate: false } });
 		const again = await t.send({ peer: '+6281234567890' });
-		expect(again.status).toBe(200);
+		expect(again).toMatchObject({ status: 200, body: { ok: true, duplicate: true } });
 		const edited = await t.send({ peer: '+6281234567890', body: 'Halo (diedit)' });
 		expect(edited).toMatchObject({ status: 200, body: { ok: true, duplicate: true } });
 		expect(await t.count()).toBe(1);
@@ -74,6 +75,7 @@ describe('titik masuk pesan masuk', () => {
 	});
 
 	it('route mati bila CRM_INBOUND_KEY belum diisi', async () => {
+		const key = vi.spyOn(config, 'crmInboundKey', 'get').mockReturnValue(null);
 		const response = await POST({
 			request: new Request('http://localhost/api/crm/inbound', {
 				method: 'POST',
@@ -82,5 +84,6 @@ describe('titik masuk pesan masuk', () => {
 			})
 		} as never);
 		expect(response.status).toBe(503);
+		key.mockRestore();
 	});
 });

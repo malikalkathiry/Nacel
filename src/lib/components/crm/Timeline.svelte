@@ -21,7 +21,9 @@
 			formatDateTime(item.occurredAt, page.data.timezone),
 			item.direction ? messageDirectionLabels[item.direction] : null,
 			item.scope && item.scope !== 'kontak' ? item.scope : null,
-			item.createdByType ? author[item.createdByType as keyof typeof author] : null
+			item.source === 'aktivitas' && item.createdByType
+				? author[item.createdByType as keyof typeof author]
+				: null
 		]
 			.filter(Boolean)
 			.join(' · ');
