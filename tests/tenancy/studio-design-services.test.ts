@@ -1,0 +1,126 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { config } from '../../src/lib/server/config.ts';
+import { withWorkspace } from '../../src/lib/server/db/context.ts';
+import { posters } from '../../src/lib/server/db/schema.ts';
+import { submitProposal } from '../../src/lib/server/gateway/service.ts';
+import { createSecretsKeyRing } from '../../src/lib/server/vault/crypto.ts';
+import { putSecret } from '../../src/lib/server/vault/index.ts';
+import { useDatabase } from '../support/database.ts';
+
+const composio = vi.hoisted(() => vi.fn());
+vi.mock('../../src/lib/server/medsos/managed-oauth.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../src/lib/server/medsos/managed-oauth.ts')>()),
+	executeComposioTool: composio
+}));
+vi.spyOn(config, 'oauthEnv', 'get').mockReturnValue({
+	...config.oauthEnv,
+	COMPOSIO_API_KEY: 'composio-test'
+});
+
+const database = useDatabase();
+const ring = createSecretsKeyRing({ key: randomBytes(32).toString('base64'), version: 1 });
+const pngBase64 =
+	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+const reply = (data: Record<string, unknown>) => ({ ok: true, status: 200, data: { data } });
+
+beforeEach(() => {
+	composio.mockReset();
+	composio.mockImplementation((_key: string, input: { slug: string }) => {
+		if (input.slug === 'CANVA_POST_DESIGNS') {
+			return reply({
+				design: { id: 'DAGuji', urls: { edit_url: 'https://canva.test/edit/DAGuji' } }
+			});
+		}
+		if (input.slug === 'CANVA_POST_EXPORTS') return reply({ job: { id: 'job-1' } });
+		if (input.slug === 'CANVA_GET_DESIGN_EXPORT_JOB_RESULT') {
+			return reply({ job: { result: { url: pngBase64 } } });
+		}
+		if (input.slug === 'FIGMA_DOWNLOAD_FIGMA_IMAGES')
+			return reply({ images: [{ url: pngBase64 }] });
+		return { ok: false, status: 404, data: {} };
+	});
+});
+
+async function tenant(label: string) {
+	const created = await database.createTenant(label);
+	const run = <T>(work: Parameters<typeof withWorkspace<T>>[2]) =>
+		withWorkspace(database.app, created, work);
+	const submit = (actionType: string, params: Record<string, unknown>) =>
+		run((db) =>
+			submitProposal(
+				db,
+				{ workspaceId: created.workspaceId, actor: { type: 'user', id: created.userId } },
+				{ actionType, params, idempotencyKey: randomUUID(), mode: 'direct' }
+			)
+		);
+	const connect = (kind: string) =>
+		run((db) =>
+			putSecret(db, { workspaceId: created.workspaceId, kind, label: 'uji', plaintext: '{}' }, ring)
+		);
+	return { ...created, run, submit, connect };
+}
+
+const slugs = () => composio.mock.calls.map((call) => (call[1] as { slug: string }).slug);
+
+describe('desain Canva dan Figma lewat Composio', () => {
+	it('membuat desain Canva dengan tool pembuat desain lalu mengambil PNG lewat tool ekspor', async () => {
+		const t = await tenant('canva-alur');
+		await t.connect('studio_canva_composio');
+		const created = await t.submit('studio.canva_create', {
+			title: 'UJI Canva',
+			width: 1080,
+			height: 1350
+		});
+		expect(created.kind).toBe('executed');
+		expect(slugs()).toEqual(['CANVA_POST_DESIGNS']);
+		expect(composio.mock.calls[0][1]).toMatchObject({
+			arguments: { title: 'UJI Canva', design_type: { type: 'custom', width: 1080, height: 1350 } }
+		});
+		const [poster] = await t.run((db) => db.select().from(posters));
+		expect(poster.slotValues).toMatchObject({
+			source: 'canva',
+			canvaDesignId: 'DAGuji',
+			canvaEditUrl: 'https://canva.test/edit/DAGuji'
+		});
+
+		const synced = await t.submit('studio.canva_sync', { posterId: poster.id });
+		expect(synced.kind).toBe('executed');
+		expect(slugs()).toEqual([
+			'CANVA_POST_DESIGNS',
+			'CANVA_POST_EXPORTS',
+			'CANVA_GET_DESIGN_EXPORT_JOB_RESULT'
+		]);
+		expect(composio.mock.calls[1][1]).toMatchObject({
+			arguments: { design_id: 'DAGuji', format: { type: 'png' } }
+		});
+		expect(composio.mock.calls[2][1]).toMatchObject({ arguments: { exportId: 'job-1' } });
+		const [after] = await t.run((db) => db.select().from(posters));
+		expect(after).toMatchObject({ status: 'siap', version: 2 });
+		expect(after.renderFileId).not.toBeNull();
+	});
+
+	it('mengimpor frame Figma jadi poster siap dan menolak bila Figma belum terhubung', async () => {
+		const t = await tenant('figma-alur');
+		const refused = await t.submit('studio.figma_import', {
+			title: 'Frame Uji',
+			fileKey: 'abc123',
+			nodeId: '1:2'
+		});
+		expect(refused.kind).toBe('failed');
+		expect(composio).not.toHaveBeenCalled();
+
+		await t.connect('studio_figma_composio');
+		const imported = await t.submit('studio.figma_import', {
+			title: 'Frame Uji',
+			fileKey: 'abc123',
+			nodeId: '1:2'
+		});
+		expect(imported.kind).toBe('executed');
+		expect(slugs()).toEqual(['FIGMA_DOWNLOAD_FIGMA_IMAGES']);
+		const [poster] = await t.run((db) => db.select().from(posters));
+		expect(poster).toMatchObject({ status: 'siap' });
+		expect(poster.slotValues).toMatchObject({ source: 'figma', figmaFileKey: 'abc123' });
+	});
+});

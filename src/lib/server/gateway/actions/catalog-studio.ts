@@ -1181,7 +1181,7 @@ async function exportCanvaPng(
 	designId: string,
 	title: string
 ): Promise<string | null> {
-	const slug = 'CANVA_CREATE_DESIGN_EXPORT_JOB';
+	const slug = 'CANVA_POST_EXPORTS';
 	const exportRes = await executeComposioTool(apiKey, {
 		slug,
 		userId: workspaceId,
@@ -1198,7 +1198,7 @@ async function exportCanvaPng(
 		const poll = await executeComposioTool(apiKey, {
 			slug: 'CANVA_GET_DESIGN_EXPORT_JOB_RESULT',
 			userId: workspaceId,
-			arguments: { export_id: jobId }
+			arguments: { exportId: jobId }
 		});
 		const imgUrl = findImageOutput(poll.data);
 		if (imgUrl) return saveRenderFile(db, await fetchImage(imgUrl), `${title}.png`);
@@ -1304,7 +1304,7 @@ const studioCanvaCreate = define({
 	execute: async (db, params, context) => {
 		const apiKey = composioApiKey('Canva');
 		await requireServiceConnected(db, context.workspaceId, 'Canva');
-		const slug = 'CANVA_CREATE_DESIGN_MERGE_JOB';
+		const slug = 'CANVA_POST_DESIGNS';
 		const createRes = await executeComposioTool(apiKey, {
 			slug,
 			userId: context.workspaceId,
@@ -1392,10 +1392,10 @@ const studioCanvaSync = define({
 		if (!renderFileId) {
 			throw new ActionError('PNG dari Canva belum siap. Coba ambil lagi sebentar lagi.');
 		}
+		await db.execute(sql`SELECT set_poster_render(${row.id}::uuid, ${renderFileId}::uuid)`);
 		await db
 			.update(posters)
 			.set({
-				renderFileId,
 				status: 'siap',
 				errorCode: null,
 				approvedBy: null,
@@ -1404,14 +1404,6 @@ const studioCanvaSync = define({
 				updatedAt: sql`now()`
 			})
 			.where(and(eq(posters.workspaceId, context.workspaceId), eq(posters.id, row.id)));
-		if (row.renderFileId) {
-			await db.execute(sql`
-				DELETE FROM poster_files f
-				WHERE f.workspace_id = ${context.workspaceId}::uuid AND f.id = ${row.renderFileId}::uuid
-					AND f.kind = 'render'
-					AND NOT EXISTS (SELECT 1 FROM posters p WHERE p.render_file_id = f.id)
-			`);
-		}
 		return {
 			entityType: 'poster',
 			entityId: row.id,
