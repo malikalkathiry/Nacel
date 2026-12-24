@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../../src/lib/server/config.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
@@ -165,6 +166,47 @@ describe('desain Canva dan Figma lewat Composio', () => {
 			}
 		});
 		expect(composioUpload).toHaveBeenCalledTimes(1);
+	});
+
+	it('PhotoRoom: hasil di atas 2 MB dikecilkan jadi WebP, transparansi tetap', async () => {
+		const side = 900;
+		const canvas = createCanvas(side, side);
+		const ctx = canvas.getContext('2d');
+		const pixels = ctx.createImageData(side, side);
+		const noise = randomBytes(side * side * 4);
+		for (let i = 0; i < noise.length; i += 4) {
+			const x = (i / 4) % side;
+			const y = Math.floor(i / 4 / side);
+			pixels.data[i] = noise[i];
+			pixels.data[i + 1] = noise[i + 1];
+			pixels.data[i + 2] = noise[i + 2];
+			pixels.data[i + 3] = x < 100 && y < 100 ? 0 : 255;
+		}
+		ctx.putImageData(pixels, 0, 0);
+		const big = canvas.toBuffer('image/png');
+		expect(big.byteLength).toBeGreaterThan(2 * 1024 * 1024);
+		expect(big.byteLength).toBeLessThan(10 * 1024 * 1024);
+
+		composio.mockImplementation(() => reply({ file: { s3url: big.toString('base64') } }));
+		const t = await tenant('photoroom-besar');
+		const result = await t.submit('studio.photoroom_process', {
+			mode: 'generate',
+			prompt: 'karakter orisinal'
+		});
+		expect(result.kind).toBe('executed');
+		const stored = await t.run(async (db) => {
+			const res = await db.execute<{ bytes: Buffer; mime: string }>(
+				sql`SELECT bytes, mime FROM poster_files WHERE kind = 'upload'`
+			);
+			return res.rows[0];
+		});
+		expect(stored.mime).toBe('image/webp');
+		expect(stored.bytes.byteLength).toBeLessThanOrEqual(2 * 1024 * 1024);
+		const decoded = await loadImage(stored.bytes);
+		const out = createCanvas(decoded.width, decoded.height).getContext('2d');
+		out.drawImage(decoded, 0, 0);
+		expect(out.getImageData(1, 1, 1, 1).data[3]).toBe(0);
+		expect(out.getImageData(decoded.width - 2, decoded.height - 2, 1, 1).data[3]).toBe(255);
 	});
 
 	it('PhotoRoom: menjelaskan bila akun tersambung di Composio belum ada', async () => {

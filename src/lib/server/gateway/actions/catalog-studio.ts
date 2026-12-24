@@ -28,6 +28,7 @@ import { posterFiles, posters, products, socialPosts } from '../../db/schema.js'
 import { config } from '../../config.js';
 import { executeComposioTool, uploadComposioFile } from '../../medsos/managed-oauth.js';
 import { fetchPublicBytes, sniffImageMime } from '../../net/public-fetch.js';
+import { shrinkToUploadLimit } from '../../studio/shrink-image.js';
 import { hasSecret } from '../../vault/index.js';
 import { ActionError, type ActionContext, type ActionDefinition } from '../types.js';
 import { define, optionalText, priceIdr, provenance, quantity, rupiah, text } from './shared.js';
@@ -1178,7 +1179,7 @@ async function saveRenderFile(db: Database, image: FetchedImage, name: string): 
 
 const uploadRefusals: Record<string, string> = {
 	NA301:
-		'Hasil PhotoRoom lebih dari 2 MB, jadi tidak bisa dipasang di poster. Coba foto sumber yang lebih kecil.',
+		'Hasil PhotoRoom lebih dari 2 MB dan belum berhasil dikecilkan, jadi tidak bisa dipasang di poster. Coba foto sumber yang lebih kecil.',
 	NA302: 'Hasil PhotoRoom bukan PNG, JPEG, atau WebP.',
 	NA303: `Galeri foto Studio sudah penuh (${uploadLimits.maxFilesPerWorkspace} foto). Hapus foto yang tidak dipakai dulu.`
 };
@@ -1333,12 +1334,18 @@ const studioPhotoroomProcess = define({
 		if (!res.ok) throw serviceFailure('PhotoRoom', slug, res);
 		const imageOut = findImageOutput(res.data);
 		if (!imageOut) throw new ActionError('PhotoRoom tidak mengembalikan gambar.');
-		const fileId = await saveUploadFile(db, await fetchImage(imageOut), `photoroom-${params.mode}`);
+		const fetched = await fetchImage(imageOut);
+		const image = await shrinkToUploadLimit(fetched);
+		const fileId = await saveUploadFile(db, image ?? fetched, `photoroom-${params.mode}`);
 		return {
 			entityType: 'poster_file',
 			entityId: fileId,
 			before: null,
-			after: { fileId, mode: params.mode }
+			after: {
+				fileId,
+				mode: params.mode,
+				...(image && image !== fetched ? { shrunkFromBytes: fetched.bytes.byteLength } : {})
+			}
 		};
 	}
 });
