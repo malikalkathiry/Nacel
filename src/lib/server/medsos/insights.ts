@@ -17,7 +17,6 @@ import {
 } from './managed-oauth.js';
 
 export const insightWindowDays = 30;
-// shortcut: newest 30 targets per daily run; move to Zernio analytics.synced + /v1/analytics/delta when volume grows.
 const maxTargetsPerRun = 30;
 const reasonLimit = 300;
 const zernioBase = 'https://zernio.com/api/v1';
