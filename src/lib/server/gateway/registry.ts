@@ -3,6 +3,7 @@ import { catalogStudioActions } from './actions/catalog-studio.js';
 import { connectionActions } from './actions/connections.js';
 import { crmActions } from './actions/crm.js';
 import { crmActivityActions } from './actions/crm-activity.js';
+import { marketplaceActions } from './actions/marketplace.js';
 import { medsosActions } from './actions/medsos.js';
 import { purchasingStockActions } from './actions/purchasing-stock.js';
 import { salesActions } from './actions/sales.js';
@@ -27,7 +28,8 @@ const registry = new Map<string, ActionDefinition>(
 		...salesActions,
 		...cashActions,
 		...connectionActions,
-		...medsosActions
+		...medsosActions,
+		...marketplaceActions
 	].map((definition) => [definition.type, definition])
 );
 

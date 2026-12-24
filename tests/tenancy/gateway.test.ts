@@ -654,7 +654,12 @@ describe('paritas registri aksi', () => {
 			'social_post.update_draft',
 			'social_post.schedule',
 			'social_post.cancel',
-			'social_post.publish'
+			'social_post.publish',
+			'marketplace_shop.map',
+			'marketplace_item.map',
+			'marketplace_shop.set_sync',
+			'marketplace_sync.trigger',
+			'marketplace_order.sync'
 		];
 		expect(registeredActionTypes()).toEqual(expected);
 		for (const actionType of expected) {

@@ -48,7 +48,8 @@ export type BaseTarget = {
 		| 'social_channels'
 		| 'social_posts'
 		| 'crm_tasks'
-		| 'crm_conversations';
+		| 'crm_conversations'
+		| 'marketplace_shops';
 	id: string;
 };
 

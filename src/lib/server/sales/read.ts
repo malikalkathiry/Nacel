@@ -120,6 +120,10 @@ export async function getSalesOrder(db: Database, orderId: string) {
 			targetOn: salesOrders.targetOn,
 			note: salesOrders.note,
 			version: salesOrders.version,
+			courier: salesOrders.courier,
+			trackingNumber: salesOrders.trackingNumber,
+			shippedAt: salesOrders.shippedAt,
+			marketplaceStatus: salesOrders.marketplaceStatus,
 			createdAt: salesOrders.createdAt
 		})
 		.from(salesOrders)

@@ -31,7 +31,12 @@ import {
 	COMPOSIO_FIGMA_AUTH_CONFIG_ID,
 	COMPOSIO_WHATSAPP_AUTH_CONFIG_ID,
 	ZERNIO_API_KEY,
-	WORKER_WAKE_URL
+	WORKER_WAKE_URL,
+	SHOPEE_PARTNER_ID,
+	SHOPEE_PARTNER_KEY,
+	TIKTOK_APP_KEY,
+	TIKTOK_APP_SECRET,
+	MARKETPLACE_PUBLIC_ORIGIN
 } from '$app/env/private';
 import { createSecretsKeyRingFromEnv } from './vault/crypto.js';
 
@@ -94,6 +99,15 @@ export const config = {
 			COMPOSIO_FIGMA_AUTH_CONFIG_ID,
 			COMPOSIO_WHATSAPP_AUTH_CONFIG_ID,
 			ZERNIO_API_KEY
+		};
+	},
+	get marketplaceEnv() {
+		return {
+			SHOPEE_PARTNER_ID,
+			SHOPEE_PARTNER_KEY,
+			TIKTOK_APP_KEY,
+			TIKTOK_APP_SECRET,
+			MARKETPLACE_PUBLIC_ORIGIN
 		};
 	},
 	get composioGmailConfigured() {

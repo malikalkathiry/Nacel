@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { oauthDoneMessages, oauthErrorMessages, socialOAuthPlatforms } from '#lib/medsos/posts.js';
 import { config } from '#lib/server/config.js';
+import { listProducts } from '#lib/server/catalog/read.js';
 import { listConnectionsOverview } from '#lib/server/connections/read.js';
 import { workspaceSecrets } from '#lib/server/db/schema.js';
 import { handleUserForm, parseRupiah } from '#lib/server/gateway/form.js';
@@ -18,6 +19,7 @@ import {
 	OAuthFlowError,
 	startSocialOAuth
 } from '#lib/server/medsos/oauth.js';
+import { marketplaceOverview } from '#lib/server/marketplace/read.js';
 import { workspaceToday } from '#lib/server/shift/read.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -27,6 +29,13 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		await expireExpiredOAuthChannels(db);
 		return listConnectionsOverview(db);
 	});
+	const marketplace = await locals.withWorkspace((db) =>
+		marketplaceOverview(db, config.marketplaceEnv)
+	);
+	const marketplaceProducts =
+		marketplace.shops.length > 0
+			? (await locals.withWorkspace(listProducts)).map(({ id, name, sku }) => ({ id, name, sku }))
+			: [];
 	const oauthDoneKey = url?.searchParams.get('oauth_done') ?? '';
 	const oauthErrorKey = url?.searchParams.get('oauth_error') ?? '';
 	const gmailDone = url?.searchParams.get('gmail_done') === '1';
@@ -35,6 +44,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const whatsappDone = url?.searchParams.get('whatsapp_done') === '1';
 	return {
 		...overview,
+		marketplace,
+		marketplaceProducts,
 		oauthProviders: listOAuthProviderStatuses(config.oauthEnv),
 		oauthDone: gmailDone
 			? 'Gmail berhasil dihubungkan.'
@@ -57,6 +68,15 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 };
 
 export const actions: Actions = {
+	mapMarketplaceShop: (event) => handleUserForm(event, 'marketplace_shop.map'),
+	mapMarketplaceItem: (event) => handleUserForm(event, 'marketplace_item.map'),
+	setMarketplaceSync: (event) =>
+		handleUserForm(event, 'marketplace_shop.set_sync', (params) => ({
+			shopId: params.shopId,
+			syncStock: params.syncStock === 'true',
+			syncPrice: params.syncPrice === 'true'
+		})),
+	syncMarketplace: (event) => handleUserForm(event, 'marketplace_sync.trigger'),
 	createAccount: (event) =>
 		handleUserForm(
 			event,

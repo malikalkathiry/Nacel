@@ -555,6 +555,11 @@ export const salesOrders = pgTable(
 		targetOn: date('target_on'),
 		note: text('note'),
 		importBatchId: uuid('import_batch_id'),
+		courier: text('courier'),
+		trackingNumber: text('tracking_number'),
+		shippedAt: timestamp('shipped_at', { withTimezone: true }),
+		marketplaceStatus: text('marketplace_status'),
+		marketplaceShopId: uuid('marketplace_shop_id'),
 		version: integer('version').notNull().default(1),
 		createdByType: text('created_by_type'),
 		createdById: uuid('created_by_id'),
@@ -1078,6 +1083,28 @@ export const crmConversations = pgTable(
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
 );
 
+export const marketplaceShops = pgTable(
+	'marketplace_shops',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		provider: text('provider').notNull(),
+		externalShopId: text('external_shop_id').notNull(),
+		name: text('name').notNull(),
+		mode: text('mode').notNull().default('simulasi'),
+		syncStock: boolean('sync_stock').notNull().default(false),
+		syncPrice: boolean('sync_price').notNull().default(false),
+		lastPolledAt: timestamp('last_polled_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
 export const crmMessages = pgTable(
 	'crm_messages',
 	{
@@ -1093,6 +1120,80 @@ export const crmMessages = pgTable(
 		createdByType: text('created_by_type'),
 		createdById: uuid('created_by_id'),
 		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const marketplaceItems = pgTable(
+	'marketplace_items',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		shopId: uuid('shop_id').notNull(),
+		productId: uuid('product_id').notNull(),
+		externalItemId: text('external_item_id').notNull(),
+		externalModelId: text('external_model_id').notNull().default('0'),
+		source: text('source').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const marketplaceEvents = pgTable(
+	'marketplace_events',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		shopId: uuid('shop_id').notNull(),
+		eventKey: text('event_key').notNull(),
+		source: text('source').notNull(),
+		kind: text('kind').notNull(),
+		externalOrderId: text('external_order_id'),
+		payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+		status: text('status').notNull().default('menunggu'),
+		attempts: integer('attempts').notNull().default(0),
+		nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+		lastError: text('last_error'),
+		orderId: uuid('order_id'),
+		receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+		processedAt: timestamp('processed_at', { withTimezone: true })
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const marketplaceSyncJobs = pgTable(
+	'marketplace_sync_jobs',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		shopId: uuid('shop_id').notNull(),
+		productId: uuid('product_id').notNull(),
+		kind: text('kind').notNull(),
+		status: text('status').notNull().default('menunggu'),
+		attempts: integer('attempts').notNull().default(0),
+		nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+		startedAt: timestamp('started_at', { withTimezone: true }),
+		lastError: text('last_error'),
+		sentValue: numeric('sent_value', { precision: 14, scale: 3 }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		finishedAt: timestamp('finished_at', { withTimezone: true })
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const marketplaceTrackingEvents = pgTable(
+	'marketplace_tracking_events',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		orderId: uuid('order_id').notNull(),
+		shopId: uuid('shop_id').notNull(),
+		dedupKey: text('dedup_key').notNull(),
+		trackingNumber: text('tracking_number'),
+		courier: text('courier'),
+		status: text('status'),
+		occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
