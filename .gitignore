@@ -157,3 +157,5 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .embedded-postgres
 coverage
+bridges/whatsapp-web/.wwebjs_auth/
+bridges/whatsapp-web/.wwebjs_cache/

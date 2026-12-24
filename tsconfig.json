@@ -10,6 +10,7 @@
 		"tests",
 		"scripts",
 		"worker",
+		"bridges",
 		"vite.config.ts",
 		"prettier.config.js",
 		"eslint.config.js"

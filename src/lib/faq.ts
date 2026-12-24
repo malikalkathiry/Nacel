@@ -119,7 +119,7 @@ export const faqSections: FaqSection[] = [
 			},
 			{
 				q: 'Mengapa belum ada pesan masuk dari pelanggan?',
-				a: 'Pesan dari luar masuk lewat satu titik masuk CRM yang harus diaktifkan oleh pengelola Nacel (kunci CRM_INBOUND_KEY di server) dan dipanggil oleh layanan pengirim pesanmu. Selama itu belum ada, Percakapan hanya berisi yang dicatat manual atau lewat agen.'
+				a: 'Pesan dari luar masuk lewat satu titik masuk CRM yang harus diaktifkan oleh pengelola Nacel (kunci CRM_INBOUND_KEY di server) dan dipanggil oleh layanan pengirim pesanmu, misalnya penerima webhook WhatsApp Business Platform resmi dari Meta. Folder bridges/whatsapp-web menyertakan jembatan opsional berbasis whatsapp-web.js yang tidak resmi, berisiko membuat nomor diblokir, dan tidak aktif bawaan. Selama belum ada pengirim, Percakapan hanya berisi yang dicatat manual atau lewat agen.'
 			}
 		]
 	},
