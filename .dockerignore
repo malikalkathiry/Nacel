@@ -1,0 +1,11 @@
+.git
+.claude
+.svelte-kit
+.vercel
+build
+node_modules
+.env
+.env.*
+!.env.example
+CLAUDE.md
+AGENTS.md

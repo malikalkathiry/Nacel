@@ -1,0 +1,72 @@
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nacel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d nacel']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    build: .
+    image: nacel:local
+    restart: 'no'
+    command: ['sh', '-c', 'node scripts/migrate.ts roles && node scripts/migrate.ts up']
+    environment:
+      ADMIN_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/nacel
+      MIGRATOR_DATABASE_URL: postgres://nacel_migrator:${NACEL_MIGRATOR_PASSWORD}@db:5432/nacel
+      DATABASE_URL: postgres://nacel_app:${NACEL_APP_PASSWORD}@db:5432/nacel
+      NACEL_MIGRATOR_PASSWORD: ${NACEL_MIGRATOR_PASSWORD:?isi NACEL_MIGRATOR_PASSWORD di .env}
+      NACEL_APP_PASSWORD: ${NACEL_APP_PASSWORD:?isi NACEL_APP_PASSWORD di .env}
+      NACEL_WORKER_PASSWORD: ${NACEL_WORKER_PASSWORD:?isi NACEL_WORKER_PASSWORD di .env}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: .
+    image: nacel:local
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://nacel_app:${NACEL_APP_PASSWORD}@db:5432/nacel
+      ORIGIN: ${ORIGIN:?isi ORIGIN di .env}
+      RATE_LIMIT_PEPPER: ${RATE_LIMIT_PEPPER:?isi RATE_LIMIT_PEPPER di .env}
+      SECRETS_KEY: ${SECRETS_KEY:?isi SECRETS_KEY di .env}
+      SECRETS_KEY_VERSION: ${SECRETS_KEY_VERSION:-1}
+      SECRETS_PREVIOUS_KEYS: ${SECRETS_PREVIOUS_KEYS:-}
+      AGENT_TOOL_KEY: ${AGENT_TOOL_KEY:?isi AGENT_TOOL_KEY di .env}
+      AGENT_GLOBAL_ENABLED: ${AGENT_GLOBAL_ENABLED:-false}
+    ports:
+      - '${NACEL_PORT:-3000}:3000'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    build: .
+    image: nacel:local
+    restart: unless-stopped
+    command: ['node', 'worker/index.ts']
+    environment:
+      WORKER_DATABASE_URL: postgres://nacel_worker:${NACEL_WORKER_PASSWORD}@db:5432/nacel
+      SECRETS_KEY: ${SECRETS_KEY:?isi SECRETS_KEY di .env}
+      SECRETS_KEY_VERSION: ${SECRETS_KEY_VERSION:-1}
+      SECRETS_PREVIOUS_KEYS: ${SECRETS_PREVIOUS_KEYS:-}
+      NACEL_WEB_URL: http://web:3000
+      NACEL_TOOL_KEY: ${AGENT_TOOL_KEY:?isi AGENT_TOOL_KEY di .env}
+      AGENT_GLOBAL_ENABLED: ${AGENT_GLOBAL_ENABLED:-false}
+    mem_limit: 1g
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      web:
+        condition: service_started
+
+volumes:
+  db-data:

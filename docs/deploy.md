@@ -1,6 +1,6 @@
 # Deploy Nacel
 
-Web berjalan di Vercel (fungsi di Singapura). Worker dan agen berjalan di box instabox. Database Postgres di Neon. Adapter SvelteKit adalah `@sveltejs/adapter-vercel` (`npm run build`).
+Web berjalan di Vercel (fungsi di Singapura). Worker dan agen berjalan di box instabox. Database Postgres di Neon. Adapter SvelteKit bawaan adalah `@sveltejs/adapter-vercel` (`npm run build`). Untuk server sendiri, isi `NACEL_ADAPTER` dengan `node` saat build (`NACEL_ADAPTER=node npm run build`) agar memakai `@sveltejs/adapter-node`, lalu `npm start` menjalankan `build/index.js`. Pasang sendiri dengan Docker Compose ada di bagian 6.
 
 Agen bawaan adalah Claude Code (`claude -p`) yang dijalankan worker di box. Hermes tetap tersedia sebagai cadangan lewat `AGENT_BACKEND=hermes`.
 
@@ -117,6 +117,31 @@ Urutan yang aman untuk perubahan skema:
 2. Migrasi aditif lebih dulu (`node scripts/migrate.ts up`), langsung disusul deploy web dan box tanpa jeda; indeks atau kolom yang diganti membuat kode lama gagal sampai kode baru tayang.
 3. Migrasi yang membuang objek memakai dua tahap: `node scripts/migrate.ts up --to <nomor sebelum drop>`, deploy web, lalu `node scripts/migrate.ts up`.
 4. Uji asap: halaman utama, satu run agen, dan `systemctl --user is-active nacel-worker`.
+
+## 6. Pasang sendiri dengan Docker Compose
+
+`compose.yaml` menjalankan empat layanan dari satu image: `db` (Postgres 16 dengan volume `db-data`), `migrate` (sekali jalan: `roles` lalu `up`), `web` (adapter-node, port 3000), dan `worker`. Web dan worker baru start setelah migrasi selesai. Semua data, termasuk berkas Studio, ada di volume `db-data`.
+
+Buat berkas `.env` di samping `compose.yaml` (jangan di-commit):
+
+| Variabel                                                                                      | Isi                                                                                                  |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`, `NACEL_MIGRATOR_PASSWORD`, `NACEL_APP_PASSWORD`, `NACEL_WORKER_PASSWORD` | Masing-masing `openssl rand -hex 32`. Pakai hex karena nilainya disusun ke dalam URL database.       |
+| `SECRETS_KEY`                                                                                 | `openssl rand -base64 32`. Simpan cadangannya di password manager (lihat "Aturan kunci").            |
+| `RATE_LIMIT_PEPPER`, `AGENT_TOOL_KEY`                                                         | Masing-masing `openssl rand -hex 32`.                                                                |
+| `ORIGIN`                                                                                      | URL publik tanpa garis miring di akhir, mis. `https://nacel.tokomu.id` atau `http://localhost:3000`. |
+| `NACEL_PORT`                                                                                  | Opsional. Port di host untuk web, bawaan 3000.                                                       |
+
+Jalankan `docker compose up -d --build`. Buat akun pemilik pertama dengan kata sandi yang tidak masuk riwayat shell:
+
+```sh
+read -rs NACEL_NEW_PASSWORD && export NACEL_NEW_PASSWORD
+docker compose run --rm -e NACEL_NEW_PASSWORD migrate node scripts/create-account.ts <email> <nama> <nama-toko>
+```
+
+Coolify dan Dokploy bisa memakai `compose.yaml` ini langsung dari repo Git: isi variabel yang sama di pengaturan environment-nya, arahkan domain ke layanan `web` port 3000, dan samakan `ORIGIN` dengan domain itu.
+
+Batasan saat ini: agen mati secara bawaan (`AGENT_GLOBAL_ENABLED=false`) karena image tidak membawa `claude`. Variabel integrasi (Composio, Zernio, OAuth, marketplace) belum diteruskan; tambahkan ke bagian `environment` layanan `web` dan `worker` bila dipakai. Cadangan data: `docker compose exec db pg_dump -U postgres nacel > nacel.sql`.
 
 ## Aturan kunci
 
