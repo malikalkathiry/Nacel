@@ -1,7 +1,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { clearSessionCookie, readSessionToken } from '#lib/server/auth/cookie.js';
-import { isCrossSiteMutation } from '#lib/server/auth/request.js';
+import { isCrossSiteMutation, passwordChangeRedirect } from '#lib/server/auth/request.js';
 import { auth } from '#lib/server/auth/gateway.js';
 import { config } from '#lib/server/config.js';
 import { withWorkspace } from '#lib/server/db/context.js';
@@ -54,6 +54,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 			clearSessionCookie(event.cookies, secure);
 		}
 	}
+
+	const passwordChange = passwordChangeRedirect(event.locals.session, event.url.pathname);
+	if (passwordChange) redirect(303, passwordChange);
 
 	if (!event.locals.session && !publicPaths.has(event.url.pathname)) {
 		redirect(303, '/masuk');

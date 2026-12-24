@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createAccount, createFirstOwner, defaultOwner } from '../../scripts/lib/account.ts';
+import { passwordChangeRedirect } from '../../src/lib/server/auth/request.ts';
 import {
 	changePassword,
 	loginWithPassword,
@@ -71,5 +73,45 @@ describe('profil: ganti nama dan kata sandi', () => {
 			keepSessionToken: 'x'
 		});
 		expect(result).toBe('no_password');
+	});
+});
+
+describe('akun pemilik pertama dan wajib ganti kata sandi', () => {
+	it('tidak membuat pemilik pertama bila database sudah punya akun', async () => {
+		await createTenant('sudah-ada');
+		expect(await createFirstOwner(admin, app, {})).toBeNull();
+	});
+
+	it('kata sandi bawaan mengalihkan semua halaman ke Profil sampai diganti', async () => {
+		const email = `bawaan-${crypto.randomUUID()}@example.invalid`;
+		const created = await createAccount(admin, app, {
+			email,
+			name: 'Pemilik',
+			workspaceName: 'Toko Saya',
+			password: defaultOwner.password,
+			mustChangePassword: true
+		});
+		const login = await loginWithPassword(app, {
+			email,
+			password: defaultOwner.password,
+			userAgent: 'vitest',
+			allowDemo: false
+		});
+		const before = await resolveSession(app, login!.token);
+		expect(before!.mustChangePassword).toBe(true);
+		expect(passwordChangeRedirect(before, '/stok')).toBe('/profil#ganti-sandi');
+		expect(passwordChangeRedirect(before, '/profil')).toBeNull();
+		expect(passwordChangeRedirect(before, '/logout')).toBeNull();
+
+		const result = await changePassword(app, {
+			userId: created.userId,
+			currentPassword: defaultOwner.password,
+			newPassword: 'kata-sandi-baru-panjang',
+			keepSessionToken: login!.token
+		});
+		expect(result).toBe('changed');
+		const after = await resolveSession(app, login!.token);
+		expect(after!.mustChangePassword).toBe(false);
+		expect(passwordChangeRedirect(after, '/stok')).toBeNull();
 	});
 });

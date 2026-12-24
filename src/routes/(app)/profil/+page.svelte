@@ -252,6 +252,11 @@
 			aria-labelledby="ganti-sandi"
 		>
 			<h2 id="ganti-sandi" class="text-base font-medium">Ganti kata sandi</h2>
+			{#if account.mustChangePassword}
+				<p class="text-sm text-destructive" role="alert">
+					Kamu masih memakai kata sandi bawaan. Ganti dulu sebelum memakai Nacel.
+				</p>
+			{/if}
 			<form
 				method="POST"
 				action="?/password"

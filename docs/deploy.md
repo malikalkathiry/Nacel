@@ -120,7 +120,7 @@ Urutan yang aman untuk perubahan skema:
 
 ## 6. Pasang sendiri dengan Docker Compose
 
-`compose.yaml` menjalankan empat layanan dari satu image: `db` (Postgres 16 dengan volume `db-data`), `migrate` (sekali jalan: `roles` lalu `up`), `web` (adapter-node, port 3000), dan `worker`. Web dan worker baru start setelah migrasi selesai. Semua data, termasuk berkas Studio, ada di volume `db-data`.
+`compose.yaml` menjalankan empat layanan dari satu image: `db` (Postgres 16 dengan volume `db-data`), `migrate` (sekali jalan: `roles`, `up`, lalu akun pemilik pertama), `web` (adapter-node, port 3000), dan `worker`. Web dan worker baru start setelah migrasi selesai. Semua data, termasuk berkas Studio, ada di volume `db-data`.
 
 Buat berkas `.env` di samping `compose.yaml` (jangan di-commit):
 
@@ -132,7 +132,19 @@ Buat berkas `.env` di samping `compose.yaml` (jangan di-commit):
 | `ORIGIN`                                                                                      | URL publik tanpa garis miring di akhir, mis. `https://nacel.tokomu.id` atau `http://localhost:3000`. |
 | `NACEL_PORT`                                                                                  | Opsional. Port di host untuk web, bawaan 3000.                                                       |
 
-Jalankan `docker compose up -d --build`. Buat akun pemilik pertama dengan kata sandi yang tidak masuk riwayat shell:
+Jalankan `docker compose up -d --build`.
+
+### Akun pemilik pertama
+
+Saat database belum punya akun, langkah `migrate` membuat satu akun pemilik (`node scripts/create-account.ts --first-owner`):
+
+- Bawaan: email `admin@nacel.local`, kata sandi `nacel-admin`. Setelah masuk, semua halaman diarahkan ke Profil sampai kata sandi diganti. Ganti juga nama dan nama usaha di Profil.
+- Isi `NACEL_OWNER_EMAIL` dan `NACEL_OWNER_PASSWORD` (minimal 10 karakter) sebelum start pertama untuk memakai akunmu sendiri; akun ini tidak dipaksa ganti kata sandi. Bila hanya email yang diisi, kata sandinya tetap bawaan dan wajib diganti.
+- Keduanya diabaikan bila database sudah punya akun. Hapus `NACEL_OWNER_PASSWORD` dari pengaturan setelah akun dibuat.
+
+Kata sandi bawaan diketahui publik. Bila alamat Nacel sudah bisa dibuka dari internet sebelum kamu masuk, orang lain bisa masuk lebih dulu. Untuk server yang terbuka ke internet, isi `NACEL_OWNER_PASSWORD`, atau masuk dan ganti kata sandi sebelum domain dibuka.
+
+Akun tambahan tetap lewat skrip, dengan kata sandi yang tidak masuk riwayat shell:
 
 ```sh
 read -rs NACEL_NEW_PASSWORD && export NACEL_NEW_PASSWORD

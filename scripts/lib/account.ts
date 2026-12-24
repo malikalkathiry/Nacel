@@ -17,7 +17,13 @@ export function workspaceSlug(workspaceName: string) {
 export async function createAccount(
 	admin: pg.Pool,
 	app: pg.Pool,
-	input: { email: string; name: string; workspaceName: string; password: string }
+	input: {
+		email: string;
+		name: string;
+		workspaceName: string;
+		password: string;
+		mustChangePassword?: boolean;
+	}
 ) {
 	if (input.password.length < minPasswordLength) {
 		throw new Error(`Kata sandi minimal ${minPasswordLength} karakter`);
@@ -28,10 +34,10 @@ export async function createAccount(
 	);
 	const userId = rows[0].id;
 	try {
-		await admin.query('INSERT INTO user_credentials (user_id, password_hash) VALUES ($1, $2)', [
-			userId,
-			await hashPassword(input.password)
-		]);
+		await admin.query(
+			'INSERT INTO user_credentials (user_id, password_hash, must_change_password) VALUES ($1, $2, $3)',
+			[userId, await hashPassword(input.password), input.mustChangePassword ?? false]
+		);
 		const slug = workspaceSlug(input.workspaceName);
 		const created = await app.query<{ id: string }>(
 			'SELECT create_workspace_for_user($1, $2, $3, NULL, false) AS id',
@@ -43,4 +49,26 @@ export async function createAccount(
 		await admin.query('DELETE FROM users WHERE id = $1', [userId]);
 		throw error;
 	}
+}
+
+export const defaultOwner = { email: 'admin@nacel.local', password: 'nacel-admin' };
+
+export async function createFirstOwner(
+	admin: pg.Pool,
+	app: pg.Pool,
+	input: { email?: string; password?: string }
+) {
+	const { rows } = await admin.query<{ taken: boolean }>(
+		'SELECT EXISTS (SELECT 1 FROM users) AS taken'
+	);
+	if (rows[0].taken) return null;
+	const email = input.email?.trim() || defaultOwner.email;
+	const created = await createAccount(admin, app, {
+		email,
+		name: 'Pemilik',
+		workspaceName: 'Toko Saya',
+		password: input.password || defaultOwner.password,
+		mustChangePassword: !input.password
+	});
+	return { ...created, email, mustChangePassword: !input.password };
 }

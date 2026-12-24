@@ -17,7 +17,12 @@ services:
     build: .
     image: nacel:local
     restart: 'no'
-    command: ['sh', '-c', 'node scripts/migrate.ts roles && node scripts/migrate.ts up']
+    command:
+      [
+        'sh',
+        '-c',
+        'node scripts/migrate.ts roles && node scripts/migrate.ts up && node scripts/create-account.ts --first-owner'
+      ]
     environment:
       ADMIN_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/nacel
       MIGRATOR_DATABASE_URL: postgres://nacel_migrator:${NACEL_MIGRATOR_PASSWORD}@db:5432/nacel
@@ -25,6 +30,8 @@ services:
       NACEL_MIGRATOR_PASSWORD: ${NACEL_MIGRATOR_PASSWORD:?isi NACEL_MIGRATOR_PASSWORD di .env}
       NACEL_APP_PASSWORD: ${NACEL_APP_PASSWORD:?isi NACEL_APP_PASSWORD di .env}
       NACEL_WORKER_PASSWORD: ${NACEL_WORKER_PASSWORD:?isi NACEL_WORKER_PASSWORD di .env}
+      NACEL_OWNER_EMAIL: ${NACEL_OWNER_EMAIL:-}
+      NACEL_OWNER_PASSWORD: ${NACEL_OWNER_PASSWORD:-}
     depends_on:
       db:
         condition: service_healthy

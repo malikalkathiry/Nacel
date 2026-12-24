@@ -9,7 +9,8 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 			email: session.email,
 			name: session.userName,
 			workspaceName: session.workspaceName,
-			isDemo: session.isDemo
+			isDemo: session.isDemo,
+			mustChangePassword: session.mustChangePassword
 		},
 		...(await locals.withWorkspace(async (db) => ({
 			pendingApprovals: await pendingApprovalCount(db),

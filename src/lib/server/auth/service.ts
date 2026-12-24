@@ -11,6 +11,7 @@ export type Session = {
 	email: string;
 	userName: string | null;
 	workspaceName: string;
+	mustChangePassword: boolean;
 };
 
 export type IssuedSession = { token: string; expiresAt: Date };
@@ -25,6 +26,7 @@ type SessionRow = {
 	email: string;
 	user_name: string | null;
 	workspace_name: string;
+	must_change_password: boolean;
 };
 
 export const demoSessionSeconds = 7 * 24 * 3600;
@@ -92,7 +94,8 @@ export async function resolveSession(pool: pg.Pool, token: string): Promise<Sess
 		expiresAt: row.expires_at,
 		email: row.email,
 		userName: row.user_name,
-		workspaceName: row.workspace_name
+		workspaceName: row.workspace_name,
+		mustChangePassword: row.must_change_password
 	};
 }
 
