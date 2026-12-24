@@ -47,7 +47,6 @@
 		status: ''
 	});
 	let rawRows = $state.raw<string[][]>([]);
-	let skipChecked = $state<string[]>([]);
 	let commitMode = $state<'menunggu' | 'terkirim_potong_stok'>('menunggu');
 
 	const hasAnyData = $derived(data.batches.length > 0 || showUpload);
@@ -55,13 +54,17 @@
 	const statusValues = $derived.by(() => {
 		const index = headers.indexOf(mapping.status);
 		if (index < 0) return [];
-		const counts = new Map<string, number>();
-		for (const row of rawRows) {
-			const value = (row[index] ?? '').trim();
-			if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
-		}
-		return [...counts].map(([value, count]) => ({ value, count }));
+		const values = rawRows.map((row) => (row[index] ?? '').trim()).filter(Boolean);
+		return [...new Set(values)].map((value) => ({
+			value,
+			count: values.filter((item) => item === value).length
+		}));
 	});
+	let skipChecked = $derived(
+		statusValues
+			.filter((item) => /batal|cancel|belum.*bayar|unpaid|gagal|failed/i.test(item.value))
+			.map((item) => item.value)
+	);
 	const unmatchedSkus = $derived(
 		activeBatch?.status === 'draf'
 			? [
@@ -73,12 +76,6 @@
 				]
 			: []
 	);
-
-	$effect(() => {
-		skipChecked = statusValues
-			.filter((item) => /batal|cancel|belum.*bayar|unpaid|gagal|failed/i.test(item.value))
-			.map((item) => item.value);
-	});
 
 	async function onFileSelected(event: Event) {
 		fileError = '';

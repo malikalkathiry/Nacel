@@ -1791,10 +1791,12 @@ const channelListingMap = define({
 			]
 		};
 	},
-	resolveBaseTargets: async (params) =>
-		[...new Set(params.mappings.map((row) => row.productId))]
-			.sort()
-			.map((id) => ({ table: 'products' as const, id })),
+	resolveBaseTargets: (params) =>
+		Promise.resolve(
+			[...new Set(params.mappings.map((row) => row.productId))]
+				.sort()
+				.map((id) => ({ table: 'products' as const, id }))
+		),
 	execute: async (db, params, context) => {
 		const productIds = [...new Set(params.mappings.map((row) => row.productId))];
 		const active = await db
