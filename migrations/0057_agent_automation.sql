@@ -1,6 +1,3 @@
-ALTER TABLE workspaces
-  ADD CONSTRAINT workspaces_timezone_check CHECK (timezone IN ('Asia/Jakarta', 'Asia/Makassar', 'Asia/Jayapura'));
-
 ALTER TABLE agent_threads ADD COLUMN kind text NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat', 'otomasi'));
 CREATE UNIQUE INDEX agent_threads_automation_key ON agent_threads (workspace_id) WHERE kind = 'otomasi';
 
