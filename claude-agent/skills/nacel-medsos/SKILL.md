@@ -10,6 +10,7 @@ description: Dipakai untuk kanal media sosial, draf dan jadwal posting, penerbit
 1. `social_post.create_draft {title, caption, channelIds, posterId?, scheduledAt?}`: berjalan otomatis, tidak memposting apa pun.
 2. `social_post.schedule` atau `social_post.publish`: menunggu persetujuan pemilik. Publish adalah posting keluar nyata.
 3. Instagram wajib `imageUrl` publik saat publish.
+4. `social_post.unpublish {postId, channelId}`: menunggu persetujuan pemilik, menghapus posting yang sudah terbit dari satu kanal. Hanya Threads dan Facebook; Instagram dan TikTok tidak bisa ditarik lewat API, jadi minta pemilik menghapusnya langsung di aplikasinya.
 
 ## Waktu
 
@@ -19,9 +20,11 @@ Jam yang disebut pengguna adalah WIB kecuali dinyatakan lain. Konversi ke ISO UT
 
 Kanal baru lewat `social_channel.create` berstatus belum tersambung sampai pemilik menyambungkan OAuth di Koneksi. Kamu tidak pernah melakukan login atau OAuth. Jangan klaim kanal aktif bila belum tersambung.
 
+`social_channel.remove {channelId}` menunggu persetujuan pemilik dan menghapus kanal beserta token dan riwayat targetnya. Ditolak bila masih ada posting terjadwal ke kanal itu.
+
 ## Engagement
 
-Pakai `get_social_engagement`. Sebut angka yang ada; bila belum ada data, katakan belum ada.
+Pakai `get_social_engagement`. Sebut angka yang ada; bila belum ada data, katakan belum ada. Status kanal `menunggu_sinkron` (Zernio belum menyinkronkan angka), `butuh_addon` (paket Zernio butuh add-on Analytics), `tidak_tersedia`, dan `gagal` disebut apa adanya beserta alasannya.
 
 ## Aturan
 
