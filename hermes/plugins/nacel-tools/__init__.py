@@ -94,7 +94,7 @@ _TOOLS = [
      {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("list_contacts", "Daftar kontak aktif; archived=true untuk kontak yang diarsipkan. Hanya baca.",
      {**_SEARCH, "properties": {**_SEARCH["properties"], "archived": {"type": "boolean"}}}),
-    ("get_contact", "Detail satu kontak beserta channels (kind, value, primary, verified; kind: whatsapp|telepon|email|instagram|facebook|threads|tiktok|marketplace). Hanya baca.",
+    ("get_contact", "Detail satu kontak beserta channels (kind, value, primary, verified; kind: whatsapp|telepon|email|instagram|facebook|threads|tiktok|shopee|tokopedia|tiktok_shop|toko|lainnya). Hanya baca.",
      {"type": "object", "properties": {"contactId": {"type": "string"}}, "required": ["contactId"], "additionalProperties": False}),
     ("list_leads", "Daftar lead terbaru dengan status. Hanya baca.", _SEARCH),
     ("get_lead", "Detail satu lead beserta channels (kind, value, primary, verified). Hanya baca.",
