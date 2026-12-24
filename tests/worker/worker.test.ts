@@ -202,6 +202,42 @@ describe('eksekusi run', () => {
 		});
 	});
 
+	it('potongan teks tetap berurutan walau penulisan pertama lambat', async () => {
+		const t = await tenant('urutan-teks');
+		const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+		const hermes = await fakeHermes(async ({ write, end }) => {
+			write('Satu ');
+			await pause(timing.flushMs * 2);
+			write('dua ');
+			await pause(timing.flushMs * 2);
+			write('tiga.');
+			end();
+		});
+		let delayed = false;
+		const slowFirstAppend = new Proxy(database.worker, {
+			get(target, property, receiver) {
+				if (property !== 'query') return Reflect.get(target, property, receiver) as unknown;
+				return async (text: string, values?: unknown[]) => {
+					if (!delayed && String(text).includes('append_agent_text')) {
+						delayed = true;
+						await pause(timing.flushMs * 5);
+					}
+					return target.query(text, values);
+				};
+			}
+		});
+		const runId = await t.enqueue();
+		await executeRun({ pool: slowFirstAppend, hermes, runId, workerId: 'w1', timing });
+		const events = await t.run((db) =>
+			db.select().from(agentEvents).where(eq(agentEvents.runId, runId)).orderBy(agentEvents.seq)
+		);
+		const streamed = events
+			.filter((event) => event.type === 'teks')
+			.map((event) => (event.payload as { text: string }).text)
+			.join('');
+		expect(streamed).toBe('Satu dua tiga.');
+	});
+
 	it('memakai teks terakhir yang ada bila agen diam sesudah tool terakhir', async () => {
 		const t = await tenant('narasi-diam');
 		const hermes = await fakeHermes(({ write, toolStarted, end }) => {

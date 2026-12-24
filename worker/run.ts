@@ -105,16 +105,21 @@ export async function executeRun(input: {
 	}, timing.heartbeatMs);
 
 	let pending = '';
-	const flush = async () => {
-		if (!pending) return;
-		const chunk = pending;
-		pending = '';
-		const result = await pool.query<{ ok: boolean }>('SELECT append_agent_text($1, $2, $3) AS ok', [
-			runId,
-			workerId,
-			chunk
-		]);
-		if (!result.rows[0].ok) abort('cancelled');
+	let flushing: Promise<void> = Promise.resolve();
+	const flush = () => {
+		flushing = flushing
+			.catch(() => undefined)
+			.then(async () => {
+				if (!pending) return;
+				const chunk = pending;
+				pending = '';
+				const result = await pool.query<{ ok: boolean }>(
+					'SELECT append_agent_text($1, $2, $3) AS ok',
+					[runId, workerId, chunk]
+				);
+				if (!result.rows[0].ok) abort('cancelled');
+			});
+		return flushing;
 	};
 	const flusher = setInterval(() => void flush().catch(() => undefined), timing.flushMs);
 
