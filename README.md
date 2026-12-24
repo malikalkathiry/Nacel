@@ -23,9 +23,22 @@ Node 24 atau lebih baru dan npm. Tes dan pengembangan lokal memakai Postgres 16 
 
 ## Variabel lingkungan
 
-Salin `.env.example` menjadi `.env.local`, atau biarkan `npm run db:dev` menulisnya untuk pengembangan lokal. Jangan memasukkan rahasia ke repositori.
+Salin `.env.example` menjadi `.env.local`, atau biarkan `npm run db:dev` menulisnya untuk pengembangan lokal. Jangan memasukkan rahasia ke repositori. Variabel inti:
 
-Fungsi tiap variabel, siapa yang memakainya (web, worker, atau Hermes), dan nilai bawaannya ada di `docs/deploy.md`, bagian "Variabel lingkungan". Dokumen itu satu-satunya daftar lengkap; tes menjaga agar `.env.example` dan dokumen itu memuat setiap variabel yang dibaca kode.
+| Variabel                                      | Dipakai oleh | Fungsi                                                 |
+| --------------------------------------------- | ------------ | ------------------------------------------------------ |
+| `DATABASE_URL`                                | web          | koneksi Postgres, peran `nacel_app`                    |
+| `WORKER_DATABASE_URL`                         | worker       | koneksi Postgres, peran `nacel_worker`                 |
+| `ADMIN_DATABASE_URL`, `MIGRATOR_DATABASE_URL` | migrasi      | pembuatan peran dan penerapan migrasi                  |
+| `RATE_LIMIT_PEPPER`                           | web          | rahasia acak untuk hash IP pada pembatas laju          |
+| `SECRETS_KEY`, `SECRETS_KEY_VERSION`          | web, worker  | kunci brankas (`openssl rand -base64 32`) dan versinya |
+| `AGENT_TOOL_KEY`, `NACEL_TOOL_KEY`            | web, worker  | kunci Tool API agen; kedua nilainya sama               |
+| `NACEL_WEB_URL`                               | worker       | URL publik web                                         |
+| `AGENT_BACKEND`, `CLAUDE_BIN`                 | worker       | pilihan agen: Claude Code (bawaan) atau Hermes         |
+| `AGENT_GLOBAL_ENABLED`                        | web, worker  | saklar agen; `false` mematikan                         |
+| `DEMO_LOGIN_ENABLED`                          | web          | `true` membuka masuk lewat tautan demo                 |
+
+Fungsi lengkap tiap variabel (OAuth media sosial, Composio, Zernio, marketplace, batas, dan lainnya), siapa yang memakainya, dan nilai bawaannya ada di `docs/deploy.md`, bagian "Variabel lingkungan". Tes menjaga agar `.env.example` dan dokumen itu memuat setiap variabel yang dibaca kode.
 
 ## Memulai
 
