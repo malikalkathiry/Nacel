@@ -14,6 +14,13 @@ const internal = new Set(['NACEL_RUN_TOKEN', 'NACEL_NEW_PASSWORD', 'LANG', 'PORT
 const keysIn = (file: string, pattern: RegExp) =>
 	[...read(file).matchAll(pattern)].map((match) => match[1]).filter((key) => !internal.has(key));
 
+describe('docs/deploy.md', () => {
+	it('menyebut setiap variabel yang tercantum di .env.example', () => {
+		const doc = read('docs/deploy.md');
+		expect([...documented].filter((key) => !doc.includes(`\`${key}\``))).toEqual([]);
+	});
+});
+
 describe('.env.example', () => {
 	it('memuat setiap variabel yang dibaca web', () => {
 		const keys = keysIn('src/env.ts', /^\s*([A-Z][A-Z0-9_]+):\s*\{\s*schema/gm);
