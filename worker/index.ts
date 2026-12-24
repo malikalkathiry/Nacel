@@ -10,6 +10,7 @@ import {
 	type DigestJob
 } from './automation.ts';
 import { createHermesClient, type HermesClient } from './hermes.ts';
+import { runMarketplaceForWorkspaces } from './marketplace.ts';
 import { executeRender } from './render.ts';
 import { defaultTiming, executeRun, type RunTiming } from './run.ts';
 
@@ -205,6 +206,8 @@ export async function startWorker(options: WorkerOptions) {
 		}
 	};
 
+	const syncMarketplaces = () => runMarketplaceForWorkspaces(pool);
+
 	const reapMs = options.reapMs ?? 30_000;
 	let lastReapAt = Date.now();
 	let graceEndsAt = 0;
@@ -252,6 +255,10 @@ export async function startWorker(options: WorkerOptions) {
 		() => void pullInsights().catch((e: Error) => console.error('pull insights', e.message)),
 		15 * 60_000
 	);
+	const marketplaceSyncer = setInterval(
+		() => void syncMarketplaces().catch((e: Error) => console.error('marketplace', e.message)),
+		60_000
+	);
 	const reaper = setInterval(
 		() => void reap().catch((e: Error) => console.error('reaper', e.message)),
 		reapMs
@@ -281,6 +288,7 @@ export async function startWorker(options: WorkerOptions) {
 			clearInterval(automationDispatcher);
 			clearInterval(channelHealthChecker);
 			clearInterval(insightPuller);
+			clearInterval(marketplaceSyncer);
 			clearInterval(reaper);
 			if (healthServer) {
 				const activeHealthServer = healthServer;

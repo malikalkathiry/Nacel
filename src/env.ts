@@ -31,5 +31,10 @@ export const variables = defineEnvVars({
 	COMPOSIO_FIGMA_AUTH_CONFIG_ID: { schema: (value) => value },
 	COMPOSIO_WHATSAPP_AUTH_CONFIG_ID: { schema: (value) => value },
 	ZERNIO_API_KEY: { schema: (value) => value },
-	WORKER_WAKE_URL: { schema: (value) => value }
+	WORKER_WAKE_URL: { schema: (value) => value },
+	SHOPEE_PARTNER_ID: { schema: (value) => value },
+	SHOPEE_PARTNER_KEY: { schema: (value) => value },
+	TIKTOK_APP_KEY: { schema: (value) => value },
+	TIKTOK_APP_SECRET: { schema: (value) => value },
+	MARKETPLACE_PUBLIC_ORIGIN: { schema: (value) => value }
 });

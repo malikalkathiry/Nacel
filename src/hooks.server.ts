@@ -7,7 +7,7 @@ import { config } from '#lib/server/config.js';
 import { withWorkspace } from '#lib/server/db/context.js';
 import { getPool } from '#lib/server/db/index.js';
 
-const machineApiPrefixes = ['/api/agent/tools/', '/api/medsos/'];
+const machineApiPrefixes = ['/api/agent/tools/', '/api/medsos/', '/api/marketplace/'];
 const publicPaths = new Set([
 	'/masuk',
 	'/demo/enter',
