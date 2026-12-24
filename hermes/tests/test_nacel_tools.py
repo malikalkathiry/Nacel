@@ -72,6 +72,8 @@ class NacelToolsTest(unittest.TestCase):
         self.assertIn("social_post.schedule", submit_desc)
         self.assertIn("social_post.publish", submit_desc)
         self.assertIn("social_post.cancel", submit_desc)
+        self.assertIn("social_post.unpublish", submit_desc)
+        self.assertIn("social_channel.remove", submit_desc)
         self.assertIn("contactId (+ channelId?", submit_desc)
         self.assertIn("buyerHandleKind?", submit_desc)
         self.assertIn("datang_langsung", submit_desc)

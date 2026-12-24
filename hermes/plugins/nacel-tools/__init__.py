@@ -188,7 +188,7 @@ _TOOLS = [
          "limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("get_social_post", "Detail satu posting media sosial beserta daftar kanal target, status poster tertaut, caption, dan version. Hanya baca.",
      {"type": "object", "properties": {"postId": {"type": "string"}}, "required": ["postId"], "additionalProperties": False}),
-    ("get_social_engagement", "Ringkasan engagement medsos dari snapshot harian: total like, komentar, share, tayangan, dan jangkauan untuk posting yang terbit dalam `days` hari terakhir (maks 30), posting terlaris, serta status tiap kanal (tersedia, tidak_tersedia, gagal, belum_ditarik) dengan alasan dan jumlah pengikut. Nilai null berarti platform tidak melaporkan angka itu, bukan nol; jangan menebak angka. Hanya baca.",
+    ("get_social_engagement", "Ringkasan engagement medsos dari snapshot harian: total like, komentar, share, tayangan, dan jangkauan untuk posting yang terbit dalam `days` hari terakhir (maks 30), posting terlaris, serta status tiap kanal (tersedia, menunggu_sinkron, butuh_addon, tidak_tersedia, gagal, belum_ditarik) dengan alasan dan jumlah pengikut. Nilai null berarti platform tidak melaporkan angka itu, bukan nol; jangan menebak angka. Hanya baca.",
      {"type": "object", "properties": {
          "days": {"type": "integer", "minimum": 1, "maximum": 30},
          "channelId": {"type": "string"},
@@ -328,7 +328,9 @@ _TOOLS = [
      "social_post.update_draft {postId, title?, caption?, channelIds?, posterId? (null mengosongkan), scheduledAt? (null mengosongkan)}; "
      "social_post.schedule {postId, scheduledAt? (ISO datetime, waktu masa depan)}; "
      "social_post.publish {postId, imageUrl? (URL gambar publik, wajib untuk Instagram)} (R2, terbitkan posting keluar nyata ke IG/FB/Threads/TikTok); "
-     "social_post.cancel {postId} (R1 saat draf, R2 saat terjadwal). "
+     "social_post.cancel {postId} (R1 saat draf, R2 saat terjadwal); "
+     "social_post.unpublish {postId, channelId} (R2, tarik posting yang sudah terbit dari satu kanal; hanya Threads dan Facebook, Instagram dan TikTok ditolak karena batasan platform); "
+     "social_channel.remove {channelId} (R2, hapus kanal beserta token OAuth dan riwayat targetnya; ditolak bila masih ada posting terjadwal ke kanal itu). "
      "Aksi kecil dijalankan kebijakan; perubahan stok, memesan PO, menerima barang, mengirim/meretur/membatalkan/menyelesaikan/mengimpor pesanan penjualan, mencatat/mengkategorikan/mencocokkan/membatalkan/mengimpor transaksi kas dan menyelesaikan rekonsiliasi, mengatur/mengaktifkan konektor, menjadwalkan atau membatalkan posting medsos terjadwal, menutup deal (menang atau kalah), dan merilis roster menunggu persetujuan operator. Jangan pernah menyatakan "
      "perubahan sudah terjadi sebelum status usulan berhasil.",
      {"type": "object",

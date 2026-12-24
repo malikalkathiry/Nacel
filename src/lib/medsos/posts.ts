@@ -102,21 +102,29 @@ export const socialPostStatusClasses: Record<SocialPostStatus, string> = {
 	dibatalkan: 'bg-muted text-muted-foreground'
 };
 
-export const socialTargetStatuses = ['menunggu', 'menerbitkan', 'terbit', 'gagal'] as const;
+export const socialTargetStatuses = [
+	'menunggu',
+	'menerbitkan',
+	'terbit',
+	'gagal',
+	'ditarik'
+] as const;
 export type SocialTargetStatus = (typeof socialTargetStatuses)[number];
 
 export const socialTargetStatusLabels: Record<SocialTargetStatus, string> = {
 	menunggu: 'Menunggu',
 	menerbitkan: 'Menerbitkan',
 	terbit: 'Terbit',
-	gagal: 'Gagal'
+	gagal: 'Gagal',
+	ditarik: 'Ditarik'
 };
 
 export const socialTargetStatusClasses: Record<SocialTargetStatus, string> = {
 	menunggu: 'bg-muted text-muted-foreground',
 	menerbitkan: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
 	terbit: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
-	gagal: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200'
+	gagal: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200',
+	ditarik: 'bg-muted text-muted-foreground'
 };
 
 export const platformCaptionLimits: Record<SocialPlatform, number> = {

@@ -14,10 +14,18 @@ import {
 	type SocialPlatform
 } from '../../../medsos/posts.js';
 import type { Database } from '../../db/context.js';
-import { posters, socialChannels, socialPosts, socialPostTargets } from '../../db/schema.js';
+import { config } from '../../config.js';
+import {
+	posters,
+	socialChannels,
+	socialOauthStates,
+	socialPosts,
+	socialPostTargets
+} from '../../db/schema.js';
 import { managedOAuthScopes } from '../../medsos/managed-oauth.js';
 import { publishSocialPost } from '../../medsos/publish.js';
-import { hasSecret } from '../../vault/index.js';
+import { platformUnpublishLimits, unpublishFromPlatform } from '../../medsos/unpublish.js';
+import { deleteSecret, hasSecret } from '../../vault/index.js';
 import { ActionError, type ActionDefinition, type BaseTarget } from '../types.js';
 import { define, optionalText, provenance, text } from './shared.js';
 
@@ -1115,15 +1123,242 @@ const socialPostPublish = define({
 	}
 });
 
+const socialPostUnpublish = define({
+	type: 'social_post.unpublish',
+	risk: 'R2',
+	schema: z.object({ postId: z.uuid(), channelId: z.uuid() }).strict(),
+	baseTargets: (params) => [
+		{ table: 'social_posts', id: params.postId },
+		{ table: 'social_channels', id: params.channelId }
+	],
+	describe: async (params, db) => {
+		const [post] = await db
+			.select({ title: socialPosts.title })
+			.from(socialPosts)
+			.where(eq(socialPosts.id, params.postId));
+		const [channel] = await db
+			.select({ platform: socialChannels.platform, displayName: socialChannels.displayName })
+			.from(socialChannels)
+			.where(eq(socialChannels.id, params.channelId));
+		const platform = channel?.platform as SocialPlatform | undefined;
+		return {
+			summary: `Tarik posting "${post?.title ?? ''}" dari ${channel?.displayName ?? 'kanal'}`,
+			impacts: [
+				'Menghapus posting dari platform secara nyata; tidak bisa dibatalkan.',
+				...(platform && platformUnpublishLimits[platform]
+					? [platformUnpublishLimits[platform]]
+					: [])
+			]
+		};
+	},
+	execute: async (db, params, context) => {
+		const [post] = await db
+			.select()
+			.from(socialPosts)
+			.where(
+				and(eq(socialPosts.workspaceId, context.workspaceId), eq(socialPosts.id, params.postId))
+			)
+			.for('update');
+		if (!post) throw new ActionError('Posting tidak ditemukan');
+		const [target] = await db
+			.select()
+			.from(socialPostTargets)
+			.where(
+				and(
+					eq(socialPostTargets.workspaceId, context.workspaceId),
+					eq(socialPostTargets.postId, params.postId),
+					eq(socialPostTargets.channelId, params.channelId)
+				)
+			)
+			.for('update');
+		if (!target || target.status !== 'terbit') {
+			throw new ActionError('Posting ini belum terbit di kanal tersebut');
+		}
+		const [channel] = await db
+			.select()
+			.from(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					eq(socialChannels.id, params.channelId)
+				)
+			);
+		if (!channel) throw new ActionError('Kanal tidak ditemukan');
+
+		await unpublishFromPlatform(config.oauthEnv, {
+			workspaceId: context.workspaceId,
+			platform: channel.platform as SocialPlatform,
+			accountId: (channel.externalPageId ?? channel.externalAccountId) as string,
+			externalId: target.externalId,
+			providerPostId: target.providerPostId
+		});
+
+		await db
+			.update(socialPostTargets)
+			.set({ status: 'ditarik', errorReason: null })
+			.where(
+				and(
+					eq(socialPostTargets.workspaceId, context.workspaceId),
+					eq(socialPostTargets.postId, params.postId),
+					eq(socialPostTargets.channelId, params.channelId)
+				)
+			);
+		const [stillLive] = await db
+			.select({ channelId: socialPostTargets.channelId })
+			.from(socialPostTargets)
+			.where(
+				and(
+					eq(socialPostTargets.workspaceId, context.workspaceId),
+					eq(socialPostTargets.postId, params.postId),
+					eq(socialPostTargets.status, 'terbit')
+				)
+			)
+			.limit(1);
+		const nextStatus = stillLive ? post.status : 'dibatalkan';
+		await db
+			.update(socialPosts)
+			.set({
+				status: nextStatus,
+				version: sql`${socialPosts.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(eq(socialPosts.workspaceId, context.workspaceId), eq(socialPosts.id, params.postId))
+			);
+
+		return {
+			entityType: 'social_post',
+			entityId: post.id,
+			before: { status: post.status, targetStatus: 'terbit', version: post.version },
+			after: {
+				status: nextStatus,
+				targetStatus: 'ditarik',
+				channelId: params.channelId,
+				platform: channel.platform,
+				version: post.version + 1
+			}
+		};
+	}
+});
+
+const socialChannelRemove = define({
+	type: 'social_channel.remove',
+	risk: 'R2',
+	schema: z.object({ channelId: z.uuid() }).strict(),
+	baseTargets: (params) => [{ table: 'social_channels', id: params.channelId }],
+	describe: async (params, db) => {
+		const [row] = await db
+			.select({ displayName: socialChannels.displayName, platform: socialChannels.platform })
+			.from(socialChannels)
+			.where(eq(socialChannels.id, params.channelId));
+		const platform = row ? socialPlatformLabels[row.platform as SocialPlatform] : '';
+		return {
+			summary: `Hapus kanal ${platform} ${row?.displayName ?? ''}`.trim(),
+			impacts: [
+				'Kanal dan token OAuth-nya dihapus dari Nacel; kanal bisa disambung ulang dari awal.',
+				'Riwayat target posting dan insight kanal ini ikut hilang dari Nacel. Posting yang sudah tayang di platform tidak terhapus.',
+				'Ditolak bila masih ada posting terjadwal atau sedang diterbitkan ke kanal ini.',
+				'Akun tetap tersambung di Zernio atau Composio sampai diputus di sana.'
+			]
+		};
+	},
+	execute: async (db, params, context) => {
+		const [existing] = await db
+			.select()
+			.from(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					eq(socialChannels.id, params.channelId)
+				)
+			)
+			.for('update');
+		if (!existing) throw new ActionError('Kanal tidak ditemukan');
+
+		const [blocking] = await db
+			.select({ title: socialPosts.title, status: socialPosts.status })
+			.from(socialPostTargets)
+			.innerJoin(
+				socialPosts,
+				and(
+					eq(socialPosts.workspaceId, socialPostTargets.workspaceId),
+					eq(socialPosts.id, socialPostTargets.postId)
+				)
+			)
+			.where(
+				and(
+					eq(socialPostTargets.workspaceId, context.workspaceId),
+					eq(socialPostTargets.channelId, params.channelId),
+					inArray(socialPosts.status, ['terjadwal', 'menerbitkan'])
+				)
+			)
+			.limit(1);
+		if (blocking) {
+			throw new ActionError(
+				`Kanal masih dipakai posting ${blocking.status} "${blocking.title}"; batalkan atau tunggu terbit dulu`
+			);
+		}
+
+		const removedTargets = await db
+			.delete(socialPostTargets)
+			.where(
+				and(
+					eq(socialPostTargets.workspaceId, context.workspaceId),
+					eq(socialPostTargets.channelId, params.channelId)
+				)
+			)
+			.returning({ status: socialPostTargets.status });
+		await db
+			.delete(socialOauthStates)
+			.where(
+				and(
+					eq(socialOauthStates.workspaceId, context.workspaceId),
+					eq(socialOauthStates.channelId, params.channelId)
+				)
+			);
+		await deleteSecret(db, {
+			workspaceId: context.workspaceId,
+			kind: medsosOAuthSecretKind(params.channelId)
+		});
+		await db
+			.delete(socialChannels)
+			.where(
+				and(
+					eq(socialChannels.workspaceId, context.workspaceId),
+					eq(socialChannels.id, params.channelId)
+				)
+			);
+
+		const published = removedTargets.filter((target) => target.status === 'terbit').length;
+		return {
+			entityType: 'social_channel',
+			entityId: existing.id,
+			before: {
+				platform: existing.platform,
+				displayName: existing.displayName,
+				handle: existing.handle,
+				status: existing.status,
+				oauthScopes: existing.oauthScopes,
+				version: existing.version,
+				removedTargets: removedTargets.length,
+				publishedTargets: published
+			},
+			after: { removed: true }
+		};
+	}
+});
+
 export const medsosActions: ActionDefinition[] = [
 	socialChannelCreate,
 	socialChannelConnectOAuth,
 	socialChannelSelectPage,
 	socialChannelSetStatus,
 	socialChannelUpdateMonitoring,
+	socialChannelRemove,
 	socialPostCreateDraft,
 	socialPostUpdateDraft,
 	socialPostSchedule,
 	socialPostCancel,
-	socialPostPublish
+	socialPostPublish,
+	socialPostUnpublish
 ];

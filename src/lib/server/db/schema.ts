@@ -902,6 +902,7 @@ export const socialPostTargets = pgTable(
 		channelId: uuid('channel_id').notNull(),
 		status: text('status').notNull().default('menunggu'),
 		externalId: text('external_id'),
+		providerPostId: text('provider_post_id'),
 		errorReason: text('error_reason'),
 		publishedAt: timestamp('published_at', { withTimezone: true })
 	},

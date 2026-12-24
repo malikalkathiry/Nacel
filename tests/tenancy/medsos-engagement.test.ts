@@ -300,7 +300,7 @@ describe('tarik insight harian', () => {
 		).toMatchObject({ ok: false });
 	});
 
-	it('mencatat tidak tersedia saat add-on analitik Zernio belum aktif dan melewati kanal yang tidak dipantau', async () => {
+	it('mencatat butuh add-on saat analitik Zernio belum aktif dan melewati kanal yang tidak dipantau', async () => {
 		const c = await setupTenant('insight-addon');
 		const threads = await seedChannel(c, 'threads', 'zernio_managed', 'z-th-c');
 		await seedChannel(c, 'tiktok', 'zernio_managed', 'z-tt-c', false);
@@ -326,7 +326,7 @@ describe('tarik insight harian', () => {
 			reach: null
 		});
 		expect(engagement.channels).toHaveLength(1);
-		expect(engagement.channels[0]).toMatchObject({ channelId: threads, status: 'tidak_tersedia' });
+		expect(engagement.channels[0]).toMatchObject({ channelId: threads, status: 'butuh_addon' });
 		expect(engagement.channels[0].reason).toContain('add-on');
 		expect(await dueWorkspaces()).not.toContain(c.workspaceId);
 		const tool = await c.run((db) =>
@@ -338,6 +338,33 @@ describe('tarik insight harian', () => {
 			)
 		);
 		expect(tool.ok && tool.note).toContain('Jangan menebak');
+	});
+
+	it('mencatat menunggu sinkron saat Zernio menjawab 202 dan mencoba lagi setelah 3 jam', async () => {
+		const e = await setupTenant('insight-pending');
+		const threads = await seedChannel(e, 'threads', 'zernio_managed', 'z-th-e');
+		await seedPublished(e, threads, 'th-e', 'Promo E');
+		stubFetch({
+			'GET zernio.com/api/v1/analytics': { status: 202, body: { syncStatus: 'pending' } }
+		});
+
+		expect(await pullWorkspaceInsights(e.run, env, e.workspaceId)).toEqual({
+			channels: 1,
+			posts: 0
+		});
+
+		const engagement = await e.run((db) => readSocialEngagement(db, { days: 7, limit: 5 }));
+		expect(engagement.channels[0]).toMatchObject({
+			channelId: threads,
+			status: 'menunggu_sinkron'
+		});
+		expect(engagement.channels[0].reason).toContain('Menunggu sinkron Zernio');
+		expect(await dueWorkspaces()).not.toContain(e.workspaceId);
+		await database.admin.query(
+			"UPDATE social_channel_metrics SET fetched_at = now() - interval '4 hours' WHERE channel_id = $1",
+			[threads]
+		);
+		expect(await dueWorkspaces()).toContain(e.workspaceId);
 	});
 
 	it('menyimpan posting yang berhasil walau satu panggilan Zernio gagal di tengah jalan', async () => {
