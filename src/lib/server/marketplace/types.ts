@@ -83,12 +83,12 @@ export type Adapter = {
 };
 
 export class MarketplaceApiError extends Error {
-	constructor(
-		message: string,
-		readonly retryable: boolean
-	) {
+	readonly retryable: boolean;
+
+	constructor(message: string, retryable: boolean) {
 		super(message);
 		this.name = 'MarketplaceApiError';
+		this.retryable = retryable;
 	}
 }
 
