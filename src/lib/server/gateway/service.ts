@@ -8,6 +8,7 @@ import {
 	cashReconciliations,
 	cashTransactions,
 	contactIdentities,
+	marketplaceShops,
 	contacts,
 	deals,
 	organizations,
@@ -77,7 +78,8 @@ const versionTables = {
 	cash_import_batches: cashImportBatches,
 	cash_reconciliations: cashReconciliations,
 	social_channels: socialChannels,
-	social_posts: socialPosts
+	social_posts: socialPosts,
+	marketplace_shops: marketplaceShops
 };
 
 const duplicateMessages: Record<string, string> = {
