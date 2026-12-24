@@ -1188,7 +1188,8 @@ const socialPostUnpublish = define({
 		await unpublishFromPlatform(config.oauthEnv, {
 			workspaceId: context.workspaceId,
 			platform: channel.platform as SocialPlatform,
-			accountId: (channel.externalPageId ?? channel.externalAccountId) as string,
+			accountId: channel.externalAccountId as string,
+			pageId: channel.externalPageId,
 			externalId: target.externalId,
 			providerPostId: target.providerPostId
 		});

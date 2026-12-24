@@ -140,12 +140,24 @@ async function publishToFacebook(plan: PublishPlan, context: PublishContext) {
 	return findId(payload(res.data), ['post_id', 'id']);
 }
 
-async function publishToInstagram(plan: PublishPlan, context: PublishContext) {
-	const { channel, accountId } = plan;
-	const container = await executeComposioTool(context.composioKey!, {
-		slug: 'INSTAGRAM_CREATE_MEDIA_CONTAINER',
+async function instagramUserId(context: PublishContext) {
+	const res = await executeComposioTool(context.composioKey!, {
+		slug: 'INSTAGRAM_GET_USER_INFO',
 		userId: context.workspaceId,
-		arguments: { ig_user_id: accountId, image_url: context.imageUrl, caption: context.caption }
+		arguments: { ig_user_id: 'me', fields: 'id,user_id,username' }
+	});
+	const id = res.ok ? findId(payload(res.data), ['user_id', 'id']) : null;
+	if (!id) throw new Error(res.error ?? 'ID akun Instagram tidak terbaca dari Composio');
+	return id;
+}
+
+async function publishToInstagram(plan: PublishPlan, context: PublishContext) {
+	const { channel } = plan;
+	const igUserId = await instagramUserId(context);
+	const container = await executeComposioTool(context.composioKey!, {
+		slug: 'INSTAGRAM_POST_IG_USER_MEDIA',
+		userId: context.workspaceId,
+		arguments: { ig_user_id: igUserId, image_url: context.imageUrl, caption: context.caption }
 	});
 	const creationId = findId(payload(container.data), ['id', 'creation_id']);
 	if (!container.ok || !creationId) {
@@ -154,9 +166,9 @@ async function publishToInstagram(plan: PublishPlan, context: PublishContext) {
 		);
 	}
 	const published = await executeComposioTool(context.composioKey!, {
-		slug: 'INSTAGRAM_CREATE_POST',
+		slug: 'INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH',
 		userId: context.workspaceId,
-		arguments: { ig_user_id: accountId, creation_id: creationId }
+		arguments: { ig_user_id: igUserId, creation_id: creationId }
 	});
 	if (!published.ok) {
 		throw new Error(published.error ?? `Gagal terbit ke Instagram (${channel.displayName})`);

@@ -151,7 +151,14 @@ function composioHappyPath(slug: string) {
 	if (slug === 'FACEBOOK_CREATE_PHOTO_POST') {
 		return { ok: true, status: 200, data: { data: { id: 'photo-1', post_id: 'page_post-1' } } };
 	}
-	if (slug === 'INSTAGRAM_CREATE_MEDIA_CONTAINER') {
+	if (slug === 'INSTAGRAM_GET_USER_INFO') {
+		return {
+			ok: true,
+			status: 200,
+			data: { data: { id: 'app-scoped-1', user_id: '17841400008460056' } }
+		};
+	}
+	if (slug === 'INSTAGRAM_POST_IG_USER_MEDIA') {
 		return { ok: true, status: 200, data: { data: { id: 'container-9' } } };
 	}
 	return { ok: true, status: 200, data: { data: { id: 'media-777' } } };
@@ -280,7 +287,7 @@ describe('penerbitan medsos per kanal', () => {
 		const igPost = await seedPost(t, [ig]);
 		composio.mockImplementation((_key: string, input: { slug: string }) =>
 			Promise.resolve(
-				input.slug === 'INSTAGRAM_CREATE_POST'
+				input.slug === 'INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH'
 					? { ok: true, status: 200, data: { data: {} } }
 					: composioHappyPath(input.slug)
 			)
@@ -291,6 +298,58 @@ describe('penerbitan medsos per kanal', () => {
 		const row = await readPost(igPost);
 		expect(row.status).toBe('terbit');
 		expect(row.byChannel.get(ig)?.external_id).toBeNull();
+	});
+
+	it('menerbitkan Instagram dengan tool Composio pengganti dan ID akun Instagram nyata, bukan ID akun tersambung', async () => {
+		const t = await setupTenant('pub-ig-id');
+		const ig = await seedChannel(t, 'instagram', 'IG Id', { accountId: 'ca_tersambung' });
+		const postId = await seedPost(t, [ig]);
+
+		await t.run((db) => publishSocialPost(db, { workspaceId: t.workspaceId, postId, imageUrl }));
+
+		const calls = composio.mock.calls.map(
+			([, input]) => input as { slug: string; arguments: Record<string, unknown> }
+		);
+		expect(calls.map((call) => call.slug)).toEqual([
+			'INSTAGRAM_GET_USER_INFO',
+			'INSTAGRAM_POST_IG_USER_MEDIA',
+			'INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH'
+		]);
+		expect(calls[0].arguments.ig_user_id).toBe('me');
+		expect(calls[1].arguments).toMatchObject({
+			ig_user_id: '17841400008460056',
+			image_url: imageUrl
+		});
+		expect(calls[2].arguments).toEqual({
+			ig_user_id: '17841400008460056',
+			creation_id: 'container-9'
+		});
+		expect(JSON.stringify(calls)).not.toContain('ca_tersambung');
+		expect((await readPost(postId)).byChannel.get(ig)).toMatchObject({
+			status: 'terbit',
+			external_id: 'media-777'
+		});
+	});
+
+	it('menggagalkan Instagram tanpa membuat kontainer bila ID akun Instagram tidak terbaca', async () => {
+		const t = await setupTenant('pub-ig-noid');
+		const ig = await seedChannel(t, 'instagram', 'IG Tanpa Id');
+		const postId = await seedPost(t, [ig]);
+		composio.mockImplementation((_key: string, input: { slug: string }) =>
+			Promise.resolve(
+				input.slug === 'INSTAGRAM_GET_USER_INFO'
+					? { ok: false, status: 400, data: {}, error: 'Akun Instagram bukan Business' }
+					: composioHappyPath(input.slug)
+			)
+		);
+
+		await expect(
+			t.run((db) => publishSocialPost(db, { workspaceId: t.workspaceId, postId, imageUrl }))
+		).rejects.toThrow(/bukan Business/);
+
+		expect(composio.mock.calls.map(([, input]) => (input as { slug: string }).slug)).toEqual([
+			'INSTAGRAM_GET_USER_INFO'
+		]);
 	});
 
 	it('menjelaskan bahwa posting mungkin sudah tayang bila Zernio tidak menjawab tepat waktu', async () => {
@@ -593,7 +652,7 @@ describe('tarik posting dan hapus kanal', () => {
 		expect(composio).toHaveBeenCalledWith('composio-test', {
 			slug: 'FACEBOOK_DELETE_POST',
 			userId: t.workspaceId,
-			arguments: { post_id: 'page_post-9', page_id: 'acct-facebook' }
+			arguments: { post_id: 'page_post-9' }
 		});
 		const after = await readPost(postId);
 		expect(after.status).toBe('terbit');

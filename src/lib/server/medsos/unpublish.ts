@@ -17,6 +17,7 @@ export type UnpublishInput = {
 	workspaceId: string;
 	platform: SocialPlatform;
 	accountId: string;
+	pageId: string | null;
 	externalId: string | null;
 	providerPostId: string | null;
 };
@@ -64,7 +65,10 @@ export async function unpublishFromPlatform(env: ManagedOAuthEnv, input: Unpubli
 		const res = await executeComposioTool(apiKey, {
 			slug: 'FACEBOOK_DELETE_POST',
 			userId: input.workspaceId,
-			arguments: { post_id: input.externalId, page_id: input.accountId }
+			arguments: {
+				post_id: input.externalId,
+				...(input.pageId ? { page_id: input.pageId } : {})
+			}
 		}).catch(() => null);
 		if (!res?.ok) {
 			throw new ActionError(
