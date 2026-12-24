@@ -314,6 +314,7 @@ export const stockLocations = pgTable(
 		workspaceId: uuid('workspace_id').notNull(),
 		parentId: uuid('parent_id'),
 		name: text('name').notNull(),
+		sellable: boolean('sellable').notNull().default(true),
 		createdByType: text('created_by_type'),
 		createdById: uuid('created_by_id'),
 		createdByProposalId: uuid('created_by_proposal_id'),
@@ -359,6 +360,20 @@ export const stockLevels = pgView('stock_levels', {
 	workspaceId: uuid('workspace_id').notNull(),
 	productId: uuid('product_id').notNull(),
 	quantityOnHand: numeric('quantity_on_hand')
+}).existing();
+
+export const stockCommitted = pgView('stock_committed', {
+	workspaceId: uuid('workspace_id').notNull(),
+	productId: uuid('product_id').notNull(),
+	quantityCommitted: numeric('quantity_committed')
+}).existing();
+
+export const stockAvailable = pgView('stock_available', {
+	workspaceId: uuid('workspace_id').notNull(),
+	productId: uuid('product_id').notNull(),
+	quantitySellable: numeric('quantity_sellable').notNull(),
+	quantityCommitted: numeric('quantity_committed').notNull(),
+	quantityAvailable: numeric('quantity_available').notNull()
 }).existing();
 
 export const auditEvents = pgTable(
@@ -560,7 +575,25 @@ export const salesOrderLines = pgTable(
 		qty: numeric('qty', { precision: 14, scale: 3 }).notNull(),
 		unitPriceIdr: bigint('unit_price_idr', { mode: 'number' }).notNull(),
 		shippedQty: numeric('shipped_qty', { precision: 14, scale: 3 }).notNull().default('0'),
-		returnedQty: numeric('returned_qty', { precision: 14, scale: 3 }).notNull().default('0')
+		returnedQty: numeric('returned_qty', { precision: 14, scale: 3 }).notNull().default('0'),
+		canceledQty: numeric('canceled_qty', { precision: 14, scale: 3 }).notNull().default('0')
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const channelListings = pgTable(
+	'channel_listings',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		productId: uuid('product_id').notNull(),
+		channel: text('channel').notNull(),
+		channelSku: text('channel_sku').notNull(),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
 );
@@ -608,6 +641,7 @@ export const salesImportRows = pgTable(
 		productId: uuid('product_id'),
 		qty: numeric('qty', { precision: 14, scale: 3 }),
 		unitPriceIdr: bigint('unit_price_idr', { mode: 'number' }),
+		marketplaceStatus: text('marketplace_status'),
 		rowStatus: text('row_status').notNull(),
 		errorReason: text('error_reason')
 	},

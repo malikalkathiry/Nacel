@@ -39,6 +39,7 @@ export type BaseTarget = {
 		| 'sales_orders'
 		| 'sales_import_batches'
 		| 'contact_identities'
+		| 'channel_listings'
 		| 'cash_accounts'
 		| 'cash_categories'
 		| 'cash_transactions'
