@@ -648,11 +648,14 @@ export async function executeComposioTool(
 		}
 	);
 	const successful = status >= 200 && status < 300 && data.successful !== false;
+	const nested = (data.error as { message?: unknown } | null | undefined)?.message;
 	const error =
 		typeof data.error === 'string'
 			? data.error
-			: typeof data.message === 'string'
-				? data.message
-				: undefined;
+			: typeof nested === 'string'
+				? nested
+				: typeof data.message === 'string'
+					? data.message
+					: undefined;
 	return { ok: successful, status, data, error };
 }
