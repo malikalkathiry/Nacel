@@ -34,12 +34,12 @@
 		{
 			key: 'dailyDigest',
 			label: 'Ringkasan harian',
-			hint: 'Penjualan, kas, stok, dan posting hari ini.'
+			hint: 'Penjualan, kas, stok, dan posting kemarin dan hari ini.'
 		},
 		{
 			key: 'weeklyDigest',
 			label: 'Ringkasan mingguan',
-			hint: 'Dikirim tiap Senin untuk 7 hari terakhir.'
+			hint: 'Disiapkan tiap Senin untuk 7 hari terakhir.'
 		}
 	] as const;
 	const zoneLabel = $derived(timezoneZone(data.timezone).label);

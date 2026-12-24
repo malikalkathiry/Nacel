@@ -219,7 +219,7 @@ BEGIN
 
     SELECT string_agg(
       CASE WHEN g.kind LIKE 'ringkasan%'
-        THEN CASE g.kind WHEN 'ringkasan_harian' THEN '- Buat ringkasan harian untuk '
+        THEN CASE g.kind WHEN 'ringkasan_harian' THEN '- Buat ringkasan harian untuk kemarin dan hari ini sampai sekarang, tanggal '
           ELSE '- Buat ringkasan mingguan (7 hari terakhir) untuk minggu ' END || g.refs
         ELSE '- ' || CASE g.kind
             WHEN 'stok_menipis' THEN 'Stok menipis'

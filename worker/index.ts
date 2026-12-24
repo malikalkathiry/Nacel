@@ -100,7 +100,7 @@ export async function startWorker(options: WorkerOptions) {
 		}
 	);
 
-	await boss.createQueue(digestQueue, { policy: 'short' });
+	await boss.createQueue(digestQueue);
 	await boss.work<DigestJob>(digestQueue, { localConcurrency: 1 }, async ([job]) => {
 		await recordDigest(pool, job.data);
 	});

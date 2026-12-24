@@ -178,7 +178,7 @@ describe('otomasi agen', () => {
 		expect(runs.rows).toHaveLength(1);
 		expect(runs.rows[0]).toMatchObject({ automation: true, kind: 'otomasi', title: 'Otomasi' });
 		expect(runs.rows[0].content).toContain(productId);
-		expect(runs.rows[0].content).toContain('ringkasan harian');
+		expect(runs.rows[0].content).toContain('ringkasan harian untuk kemarin dan hari ini');
 	});
 
 	it('run otomasi hanya mengusulkan: aksi R1 menunggu, kirim keluar ditolak', async () => {
@@ -247,7 +247,7 @@ describe('jadwal ringkasan', () => {
 	const boss = createWorkerBoss(database.urls.worker);
 	beforeAll(async () => {
 		await boss.start();
-		await boss.createQueue(digestQueue, { policy: 'short' });
+		await boss.createQueue(digestQueue);
 	});
 	afterAll(() => boss.stop({ graceful: false }));
 
@@ -283,5 +283,20 @@ describe('jadwal ringkasan', () => {
 		expect(
 			(await boss.getSchedules(digestQueue)).filter((s) => s.key.startsWith(t.workspaceId))
 		).toEqual([]);
+	});
+});
+
+describe('antrean ringkasan', () => {
+	it('dua ringkasan yang jatuh tempo bersamaan sama-sama diterima', async () => {
+		const boss = createWorkerBoss(database.urls.worker);
+		await boss.start();
+		try {
+			await boss.createQueue(digestQueue);
+			const first = await boss.send(digestQueue, { workspaceId: 'a', kind: 'ringkasan_harian' });
+			const second = await boss.send(digestQueue, { workspaceId: 'b', kind: 'ringkasan_mingguan' });
+			expect([first, second].every((id) => typeof id === 'string')).toBe(true);
+		} finally {
+			await boss.stop({ graceful: false });
+		}
 	});
 });
