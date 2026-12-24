@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import PackageCheck from '@lucide/svelte/icons/package-check';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { formatDateTime } from '#lib/format.js';
@@ -59,7 +60,9 @@
 									.filter(Boolean)
 									.join(' · ') || '—'}
 							</td>
-							<td class="px-4 py-3 text-muted-foreground">{formatDateTime(item.occurredAt)}</td>
+							<td class="px-4 py-3 text-muted-foreground">
+								{formatDateTime(item.occurredAt, page.data.timezone)}
+							</td>
 							<td class="px-4 py-3 text-right font-medium tabular-nums">
 								+{number(item.qty)}
 								{item.unit}
@@ -90,7 +93,7 @@
 								item.locationId ? paths.get(item.locationId) : null,
 								item.batch ? `Batch ${item.batch}` : null,
 								item.expiresOn ? `Kedaluwarsa ${item.expiresOn}` : null,
-								formatDateTime(item.occurredAt)
+								formatDateTime(item.occurredAt, page.data.timezone)
 							]
 								.filter(Boolean)
 								.join(' · ')}

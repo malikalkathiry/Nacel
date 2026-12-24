@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { formatElapsed, formatFileSize, formatRupiah } from './format.js';
+import {
+	formatDateTime,
+	formatElapsed,
+	formatFileSize,
+	formatRupiah,
+	timezoneZone,
+	workspaceTimezones
+} from './format.js';
+import { parseDatetimeLocal, toDateKey, toDatetimeLocal } from './medsos/posts.js';
 
 describe('formatElapsed', () => {
 	it('memakai detik di bawah satu menit', () => {
@@ -33,5 +41,26 @@ describe('formatRupiah', () => {
 		expect(formatRupiah(1_500_000)).toBe('Rp1.500.000');
 		expect(formatRupiah(0)).toBe('Rp0');
 		expect(formatRupiah(-277_500)).toBe('-Rp277.500');
+	});
+});
+
+describe('zona waktu workspace', () => {
+	const instant = '2026-12-24T16:30:00Z';
+
+	it('menampilkan jam lokal WIB, WITA, dan WIT', () => {
+		expect(formatDateTime(instant, 'Asia/Jakarta')).toContain('23.30');
+		expect(formatDateTime(instant, 'Asia/Makassar')).toContain('00.30');
+		expect(formatDateTime(instant, 'Asia/Jayapura')).toContain('01.30');
+	});
+
+	it('mengubah jam lokal ke instan yang sama di ketiga zona', () => {
+		for (const [zone, { offset }] of Object.entries(workspaceTimezones)) {
+			const parsed = parseDatetimeLocal('2026-12-25T08:00', zone);
+			expect(parsed).toBe(`2026-12-25T08:00:00${offset}`);
+			expect(toDatetimeLocal(parsed, zone)).toBe('2026-12-25T08:00');
+		}
+		expect(toDateKey(instant, 'Asia/Jakarta')).toBe('2026-12-24');
+		expect(toDateKey(instant, 'Asia/Makassar')).toBe('2026-12-25');
+		expect(timezoneZone('Eropa/Lain').label).toBe('WIB');
 	});
 });

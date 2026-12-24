@@ -3,6 +3,9 @@ import type { Database } from '#lib/server/db/context.js';
 
 declare global {
 	namespace App {
+		interface PageData {
+			timezone?: string;
+		}
 		interface PageState {
 			dibuat?: boolean;
 			dihapus?: boolean;

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ChannelButtons from '#lib/components/contacts/ChannelButtons.svelte';
@@ -270,7 +271,7 @@
 								{move.reason === 'retur' ? 'Retur' : 'Pengiriman'} · {move.productName}
 							</span>
 							<span class="text-xs text-muted-foreground">
-								{formatDateTime(move.occurredAt)}
+								{formatDateTime(move.occurredAt, page.data.timezone)}
 								{#if move.locationName}· {move.locationName}{/if}
 								{#if move.batch}· Batch {move.batch}{/if}
 								{#if move.expiresOn}· Exp {dateLabel(move.expiresOn)}{/if}

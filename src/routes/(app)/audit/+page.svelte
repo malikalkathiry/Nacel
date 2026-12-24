@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import History from '@lucide/svelte/icons/history';
 	import ShieldAlert from '@lucide/svelte/icons/shield-alert';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
@@ -67,7 +68,7 @@
 						</span>
 					{/if}
 					<span class="ml-auto text-xs text-muted-foreground">
-						{formatDateTime(event.occurredAt)}
+						{formatDateTime(event.occurredAt, page.data.timezone)}
 					</span>
 				</li>
 			{/each}

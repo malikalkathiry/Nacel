@@ -1,12 +1,30 @@
-const dateTime = new Intl.DateTimeFormat('id-ID', {
-	day: 'numeric',
-	month: 'short',
-	hour: '2-digit',
-	minute: '2-digit',
-	timeZone: 'Asia/Jakarta'
-});
+export const workspaceTimezones = {
+	'Asia/Jakarta': { label: 'WIB', offset: '+07:00' },
+	'Asia/Makassar': { label: 'WITA', offset: '+08:00' },
+	'Asia/Jayapura': { label: 'WIT', offset: '+09:00' }
+} as const;
 
-export const formatDateTime = (value: Date | string) => dateTime.format(new Date(value));
+export type WorkspaceTimezone = keyof typeof workspaceTimezones;
+
+export const timezoneZone = (timeZone: string | undefined) =>
+	workspaceTimezones[timeZone as WorkspaceTimezone] ?? workspaceTimezones['Asia/Jakarta'];
+
+const dateTimeFormats = new Map<string, Intl.DateTimeFormat>();
+
+export function formatDateTime(value: Date | string, timeZone = 'Asia/Jakarta') {
+	let format = dateTimeFormats.get(timeZone);
+	if (!format) {
+		format = new Intl.DateTimeFormat('id-ID', {
+			day: 'numeric',
+			month: 'short',
+			hour: '2-digit',
+			minute: '2-digit',
+			timeZone
+		});
+		dateTimeFormats.set(timeZone, format);
+	}
+	return format.format(new Date(value));
+}
 
 export const dateLabel = (value: string) =>
 	new Intl.DateTimeFormat('id-ID', {

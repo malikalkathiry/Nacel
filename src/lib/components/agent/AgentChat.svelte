@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { deserialize } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -521,7 +522,7 @@
 						</span>
 						<span>{actorLabels.agent} mengusulkan</span>
 						<span>·</span>
-						<span>{formatDateTime(proposal.createdAt)}</span>
+						<span>{formatDateTime(proposal.createdAt, page.data.timezone)}</span>
 					</div>
 					<h2 class="text-sm font-medium">{proposal.summary}</h2>
 					{#if proposal.impacts.length > 0}
@@ -637,7 +638,14 @@
 							: ''}"
 					>
 						<span class="truncate">{item.title || 'Percakapan'}</span>
-						<span class="text-xs text-muted-foreground">{formatDateTime(item.createdAt)}</span>
+						{#if item.automation}
+							<span class="text-xs text-muted-foreground">
+								Ringkasan dan usulan otomatis, semua menunggu persetujuanmu
+							</span>
+						{/if}
+						<span class="text-xs text-muted-foreground">
+							{formatDateTime(item.createdAt, page.data.timezone)}
+						</span>
 					</button>
 				</li>
 			{/each}

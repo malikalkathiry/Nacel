@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -19,7 +20,7 @@
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { formatDateTime, posterStatusLabels } from '#lib/format.js';
+	import { formatDateTime, posterStatusLabels, timezoneZone } from '#lib/format.js';
 	import {
 		formatShortDate,
 		socialChannelStatusClasses,
@@ -27,7 +28,7 @@
 		socialPostStatusClasses,
 		socialPostStatusLabels,
 		socialPostStatuses,
-		toJakartaDateKey
+		toDateKey
 	} from '#lib/medsos/posts.js';
 	import HoverGlide from '#lib/components/HoverGlide.svelte';
 	import { HoverHighlight } from '#lib/hover-highlight.svelte.js';
@@ -98,7 +99,7 @@
 	const postsByDay = $derived(
 		Map.groupBy(
 			data.posts.filter((p) => p.scheduledAt !== null),
-			(post) => toJakartaDateKey(post.scheduledAt!)
+			(post) => toDateKey(post.scheduledAt!, page.data.timezone)
 		)
 	);
 	const unscheduledDrafts = $derived(data.posts.filter((p) => p.scheduledAt === null));
@@ -399,7 +400,9 @@
 						{#each data.posts as post (post.id)}
 							<tr onmouseenter={rowGlide.move} onfocusin={rowGlide.move}>
 								<td class="px-4 py-3 text-xs whitespace-nowrap text-muted-foreground">
-									{post.scheduledAt ? formatDateTime(post.scheduledAt) : 'Belum dijadwalkan'}
+									{post.scheduledAt
+										? formatDateTime(post.scheduledAt, page.data.timezone)
+										: 'Belum dijadwalkan'}
 								</td>
 								<td class="px-4 py-3 text-xs">{@render channelBadges(post.channels)}</td>
 								<td class="px-4 py-3">
@@ -426,8 +429,8 @@
 								</td>
 								<td class="px-4 py-3 text-xs text-muted-foreground">
 									{post.approvedAt
-										? `Disetujui ${formatDateTime(post.approvedAt)}`
-										: `Dibuat ${formatDateTime(post.createdAt)}`}
+										? `Disetujui ${formatDateTime(post.approvedAt, page.data.timezone)}`
+										: `Dibuat ${formatDateTime(post.createdAt, page.data.timezone)}`}
 								</td>
 							</tr>
 						{/each}
@@ -444,7 +447,9 @@
 						>
 							<div class="flex items-center justify-between gap-2">
 								<span class="min-w-0 truncate text-xs text-muted-foreground">
-									{post.scheduledAt ? formatDateTime(post.scheduledAt) : 'Belum dijadwalkan'}
+									{post.scheduledAt
+										? formatDateTime(post.scheduledAt, page.data.timezone)
+										: 'Belum dijadwalkan'}
 								</span>
 								<span
 									class="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium {socialPostStatusClasses[
@@ -620,7 +625,7 @@
 			<Field
 				label="Rencana jadwal tayang (opsional)"
 				id="post-schedule"
-				hint="Zona waktu WIB (Asia/Jakarta)."
+				hint={`Zona waktu ${timezoneZone(page.data.timezone).label}.`}
 			>
 				<Input id="post-schedule" type="datetime-local" name="scheduledLocal" />
 			</Field>

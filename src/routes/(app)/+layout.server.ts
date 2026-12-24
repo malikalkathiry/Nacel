@@ -1,4 +1,5 @@
 import { pendingApprovalCount } from '#lib/server/gateway/read.js';
+import { workspaceTimezone } from '#lib/server/shift/read.js';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async ({ locals }) => {
@@ -10,6 +11,9 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 			workspaceName: session.workspaceName,
 			isDemo: session.isDemo
 		},
-		pendingApprovals: await locals.withWorkspace(pendingApprovalCount)
+		...(await locals.withWorkspace(async (db) => ({
+			pendingApprovals: await pendingApprovalCount(db),
+			timezone: await workspaceTimezone(db)
+		})))
 	};
 };

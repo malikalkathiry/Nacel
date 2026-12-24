@@ -14,25 +14,26 @@ export async function chatState(db: Database, userId: string, requestedThreadId?
 	const [workspace] = await db.select({ agentPaused: workspaces.agentPaused }).from(workspaces);
 	const circuitSeconds = await circuitRemainingSeconds(db);
 	const threads = (
-		await db.execute<{ id: string; title: string | null; created_at: Date }>(
-			sql`SELECT t.id, COALESCE(t.title, (
+		await db.execute<{ id: string; title: string | null; kind: string; created_at: Date }>(
+			sql`SELECT t.id, t.kind, COALESCE(t.title, (
 					SELECT m.content FROM agent_messages m
 					WHERE m.thread_id = t.id AND m.role = 'user'
 					ORDER BY m.created_at LIMIT 1
 				)) AS title, t.created_at
 				FROM agent_threads t WHERE t.user_id = ${userId}::uuid AND t.hidden_at IS NULL
-				ORDER BY t.created_at DESC LIMIT ${threadListSize}`
+				ORDER BY t.kind = 'otomasi' DESC, t.created_at DESC LIMIT ${threadListSize}`
 		)
 	).rows.map((row) => ({
 		id: row.id,
 		title: (row.title ?? '').slice(0, 80),
+		automation: row.kind === 'otomasi',
 		createdAt: row.created_at
 	}));
 	const wanted =
 		requestedThreadId && uuidPattern.test(requestedThreadId)
 			? threads.find((item) => item.id === requestedThreadId)
 			: undefined;
-	const thread = wanted ?? threads[0];
+	const thread = wanted ?? threads.find((item) => !item.automation) ?? threads[0];
 	const base = { agentPaused: workspace?.agentPaused ?? false, circuitSeconds, threads };
 	if (!thread) {
 		return {

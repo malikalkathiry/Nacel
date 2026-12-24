@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import FileSpreadsheet from '@lucide/svelte/icons/file-spreadsheet';
 	import Upload from '@lucide/svelte/icons/upload';
@@ -431,7 +432,7 @@
 								<span class="text-xs text-muted-foreground">
 									{salesChannelLabels[batch.channel as SalesChannel] ?? batch.channel} ·
 									{batch.importedOrders} pesanan · {batch.skippedRows} duplikat · {batch.errorRows}
-									galat · {formatDateTime(batch.createdAt)}
+									galat · {formatDateTime(batch.createdAt, page.data.timezone)}
 								</span>
 							</div>
 							<span

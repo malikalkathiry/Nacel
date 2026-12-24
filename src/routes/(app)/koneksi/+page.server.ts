@@ -18,10 +18,11 @@ import {
 	OAuthFlowError,
 	startSocialOAuth
 } from '#lib/server/medsos/oauth.js';
+import { workspaceToday } from '#lib/server/shift/read.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
-	const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+	const today = await locals.withWorkspace(workspaceToday);
 	const overview = await locals.withWorkspace(async (db) => {
 		await expireExpiredOAuthChannels(db);
 		return listConnectionsOverview(db);
