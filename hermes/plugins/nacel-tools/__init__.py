@@ -234,6 +234,7 @@ _TOOLS = [
          "posterId": {"type": "string"},
          "expectedVersion": {"type": "integer", "minimum": 1}},
       "required": ["posterId", "expectedVersion"], "additionalProperties": False}),
+    ("marketplace_sync_status", "Status integrasi marketplace (Shopee, TikTok Shop): adaptor yang tersedia dan apakah sudah tersambung, toko beserta mode (simulasi atau nyata), jumlah antrean sinkron stok dan harga, jumlah kejadian pesanan masuk, dan masalah terbaru (butuh pemetaan SKU atau gagal). Hanya baca.", _NO_PARAMS),
     ("submit_proposal",
      "Satu-satunya cara mengubah data. Parameter per aksi: "
      "contact.create {name, businessName?, phoneE164? (nomor WhatsApp +62...), email?, telepon? (+62...), instagram?, facebook?, threads?, tiktok? (akun tanpa spasi), source? (instagram|facebook|tiktok|threads|whatsapp|marketplace|website|rekomendasi|datang_langsung|pameran|lainnya), notes?, organizationId?}; "
