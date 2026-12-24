@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { createAccount } from '../../scripts/lib/account.ts';
 import { isCrossSiteMutation, isJsonRequest } from '../../src/lib/server/auth/request.ts';
@@ -188,9 +189,9 @@ describe('login email dan kata sandi', () => {
 			email,
 			name: 'Pemilik Uji',
 			workspaceName: 'Usaha Uji',
-			slug: `usaha-${crypto.randomUUID().slice(0, 8)}`,
 			password
 		});
+		expect(created.slug).toMatch(/^usaha-uji-[0-9a-f]{6}$/);
 		const issued = await loginWithPassword(app, {
 			email,
 			password,
@@ -205,10 +206,16 @@ describe('login email dan kata sandi', () => {
 				email: `pendek-${crypto.randomUUID()}@example.invalid`,
 				name: 'Pendek',
 				workspaceName: 'Pendek',
-				slug: `pendek-${crypto.randomUUID().slice(0, 8)}`,
 				password: 'pendek'
 			})
 		).rejects.toThrow('minimal');
+
+		const cli = spawnSync(process.execPath, ['scripts/create-account.ts'], {
+			env: { PATH: process.env.PATH },
+			encoding: 'utf8'
+		});
+		expect(cli.status).toBe(1);
+		expect(cli.stderr).toContain('Pemakaian');
 	});
 
 	it('pengguna tanpa kredensial tidak bisa login dengan kata sandi', async () => {
