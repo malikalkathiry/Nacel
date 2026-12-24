@@ -18,6 +18,7 @@ Proyek Vercel `nacel`, adapter `@sveltejs/adapter-vercel` dengan fungsi di regio
 | `DATABASE_URL`                                            | URL pooled Neon, peran `nacel_app`     |
 | `RATE_LIMIT_PEPPER`                                       | string acak panjang                    |
 | `AGENT_TOOL_KEY`                                          | sama dengan `NACEL_TOOL_KEY` di Hermes |
+| `CRM_INBOUND_KEY`                                         | kunci `x-nacel-crm-key` untuk `POST /api/crm/inbound`; kosong berarti mati |
 | `SECRETS_KEY`, `SECRETS_KEY_VERSION`                      | `openssl rand -base64 32`, dan `1`     |
 | `DEMO_LOGIN_ENABLED`, `AGENT_GLOBAL_ENABLED`              | `true`                                 |
 | `AGENT_DAILY_LIMIT_WORKSPACE`, `AGENT_DAILY_LIMIT_GLOBAL` | opsional, bawaan 40 dan 300            |

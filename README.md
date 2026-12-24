@@ -32,6 +32,7 @@ Salin `.env.example` menjadi `.env.local`. Jangan memasukkan rahasia ke reposito
 | `DEMO_LOGIN_ENABLED`                             | web          | `true` membuka masuk lewat tautan demo                                                          |
 | `AGENT_GLOBAL_ENABLED`                           | web, worker  | `true` menyalakan agen                                                                          |
 | `AGENT_TOOL_KEY`                                 | web          | sama dengan `NACEL_TOOL_KEY` di Hermes                                                          |
+| `CRM_INBOUND_KEY`                                | web          | kunci untuk `POST /api/crm/inbound` (pesan masuk); kosong berarti titik masuk mati              |
 | `SECRETS_KEY`, `SECRETS_KEY_VERSION`             | web, worker  | kunci brankas (`openssl rand -base64 32`) dan versinya                                          |
 | `WORKER_DATABASE_URL`                            | worker       | koneksi Postgres, peran `nacel_worker`                                                          |
 | `HERMES_API_URL`, `HERMES_API_KEY`               | worker       | alamat dan kunci API Hermes                                                                     |
