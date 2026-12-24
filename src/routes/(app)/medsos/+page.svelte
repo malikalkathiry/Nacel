@@ -15,6 +15,7 @@
 	import Select from '#lib/components/forms/Select.svelte';
 	import SocialPlatformIcon from '#lib/components/koneksi/SocialPlatformIcon.svelte';
 	import ChannelMonitoringSheet from '#lib/components/medsos/ChannelMonitoringSheet.svelte';
+	import EngagementCard from '#lib/components/medsos/EngagementCard.svelte';
 	import PostTargetFields from '#lib/components/medsos/PostTargetFields.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -248,6 +249,8 @@
 				{/if}
 			</div>
 		</section>
+
+		<EngagementCard week={data.engagementWeek} month={data.engagementMonth} />
 
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<div class="flex gap-1" role="group" aria-label="Pilih tampilan jadwal">

@@ -33,6 +33,7 @@ provides_tools:
   - list_social_channels
   - list_social_posts
   - get_social_post
+  - get_social_engagement
   - studio_get_design
   - studio_list_assets
   - studio_create_design

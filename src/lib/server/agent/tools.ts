@@ -52,6 +52,7 @@ import { config } from '../config.js';
 import { executeComposioTool } from '../medsos/managed-oauth.js';
 import { hasSecret } from '../vault/index.js';
 import { getSocialPost, listSocialChannels, listSocialPosts } from '../medsos/read.js';
+import { insightWindowDays, readSocialEngagement } from '../medsos/insights.js';
 import {
 	getSalesOrder,
 	listContactIdentities as listSalesContactIdentities,
@@ -180,6 +181,13 @@ const schemas = {
 		})
 		.strict(),
 	get_social_post: z.object({ postId: z.uuid() }).strict(),
+	get_social_engagement: z
+		.object({
+			days: z.number().int().min(1).max(insightWindowDays).default(7),
+			channelId: z.uuid().optional(),
+			limit: z.number().int().min(1).max(10).default(5)
+		})
+		.strict(),
 	studio_get_design: z.object({ posterId: z.uuid() }).strict(),
 	studio_list_assets: z.object({}).strict(),
 	studio_create_design: z
@@ -922,6 +930,48 @@ async function listSocialPostsTool(db: Database, input: z.infer<typeof schemas.l
 	}));
 }
 
+async function getSocialEngagementTool(
+	db: Database,
+	input: z.infer<typeof schemas.get_social_engagement>
+): Promise<ToolOutput> {
+	const result = await readSocialEngagement(db, { ...input, limit: input.limit + 1 });
+	const data = {
+		days: result.days,
+		publishedPosts: result.publishedPosts,
+		measuredPosts: result.measuredPosts,
+		totals: result.totals,
+		topPosts: result.topPosts.slice(0, input.limit).map((post) => ({
+			postId: post.postId,
+			title: clip(post.title),
+			channel: clip(post.channelName),
+			platform: post.platform,
+			publishedAt: post.publishedAt,
+			likes: post.likes,
+			comments: post.comments,
+			shares: post.shares,
+			views: post.views,
+			reach: post.reach
+		})),
+		channels: result.channels.slice(0, 25).map((channel) => ({
+			channelId: channel.channelId,
+			name: clip(channel.displayName),
+			platform: channel.platform,
+			status: channel.status,
+			reason: clip(channel.reason),
+			followers: channel.followers,
+			followersChange: channel.followersChange,
+			lastPulledAt: channel.lastPulledAt
+		}))
+	};
+	const note =
+		result.measuredPosts === 0
+			? 'Belum ada angka engagement tersimpan untuk periode ini. Jangan menebak angka; sebut status kanal apa adanya.'
+			: result.topPosts.length > input.limit
+				? `Hanya ${input.limit} posting teratas yang ditampilkan; totals sudah mencakup semua posting terukur.`
+				: undefined;
+	return note ? { ok: true, data, note } : { ok: true, data };
+}
+
 async function getSocialPostTool(db: Database, input: z.infer<typeof schemas.get_social_post>) {
 	const row = await getSocialPost(db, input.postId);
 	if (!row) return null;
@@ -1176,6 +1226,8 @@ export async function runTool(
 			return { ok: true, data: await listSocialChannelsTool(db, input) };
 		case 'list_social_posts':
 			return { ok: true, data: await listSocialPostsTool(db, input) };
+		case 'get_social_engagement':
+			return getSocialEngagementTool(db, input);
 		case 'get_social_post': {
 			const data = await getSocialPostTool(db, input);
 			return data ? { ok: true, data } : { ok: false, error: 'Posting tidak ditemukan.' };

@@ -13,6 +13,7 @@ import { posters } from '#lib/server/db/schema.js';
 import { formParams, handleUserForm } from '#lib/server/gateway/form.js';
 import { findAction } from '#lib/server/gateway/registry.js';
 import { storePosterUpload } from '#lib/server/studio/submit.js';
+import { readSocialEngagement } from '#lib/server/medsos/insights.js';
 import { expireExpiredOAuthChannels, listOAuthProviderStatuses } from '#lib/server/medsos/oauth.js';
 import {
 	listSelectablePosters,
@@ -44,7 +45,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	const query = url.searchParams.get('q')?.trim().slice(0, 80) ?? '';
 
-	const [channels, posts, posters] = await Promise.all([
+	const [channels, posts, posters, engagementWeek, engagementMonth] = await Promise.all([
 		locals.withWorkspace(async (db) => {
 			await expireExpiredOAuthChannels(db);
 			return listSocialChannels(db);
@@ -56,7 +57,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				query: query || undefined
 			})
 		),
-		locals.withWorkspace(listSelectablePosters)
+		locals.withWorkspace(listSelectablePosters),
+		locals.withWorkspace((db) => readSocialEngagement(db, { days: 7, limit: 5 })),
+		locals.withWorkspace((db) => readSocialEngagement(db, { days: 30, limit: 5 }))
 	]);
 
 	const posterParam = url.searchParams.get('poster');
@@ -67,6 +70,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		oauthProviders: listOAuthProviderStatuses(config.oauthEnv),
 		posts,
 		posters,
+		engagementWeek,
+		engagementMonth,
 		prefillPosterId,
 		view,
 		weekStart,

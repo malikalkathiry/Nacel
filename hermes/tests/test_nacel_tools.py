@@ -62,7 +62,7 @@ class NacelToolsTest(unittest.TestCase):
 
     def test_registers_only_read_tools_and_submit_proposal(self):
         self.assertEqual(sorted(self.ctx.tools), sorted(
-            ["get_agent_context", "get_business_summary", "list_products", "get_stock", "list_suppliers", "list_purchase_orders", "list_posters", "get_design_guide", "list_contacts", "get_contact", "list_leads", "get_lead", "list_deals", "get_deal", "list_staff", "list_shift_types", "list_shifts", "list_sales_orders", "get_sales_order", "list_sales_imports", "list_contact_identities", "list_cash_accounts", "list_cash_transactions", "list_cash_categories", "list_cash_reconciliations", "list_connections", "list_emails", "list_social_channels", "list_social_posts", "get_social_post", "studio_get_design", "studio_list_assets", "studio_create_design", "studio_apply_ops", "studio_render", "studio_delete_design", "submit_proposal"]))
+            ["get_agent_context", "get_business_summary", "list_products", "get_stock", "list_suppliers", "list_purchase_orders", "list_posters", "get_design_guide", "list_contacts", "get_contact", "list_leads", "get_lead", "list_deals", "get_deal", "list_staff", "list_shift_types", "list_shifts", "list_sales_orders", "get_sales_order", "list_sales_imports", "list_contact_identities", "list_cash_accounts", "list_cash_transactions", "list_cash_categories", "list_cash_reconciliations", "list_connections", "list_emails", "list_social_channels", "list_social_posts", "get_social_post", "get_social_engagement", "studio_get_design", "studio_list_assets", "studio_create_design", "studio_apply_ops", "studio_render", "studio_delete_design", "submit_proposal"]))
         submit_desc = self.ctx.tools["submit_proposal"][1]["description"]
         self.assertNotIn("cash_import.create", submit_desc)
         self.assertNotIn("sales_import.create", submit_desc)
@@ -76,6 +76,9 @@ class NacelToolsTest(unittest.TestCase):
         self.assertIn("buyerHandleKind?", submit_desc)
         self.assertIn("datang_langsung", submit_desc)
         self.assertIn("channels", self.ctx.tools["get_contact"][1]["description"])
+        engagement = self.ctx.tools["get_social_engagement"][1]
+        self.assertIn("bukan nol", engagement["description"])
+        self.assertEqual(engagement["parameters"]["properties"]["days"]["maximum"], 30)
         for name, (toolset, schema, _) in self.ctx.tools.items():
             self.assertEqual(toolset, "nacel")
             self.assertNotIn("workspaceId", json.dumps(schema["parameters"]), name)

@@ -519,6 +519,25 @@ describe('medsos kanal dan jadwal posting', () => {
 			}).weeklyInsights.available
 		).toBe(true);
 
+		for (const oauthScopes of ['zernio_managed', 'composio_managed']) {
+			expect(
+				channelMonitoringCapabilities({
+					platform: 'threads',
+					status: 'aktif',
+					hasOAuthToken: true,
+					oauthScopes
+				}).weeklyInsights.available
+			).toBe(true);
+			expect(
+				channelMonitoringCapabilities({
+					platform: 'threads',
+					status: 'perlu_sambung_ulang',
+					hasOAuthToken: true,
+					oauthScopes
+				}).weeklyInsights.available
+			).toBe(false);
+		}
+
 		await a.submit(a.user, 'social_channel.create', {
 			platform: 'facebook',
 			displayName: 'Page Tanpa Insight',

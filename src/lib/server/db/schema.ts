@@ -867,6 +867,43 @@ export const socialPostTargets = pgTable(
 	(table) => [primaryKey({ columns: [table.workspaceId, table.postId, table.channelId] })]
 );
 
+export const socialPostMetrics = pgTable(
+	'social_post_metrics',
+	{
+		workspaceId: uuid('workspace_id').notNull(),
+		postId: uuid('post_id').notNull(),
+		channelId: uuid('channel_id').notNull(),
+		metricDate: date('metric_date').notNull(),
+		likes: bigint('likes', { mode: 'number' }),
+		comments: bigint('comments', { mode: 'number' }),
+		shares: bigint('shares', { mode: 'number' }),
+		views: bigint('views', { mode: 'number' }),
+		reach: bigint('reach', { mode: 'number' }),
+		source: text('source').notNull(),
+		fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [
+		primaryKey({
+			columns: [table.workspaceId, table.postId, table.channelId, table.metricDate]
+		})
+	]
+);
+
+export const socialChannelMetrics = pgTable(
+	'social_channel_metrics',
+	{
+		workspaceId: uuid('workspace_id').notNull(),
+		channelId: uuid('channel_id').notNull(),
+		metricDate: date('metric_date').notNull(),
+		status: text('status').notNull(),
+		reason: text('reason'),
+		followers: bigint('followers', { mode: 'number' }),
+		source: text('source').notNull(),
+		fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.channelId, table.metricDate] })]
+);
+
 export const workspaceSecrets = pgTable(
 	'workspace_secrets',
 	{
