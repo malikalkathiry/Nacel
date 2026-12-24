@@ -1,13 +1,10 @@
 # ==============================================================================
-# HECTIC — .gitignore
-# Stack: SvelteKit Full Stack · Supabase · Hermes Agent v1.0.3 (Docker) ·
-#        Instabox · Python Action Plugin · GPT-6 luna (ChatGPT) · Resend
+# Nacel — .gitignore
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
 # 1. Environment Variables, Secrets & API Keys
-#    (Supabase service key, Resend API key, Hermes API_SERVER_KEY,
-#     ChatGPT / GPT-6 luna OAuth/session tokens, Instabox SSH/API tokens)
+#    (kunci API, token OAuth, kunci Hermes dan instabox)
 # ------------------------------------------------------------------------------
 .env
 .env.*
@@ -141,8 +138,12 @@ Thumbs.db
 # Skenario evaluasi hasil generator (bisa dibuat ulang dari seed)
 web/scripts/eval/out/
 
-# Instruksi agen lokal, tidak di-push
+# Konteks dan catatan kerja agen, tidak di-push
 CLAUDE.md
+AGENTS.md
+.claude/
+ryux-reviews/
+docs/spesifikasi-studio-editor.md
 
 # ------------------------------------------------------------------------------
 # Nacel: SvelteKit, Vercel, tests
