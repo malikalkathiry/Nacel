@@ -42,6 +42,7 @@ import {
 } from '../types.js';
 import {
 	define,
+	fromMillis,
 	optionalText,
 	orderTotal,
 	priceIdr,
@@ -49,16 +50,9 @@ import {
 	quantity,
 	requireLocation,
 	rupiah,
-	text
+	text,
+	toMillis
 } from './shared.js';
-
-function toMillis(value: string | number) {
-	return Math.round(Number(value) * 1000);
-}
-
-function fromMillis(value: number) {
-	return (value / 1000).toFixed(3).replace(/\.?0+$/, '');
-}
 
 async function salesOrderStockTargets(
 	db: Database,

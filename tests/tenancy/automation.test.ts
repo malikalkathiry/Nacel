@@ -148,7 +148,12 @@ describe('otomasi agen', () => {
 		});
 		expect(await t.events()).toEqual([]);
 		for (const qty of ['-6', '-1']) {
-			await t.submit(t.user, 'stock.adjust', { productId, qtyDelta: qty, reason: 'rusak' });
+			await t.submit(t.user, 'stock.adjust', {
+				productId,
+				qtyDelta: qty,
+				reason: 'rusak',
+				note: 'Rusak'
+			});
 		}
 		expect(await t.events()).toEqual([{ kind: 'stok_menipis', status: 'menunggu', run_id: null }]);
 

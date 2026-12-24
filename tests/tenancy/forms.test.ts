@@ -98,6 +98,7 @@ describe('lokasi, batch, dan kedaluwarsa', () => {
 			productId: product.id,
 			direction: 'rusak',
 			qty: '10',
+			note: 'Pecah di rak',
 			locationId: location.id,
 			batch: 'B1',
 			expiresOn: '2020-01-31'
@@ -154,7 +155,8 @@ describe('form Stok', () => {
 		await t.submit(stokActions.adjustStock, {
 			productId: product.id,
 			direction: 'rusak',
-			qty: '2'
+			qty: '2',
+			note: 'Kemasan sobek'
 		});
 		[product] = await t.run(listProducts);
 		expect(Number(product.quantityOnHand)).toBe(10);

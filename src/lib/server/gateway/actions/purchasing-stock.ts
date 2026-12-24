@@ -14,8 +14,10 @@ import {
 } from '../../db/schema.js';
 import { ActionError, type ActionDefinition } from '../types.js';
 import {
+	bucketBalance,
 	define,
 	extraChannelFields,
+	fromMillis,
 	optionalText,
 	orderTotal,
 	phoneE164,
@@ -25,7 +27,8 @@ import {
 	requireLocation,
 	rupiah,
 	signedQuantity,
-	text
+	text,
+	toMillis
 } from './shared.js';
 
 const supplierCreate = define({
@@ -293,11 +296,15 @@ const poReceive = define({
 						.object({
 							lineId: z.uuid(),
 							qty: quantity.refine((value) => Number(value) > 0),
+							damagedQty: quantity.optional(),
 							locationId: z.uuid().optional(),
 							batch: optionalText(60),
 							expiresOn: z.iso.date().optional()
 						})
 						.strict()
+						.refine((line) => !line.damagedQty || toMillis(line.damagedQty) <= toMillis(line.qty), {
+							path: ['damagedQty']
+						})
 				)
 				.min(1)
 				.max(50)
@@ -326,8 +333,9 @@ const poReceive = define({
 			const info = byLine.get(line.lineId);
 			if (!info) return `Baris ${line.lineId}: +${line.qty}`;
 			const before = Number(info.onHand);
-			const after = before + Number(line.qty);
-			return `${info.productName}${info.sku ? ` (${info.sku})` : ''}: +${line.qty} ${info.unit} (Stok ${before} → ${after})`;
+			const damaged = Number(line.damagedQty ?? 0);
+			const after = before + Number(line.qty) - damaged;
+			return `${info.productName}${info.sku ? ` (${info.sku})` : ''}: +${line.qty} ${info.unit}${damaged > 0 ? `, ${damaged} rusak langsung dicatat` : ''} (Stok ${before} → ${after})`;
 		});
 		if (params.lines.length > 5) itemImpacts.push(`+${params.lines.length - 5} baris lainnya`);
 		return {
@@ -362,18 +370,34 @@ const poReceive = define({
 			if (Number(entry.qty) > remaining + 1e-9)
 				throw new ActionError('Jumlah diterima melebihi sisa pesanan');
 			await requireLocation(db, context.workspaceId, entry.locationId);
-			await db.insert(stockMovements).values({
+			const bucket = {
 				workspaceId: context.workspaceId,
 				productId: line.productId,
-				qtyDelta: entry.qty,
-				reason: 'penerimaan',
-				sourceKey: `proposal:${context.proposalId}:${line.id}`,
 				poLineId: line.id,
 				locationId: entry.locationId ?? null,
 				batch: entry.batch ?? null,
 				expiresOn: entry.expiresOn ?? null,
 				...provenance(context)
-			});
+			};
+			await db.insert(stockMovements).values([
+				{
+					...bucket,
+					qtyDelta: entry.qty,
+					reason: 'penerimaan',
+					sourceKey: `proposal:${context.proposalId}:${line.id}`
+				},
+				...(entry.damagedQty && toMillis(entry.damagedQty) > 0
+					? [
+							{
+								...bucket,
+								qtyDelta: `-${entry.damagedQty}`,
+								reason: 'rusak',
+								sourceKey: `proposal:${context.proposalId}:${line.id}:rusak`,
+								note: 'Rusak saat penerimaan'
+							}
+						]
+					: [])
+			]);
 			await db
 				.update(purchaseOrderLines)
 				.set({ receivedQty: sql`${purchaseOrderLines.receivedQty} + ${entry.qty}::numeric` })
@@ -408,10 +432,19 @@ const poReceive = define({
 const stockLocationCreate = define({
 	type: 'stock_location.create',
 	risk: 'R1',
-	schema: z.object({ name: text(80), parentId: z.uuid().optional() }).strict(),
+	schema: z
+		.object({ name: text(80), parentId: z.uuid().optional(), sellable: z.boolean().default(true) })
+		.strict(),
 	describe: (params) => ({
 		summary: `Tambah lokasi stok "${params.name}"`,
-		impacts: ['Membuat satu lokasi penyimpanan baru. Tidak mengubah angka stok.']
+		impacts: [
+			'Membuat satu lokasi penyimpanan baru. Tidak mengubah angka stok.',
+			...(params.sellable
+				? []
+				: [
+						'Lokasi tidak untuk dijual (karantina atau transit): stok di sini tidak dihitung Tersedia dan tidak bisa dikirim.'
+					])
+		]
 	}),
 	execute: async (db, params, context) => {
 		if (params.parentId) {
@@ -448,7 +481,8 @@ const stockAdjust = define({
 			expiresOn: z.iso.date().optional()
 		})
 		.strict()
-		.refine((value) => value.reason !== 'rusak' || value.qtyDelta.startsWith('-')),
+		.refine((value) => value.reason !== 'rusak' || value.qtyDelta.startsWith('-'))
+		.refine((value) => value.reason !== 'rusak' || Boolean(value.note), { path: ['note'] }),
 	describe: async (params, db) => {
 		const [product] = await db
 			.select({
@@ -528,6 +562,234 @@ const stockAdjust = define({
 			entityId: params.productId,
 			before: { quantityOnHand: before },
 			after: { quantityOnHand: after, movementId: movement.id }
+		};
+	}
+});
+
+const stockBucketKey = (line: {
+	productId: string;
+	locationId?: string | null;
+	batch?: string;
+	expiresOn?: string;
+}) => [line.productId, line.locationId ?? '', line.batch ?? '', line.expiresOn ?? ''].join('|');
+
+const stockCountLine = z
+	.object({
+		productId: z.uuid(),
+		locationId: z.uuid().optional(),
+		batch: optionalText(60),
+		expiresOn: z.iso.date().optional(),
+		systemQty: z.string().regex(/^-?\d{1,11}(\.\d{1,3})?$/),
+		countedQty: quantity,
+		note: optionalText(300)
+	})
+	.strict();
+
+const stockCount = define({
+	type: 'stock.count',
+	risk: 'R2',
+	schema: z
+		.object({
+			lines: z
+				.array(stockCountLine)
+				.min(1)
+				.max(50)
+				.refine((lines) => new Set(lines.map(stockBucketKey)).size === lines.length)
+		})
+		.strict(),
+	describe: async (params, db) => {
+		const rows = await db
+			.select({ id: products.id, name: products.name, unit: products.unit })
+			.from(products)
+			.where(
+				inArray(
+					products.id,
+					params.lines.map((line) => line.productId)
+				)
+			);
+		const byId = new Map(rows.map((row) => [row.id, row]));
+		const impacts = params.lines.slice(0, 5).map((line) => {
+			const product = byId.get(line.productId);
+			const difference = fromMillis(toMillis(line.countedQty) - toMillis(line.systemQty));
+			return `${product?.name ?? line.productId}${line.batch ? ` (batch ${line.batch})` : ''}: Sistem ${Number(line.systemQty)}, hitung ${Number(line.countedQty)}, selisih ${difference} ${product?.unit ?? ''}`.trim();
+		});
+		if (params.lines.length > 5) impacts.push(`+${params.lines.length - 5} baris lainnya`);
+		return {
+			summary: `Opname stok: ${params.lines.length} baris`,
+			impacts: [
+				...impacts,
+				'Selisih dicatat sebagai pergerakan baru berjenis Opname, bukan menimpa angka lama.',
+				'Ditolak bila stok bergerak sejak dihitung, supaya penerimaan di antaranya tidak tertimpa.'
+			]
+		};
+	},
+	baseTargets: (params) =>
+		[...new Set(params.lines.map((line) => line.productId))]
+			.sort()
+			.map((id) => ({ table: 'products' as const, id })),
+	execute: async (db, params, context) => {
+		const productIds = [...new Set(params.lines.map((line) => line.productId))].sort();
+		const locked = await db
+			.select({ id: products.id, archivedAt: products.archivedAt })
+			.from(products)
+			.where(and(eq(products.workspaceId, context.workspaceId), inArray(products.id, productIds)))
+			.orderBy(products.id)
+			.for('update');
+		if (locked.length !== productIds.length || locked.some((product) => product.archivedAt))
+			throw new ActionError('Ada produk yang tidak ditemukan atau sudah diarsipkan');
+
+		const movements: (typeof stockMovements.$inferInsert)[] = [];
+		for (const [index, line] of params.lines.entries()) {
+			await requireLocation(db, context.workspaceId, line.locationId);
+			const balance = await bucketBalance(db, context.workspaceId, line);
+			if (balance !== toMillis(line.systemQty))
+				throw new ActionError('Stok bergerak sejak dihitung, hitung ulang');
+			const difference = toMillis(line.countedQty) - balance;
+			if (difference === 0)
+				throw new ActionError(
+					'Hasil hitung sama dengan stok sistem, tidak ada selisih untuk dicatat'
+				);
+			movements.push({
+				workspaceId: context.workspaceId,
+				productId: line.productId,
+				qtyDelta: fromMillis(difference),
+				reason: 'opname',
+				sourceKey: `proposal:${context.proposalId}:${index}`,
+				note: line.note ?? null,
+				locationId: line.locationId ?? null,
+				batch: line.batch ?? null,
+				expiresOn: line.expiresOn ?? null,
+				...provenance(context)
+			});
+		}
+		await db.insert(stockMovements).values(movements);
+		await db
+			.update(products)
+			.set({ version: sql`${products.version} + 1`, updatedAt: sql`now()` })
+			.where(and(eq(products.workspaceId, context.workspaceId), inArray(products.id, productIds)));
+		return {
+			entityType: 'product',
+			entityId: productIds[0],
+			before: null,
+			after: {
+				lines: movements.length,
+				differences: movements.map((movement) => ({
+					productId: movement.productId,
+					qtyDelta: movement.qtyDelta
+				}))
+			}
+		};
+	}
+});
+
+const stockTransfer = define({
+	type: 'stock.transfer',
+	risk: 'R2',
+	schema: z
+		.object({
+			productId: z.uuid(),
+			fromLocationId: z.uuid().nullable().optional(),
+			toLocationId: z.uuid().nullable().optional(),
+			qty: quantity.refine((value) => Number(value) > 0),
+			batch: optionalText(60),
+			expiresOn: z.iso.date().optional(),
+			note: optionalText(300)
+		})
+		.strict()
+		.refine((value) => (value.fromLocationId ?? null) !== (value.toLocationId ?? null), {
+			path: ['toLocationId']
+		}),
+	describe: async (params, db) => {
+		const [product] = await db
+			.select({ name: products.name, unit: products.unit })
+			.from(products)
+			.where(eq(products.id, params.productId));
+		const ids = [params.fromLocationId, params.toLocationId].filter((id): id is string =>
+			Boolean(id)
+		);
+		const locations =
+			ids.length === 0
+				? []
+				: await db
+						.select({
+							id: stockLocations.id,
+							name: stockLocations.name,
+							sellable: stockLocations.sellable
+						})
+						.from(stockLocations)
+						.where(inArray(stockLocations.id, ids));
+		const label = (id?: string | null) =>
+			id ? (locations.find((location) => location.id === id)?.name ?? 'lokasi') : 'Tanpa lokasi';
+		const destination = locations.find((location) => location.id === params.toLocationId);
+		const source = locations.find((location) => location.id === params.fromLocationId);
+		return {
+			summary:
+				`Pindahkan ${params.qty} ${product?.unit ?? ''} ${product?.name ?? 'produk'} dari ${label(params.fromLocationId)} ke ${label(params.toLocationId)}`.replace(
+					/\s+/g,
+					' '
+				),
+			impacts: [
+				'Dicatat sebagai dua pergerakan (keluar dan masuk) dalam satu langkah. Total stok tidak berubah.',
+				...(destination && !destination.sellable
+					? ['Lokasi tujuan tidak untuk dijual, jadi jumlah ini tidak lagi dihitung Tersedia.']
+					: []),
+				...(source && !source.sellable && (!destination || destination.sellable)
+					? ['Jumlah ini kembali dihitung Tersedia.']
+					: [])
+			]
+		};
+	},
+	baseTargets: (params) => [{ table: 'products', id: params.productId }],
+	execute: async (db, params, context) => {
+		const [product] = await db
+			.select({ id: products.id, archivedAt: products.archivedAt })
+			.from(products)
+			.where(and(eq(products.workspaceId, context.workspaceId), eq(products.id, params.productId)))
+			.for('update');
+		if (!product || product.archivedAt)
+			throw new ActionError('Produk tidak ditemukan atau sudah diarsipkan');
+		await requireLocation(db, context.workspaceId, params.fromLocationId);
+		await requireLocation(db, context.workspaceId, params.toLocationId);
+		const balance = await bucketBalance(db, context.workspaceId, {
+			productId: params.productId,
+			locationId: params.fromLocationId,
+			batch: params.batch,
+			expiresOn: params.expiresOn
+		});
+		if (balance < toMillis(params.qty))
+			throw new ActionError('Stok di lokasi asal tidak mencukupi untuk dipindahkan');
+		const shared = {
+			workspaceId: context.workspaceId,
+			productId: params.productId,
+			reason: 'transfer',
+			note: params.note ?? null,
+			batch: params.batch ?? null,
+			expiresOn: params.expiresOn ?? null,
+			...provenance(context)
+		};
+		await db.insert(stockMovements).values([
+			{
+				...shared,
+				qtyDelta: `-${params.qty}`,
+				locationId: params.fromLocationId ?? null,
+				sourceKey: `proposal:${context.proposalId}:out`
+			},
+			{
+				...shared,
+				qtyDelta: params.qty,
+				locationId: params.toLocationId ?? null,
+				sourceKey: `proposal:${context.proposalId}:in`
+			}
+		]);
+		await db
+			.update(products)
+			.set({ version: sql`${products.version} + 1`, updatedAt: sql`now()` })
+			.where(and(eq(products.workspaceId, context.workspaceId), eq(products.id, params.productId)));
+		return {
+			entityType: 'product',
+			entityId: params.productId,
+			before: { fromLocationId: params.fromLocationId ?? null },
+			after: { toLocationId: params.toLocationId ?? null, qty: params.qty }
 		};
 	}
 });
@@ -973,6 +1235,8 @@ export const purchasingStockActions: ActionDefinition[] = [
 	poReceive,
 	stockLocationCreate,
 	stockAdjust,
+	stockCount,
+	stockTransfer,
 	catalogImportProducts,
 	catalogImportSuppliers
 ];

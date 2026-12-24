@@ -92,3 +92,28 @@ export async function orderTotal(db: Database, lines: { qty: string; unitPriceId
 	`);
 	return Number(result.rows[0].total);
 }
+
+export function toMillis(value: string | number) {
+	return Math.round(Number(value) * 1000);
+}
+
+export function fromMillis(value: number) {
+	return (value / 1000).toFixed(3).replace(/\.?0+$/, '');
+}
+
+export async function bucketBalance(
+	db: Database,
+	workspaceId: string,
+	bucket: { productId: string; locationId?: string | null; batch?: string; expiresOn?: string }
+) {
+	const result = await db.execute<{ balance: string }>(sql`
+		SELECT COALESCE(SUM(qty_delta), 0)::text AS balance
+		FROM stock_movements
+		WHERE workspace_id = ${workspaceId}
+			AND product_id = ${bucket.productId}
+			AND location_id IS NOT DISTINCT FROM ${bucket.locationId ?? null}::uuid
+			AND batch IS NOT DISTINCT FROM ${bucket.batch ?? null}::text
+			AND expires_on IS NOT DISTINCT FROM ${bucket.expiresOn ?? null}::date
+	`);
+	return toMillis(result.rows[0].balance);
+}
