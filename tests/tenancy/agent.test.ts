@@ -794,6 +794,39 @@ describe('Tool API', () => {
 		expect((await call('list_posters', {})).data[0].status).toBe('antre');
 	});
 
+	it('daftar produk memberi tanda terpotong dan agen bisa memulihkan produk arsip', async () => {
+		const t = await tenant('agen-arsip');
+		const { token } = await t.start();
+		type Row = { id: string; name: string };
+		const call = async <T = Row[]>(tool: string, input: Record<string, unknown>) =>
+			(await t.tool(token, tool, input)).body as { ok: boolean; data: T; note?: string };
+		for (const name of ['Gula Pasir', 'Teh Celup']) {
+			await call('submit_proposal', { actionType: 'product.create', params: { name } });
+		}
+		const cut = await call('list_products', { limit: 1 });
+		expect(cut.data).toHaveLength(1);
+		expect(cut.note).toContain('search');
+		const full = await call('list_products', {});
+		expect(full.data).toHaveLength(2);
+		expect(full.note).not.toContain('search');
+
+		const gula = full.data.find((row) => row.name === 'Gula Pasir')!;
+		const archived = await call<{ status: string; message: string }>('submit_proposal', {
+			actionType: 'product.archive',
+			params: { productId: gula.id }
+		});
+		expect(archived.data.message).toContain('Sudah dijalankan');
+		expect((await call('list_products', { archived: true })).data.map((row) => row.id)).toEqual([
+			gula.id
+		]);
+		const restored = await call<{ status: string }>('submit_proposal', {
+			actionType: 'product.restore',
+			params: { productId: gula.id }
+		});
+		expect(restored.data.status).toBe('berhasil');
+		expect((await call('list_products', {})).data).toHaveLength(2);
+	});
+
 	it('aksi otomatis R1 dibatasi per run', async () => {
 		const t = await tenant('batas-r1');
 		const { token } = await t.start();

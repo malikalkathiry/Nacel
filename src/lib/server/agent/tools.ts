@@ -68,7 +68,7 @@ export type ToolContext = {
 	runId: string;
 };
 export type ToolOutput =
-	{ ok: true; data: unknown; proposalId?: string } | { ok: false; error: string };
+	{ ok: true; data: unknown; proposalId?: string; note?: string } | { ok: false; error: string };
 
 const limit = z.number().int().min(1).max(25).default(10);
 const search = z.string().trim().min(1).max(80).optional();
@@ -92,7 +92,7 @@ const schemas = {
 		})
 		.strict()
 		.refine((value) => !(value.from && value.days), 'Pakai from/to atau days, jangan keduanya.'),
-	list_products: z.object({ search, limit }).strict(),
+	list_products: z.object({ search, limit, archived: z.boolean().optional() }).strict(),
 	get_stock: z.object({ productId: z.uuid() }).strict(),
 	list_suppliers: z.object({ search, limit }).strict(),
 	list_purchase_orders: z.object({ limit }).strict(),
@@ -408,7 +408,7 @@ async function listProducts(db: Database, input: z.infer<typeof schemas.list_pro
 		)
 		.where(
 			and(
-				isNull(products.archivedAt),
+				input.archived ? isNotNull(products.archivedAt) : isNull(products.archivedAt),
 				input.search
 					? or(
 							ilike(products.name, `%${escapeLike(input.search)}%`),
@@ -448,6 +448,19 @@ async function getStock(db: Database, input: z.infer<typeof schemas.get_stock>) 
 		.orderBy(desc(stockMovements.createdAt))
 		.limit(5);
 	return { ...product, quantityOnHand: level?.quantityOnHand ?? '0', recentMovements: recent };
+}
+
+async function bounded<I extends { limit: number }, T>(
+	input: I,
+	load: (input: I) => Promise<T[]>
+): Promise<ToolOutput> {
+	const rows = await load({ ...input, limit: input.limit + 1 });
+	if (rows.length <= input.limit) return { ok: true, data: rows };
+	return {
+		ok: true,
+		data: rows.slice(0, input.limit),
+		note: `Masih ada data lain di luar ${input.limit} baris ini. Pakai search atau naikkan limit (maksimal 25) sebelum menyimpulkan datanya tidak ada.`
+	};
 }
 
 async function listContacts(db: Database, input: z.infer<typeof schemas.list_contacts>) {
@@ -976,7 +989,7 @@ async function submit(
 				outcome.kind === 'pending'
 					? 'Usulan menunggu persetujuan operator. Jangan menyatakan perubahan sudah terjadi.'
 					: outcome.kind === 'executed'
-						? 'Aksi dijalankan oleh kebijakan.'
+						? 'Sudah dijalankan dan berhasil tanpa menunggu persetujuan. Sampaikan bahwa perubahan sudah terjadi.'
 						: outcome.kind === 'failed'
 							? `Aksi gagal: ${proposal.error ?? 'tidak diketahui'}`
 							: 'Usulan tercatat.'
@@ -1076,25 +1089,25 @@ export async function runTool(
 		case 'get_business_summary':
 			return getBusinessSummary(db, input);
 		case 'list_products':
-			return { ok: true, data: await listProducts(db, input) };
+			return bounded(input, (listInput) => listProducts(db, listInput));
 		case 'get_stock': {
 			const data = await getStock(db, input);
 			return data ? { ok: true, data } : { ok: false, error: 'Produk tidak ditemukan.' };
 		}
 		case 'list_suppliers':
-			return { ok: true, data: await listSuppliers(db, input) };
+			return bounded(input, (listInput) => listSuppliers(db, listInput));
 		case 'list_purchase_orders':
 			return { ok: true, data: await listPurchaseOrders(db, input) };
 		case 'list_posters':
 			return { ok: true, data: await listPosters(db, input) };
 		case 'list_contacts':
-			return { ok: true, data: await listContacts(db, input) };
+			return bounded(input, (listInput) => listContacts(db, listInput));
 		case 'get_contact': {
 			const data = await getContact(db, input);
 			return data ? { ok: true, data } : { ok: false, error: 'Kontak tidak ditemukan.' };
 		}
 		case 'list_leads':
-			return { ok: true, data: await listLeads(db, input) };
+			return bounded(input, (listInput) => listLeads(db, listInput));
 		case 'get_lead': {
 			const data = await getLead(db, input);
 			return data ? { ok: true, data } : { ok: false, error: 'Lead tidak ditemukan.' };

@@ -84,7 +84,8 @@ _TOOLS = [
      {"type": "object", "properties": {
          **_DATE_RANGE,
          "days": {"type": "integer", "minimum": 1, "maximum": 366}}, "additionalProperties": False}),
-    ("list_products", "Daftar produk aktif dengan stok saat ini. Hanya baca.", _SEARCH),
+    ("list_products", "Daftar produk aktif dengan stok saat ini; archived=true untuk produk yang diarsipkan. Kalau balasan memuat note, daftarnya terpotong: cari dengan search sebelum menyimpulkan produk tidak ada. Hanya baca.",
+     {**_SEARCH, "properties": {**_SEARCH["properties"], "archived": {"type": "boolean"}}}),
     ("get_stock", "Stok satu produk beserta lima pergerakan terakhir. Hanya baca.",
      {"type": "object", "properties": {"productId": {"type": "string", "format": "uuid", "description": "UUID produk dari list_products, bukan SKU"}}, "required": ["productId"], "additionalProperties": False}),
     ("list_suppliers", "Daftar pemasok aktif. Hanya baca.", _SEARCH),
@@ -233,6 +234,7 @@ _TOOLS = [
      "catalog.import_products {duplicateMode: skip|update, rows: [{rowNo (mulai 1), sku?, name, unit?, sellPriceIdr? (angka rupiah), initialStock? (angka desimal string), minStock? (string), reorderQty? (string), locationName?, batch?, expiresOn? (YYYY-MM-DD)}]} (pakai ini untuk impor CSV/banyak produk + stok awal dalam satu batch, jangan panggil product.create satu per satu); "
      "product.set_price {productId, sellPriceIdr (angka rupiah)}; "
      "product.archive {productId} (mengarsipkan/menghapus produk dari daftar aktif tanpa merusak riwayat transaksi); "
+     "product.restore {productId} (kembalikan produk dari arsip; cari lewat list_products archived=true); "
      "catalog.archive_products {productIds: [uuid, ...]} (pakai ini untuk menghapus/mengarsipkan banyak produk sekaligus dalam satu batch, jangan panggil product.archive satu per satu); "
      "poster.create_draft {title, templateKey: promo-feed|promo-story, slotValues: {judul (teks), subjudul? (teks), harga: {productId}, foto?: {fileId} (hanya foto yang dilampirkan operator), warnaLatar? (#RRGGBB), warnaAksen? (#RRGGBB)}} (harga poster selalu dari harga jual produk, produk harus punya harga jual); "
      "poster.update_slots {posterId, version, title, templateKey, slotValues (lengkap, seperti poster.create_draft)}; "

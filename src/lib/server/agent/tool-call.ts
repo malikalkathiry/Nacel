@@ -111,7 +111,10 @@ export async function callTool(
 			}
 		);
 		return output.ok
-			? { status: 200, body: { ok: true, data: output.data, note } }
+			? {
+					status: 200,
+					body: { ok: true, data: output.data, note: output.note ? `${note} ${output.note}` : note }
+				}
 			: { status: 200, body: { ok: false, error: output.error, note } };
 	} catch (error) {
 		const code = sqlState(error);
