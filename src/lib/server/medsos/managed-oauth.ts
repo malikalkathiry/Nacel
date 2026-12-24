@@ -629,6 +629,7 @@ export async function executeComposioTool(
 		slug: string;
 		userId: string;
 		connectedAccountId?: string;
+		version?: string;
 		arguments: Record<string, unknown>;
 	}
 ): Promise<{ ok: boolean; status: number; data: Record<string, unknown>; error?: string }> {
@@ -643,6 +644,7 @@ export async function executeComposioTool(
 			body: JSON.stringify({
 				user_id: input.userId,
 				...(input.connectedAccountId ? { connected_account_id: input.connectedAccountId } : {}),
+				...(input.version ? { version: input.version } : {}),
 				arguments: input.arguments
 			})
 		}

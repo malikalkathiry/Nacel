@@ -64,6 +64,8 @@ async function tenant(label: string) {
 
 const slugs = () => composio.mock.calls.map((call) => (call[1] as { slug: string }).slug);
 
+const versions = () => composio.mock.calls.map((call) => (call[1] as { version?: string }).version);
+
 describe('desain Canva dan Figma lewat Composio', () => {
 	it('membuat desain Canva dengan tool pembuat desain lalu mengambil PNG lewat tool ekspor', async () => {
 		const t = await tenant('canva-alur');
@@ -96,6 +98,7 @@ describe('desain Canva dan Figma lewat Composio', () => {
 			arguments: { design_id: 'DAGuji', format: { type: 'png' } }
 		});
 		expect(composio.mock.calls[2][1]).toMatchObject({ arguments: { exportId: 'job-1' } });
+		expect(versions()).toEqual(['latest', 'latest', 'latest']);
 		const [after] = await t.run((db) => db.select().from(posters));
 		expect(after).toMatchObject({ status: 'siap', version: 2 });
 		expect(after.renderFileId).not.toBeNull();
@@ -119,6 +122,7 @@ describe('desain Canva dan Figma lewat Composio', () => {
 		});
 		expect(imported.kind).toBe('executed');
 		expect(slugs()).toEqual(['FIGMA_DOWNLOAD_FIGMA_IMAGES']);
+		expect(versions()).toEqual(['latest']);
 		const [poster] = await t.run((db) => db.select().from(posters));
 		expect(poster).toMatchObject({ status: 'siap' });
 		expect(poster.slotValues).toMatchObject({ source: 'figma', figmaFileKey: 'abc123' });

@@ -1184,6 +1184,7 @@ async function exportCanvaPng(
 	const slug = 'CANVA_POST_EXPORTS';
 	const exportRes = await executeComposioTool(apiKey, {
 		slug,
+		version: 'latest',
 		userId: workspaceId,
 		arguments: { design_id: designId, format: { type: 'png' } }
 	});
@@ -1197,6 +1198,7 @@ async function exportCanvaPng(
 		await new Promise((r) => setTimeout(r, 1500));
 		const poll = await executeComposioTool(apiKey, {
 			slug: 'CANVA_GET_DESIGN_EXPORT_JOB_RESULT',
+			version: 'latest',
 			userId: workspaceId,
 			arguments: { exportId: jobId }
 		});
@@ -1307,6 +1309,7 @@ const studioCanvaCreate = define({
 		const slug = 'CANVA_POST_DESIGNS';
 		const createRes = await executeComposioTool(apiKey, {
 			slug,
+			version: 'latest',
 			userId: context.workspaceId,
 			arguments: {
 				title: params.title,
@@ -1433,6 +1436,7 @@ const studioFigmaImport = define({
 		const slug = 'FIGMA_DOWNLOAD_FIGMA_IMAGES';
 		const res = await executeComposioTool(apiKey, {
 			slug,
+			version: 'latest',
 			userId: context.workspaceId,
 			arguments: {
 				file_key: params.fileKey,
