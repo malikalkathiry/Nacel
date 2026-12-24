@@ -3,6 +3,7 @@ import { resolve } from '$app/paths';
 import type { RouteId } from '$app/types';
 import Banknote from '@lucide/svelte/icons/banknote';
 import CalendarClock from '@lucide/svelte/icons/calendar-clock';
+import CircleHelp from '@lucide/svelte/icons/circle-help';
 import ClipboardCheck from '@lucide/svelte/icons/clipboard-check';
 import History from '@lucide/svelte/icons/history';
 import ImagePlus from '@lucide/svelte/icons/image-plus';
@@ -46,7 +47,8 @@ export const navigation: NavGroup[] = [
 		items: [
 			{ href: '/(app)/persetujuan', label: 'Persetujuan', icon: ClipboardCheck },
 			{ href: '/(app)/koneksi', label: 'Koneksi', icon: Plug },
-			{ href: '/(app)/audit', label: 'Audit', icon: History }
+			{ href: '/(app)/audit', label: 'Audit', icon: History },
+			{ href: '/(app)/faq', label: 'FAQ', icon: CircleHelp }
 		]
 	}
 ];

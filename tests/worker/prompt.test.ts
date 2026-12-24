@@ -48,6 +48,12 @@ describe('prompt agen', () => {
 		expect(systemPrompt).toContain('studio.photoroom_process');
 	});
 
+	it('mengarahkan CSV ke skill nacel-csv dan aksi impor yang boleh dipakai agen', () => {
+		expect(systemPrompt).toContain('nacel-csv');
+		expect(systemPrompt).toContain('catalog.import_products');
+		expect(systemPrompt).toContain('catalog.import_suppliers');
+	});
+
 	it('mengarahkan total dan periode ke tool ringkasan dan tanggal ke konteks', () => {
 		expect(systemPrompt).toContain('get_business_summary');
 		expect(systemPrompt).toContain('get_agent_context (today)');

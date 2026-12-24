@@ -267,6 +267,7 @@ _TOOLS = [
      "roster.release {month (YYYY-MM), shiftIds: [semua id shift draf bulan itu dari list_shifts status draf]} (draf menjadi dirilis; tidak mengirim jadwal ke staf); "
      "product.create {name, sku?, unit?, minStock?, reorderQty?, sellPriceIdr? (angka rupiah)}; "
      "catalog.import_products {duplicateMode: skip|update, rows: [{rowNo (mulai 1), sku?, name, unit?, sellPriceIdr? (angka rupiah), initialStock? (angka desimal string), minStock? (string), reorderQty? (string), locationName?, batch?, expiresOn? (YYYY-MM-DD)}]} (pakai ini untuk impor CSV/banyak produk + stok awal dalam satu batch, jangan panggil product.create satu per satu); "
+     "catalog.import_suppliers {duplicateMode: skip|update, rows: [{rowNo (mulai 1), name, phoneE164? (+62...), email?, address?, leadTimeDays? (angka), notes?, instagram?, facebook?, threads?, tiktok? (akun tanpa spasi)}]} (impor CSV/banyak pemasok dalam satu batch); "
      "product.set_price {productId, sellPriceIdr (angka rupiah)}; "
      "product.archive {productId} (mengarsipkan/menghapus produk dari daftar aktif tanpa merusak riwayat transaksi); "
      "product.restore {productId} (kembalikan produk dari arsip; cari lewat list_products archived=true); "
