@@ -16,7 +16,7 @@ export function createSimulationTransport(
 	seed: SimulationSeed = {}
 ): SimulationTransport {
 	const calls: TransportRequest[] = [];
-	const transport: Transport = async (request) => {
+	const respond = (request: TransportRequest) => {
 		calls.push(request);
 		const url = new URL(request.url);
 		if (provider === 'shopee') {
@@ -53,6 +53,7 @@ export function createSimulationTransport(
 		}
 		return { status: 200, json: tiktokOk };
 	};
+	const transport: Transport = (request) => Promise.resolve(respond(request));
 	return { transport, calls };
 }
 

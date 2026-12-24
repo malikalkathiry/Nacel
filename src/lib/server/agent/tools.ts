@@ -63,6 +63,7 @@ import { listRosterStaff, listShiftsInMonth, listShiftTypes } from '../shift/rea
 import { canonicalJson } from '../gateway/canonical.js';
 import { findAction } from '../gateway/registry.js';
 import { submitProposal } from '../gateway/service.js';
+import { marketplaceOverview } from '../marketplace/read.js';
 import { maxR1WritesPerRun } from './limits.js';
 
 export type ToolContext = {
@@ -160,6 +161,7 @@ const schemas = {
 		})
 		.strict(),
 	list_connections: z.object({}).strict(),
+	marketplace_sync_status: z.object({}).strict(),
 	list_emails: z
 		.object({
 			query: z.string().trim().min(1).max(200).optional(),
@@ -904,6 +906,15 @@ async function listSocialChannelsTool(
 	}));
 }
 
+async function marketplaceSyncStatusTool(db: Database) {
+	const overview = await marketplaceOverview(db, config.marketplaceEnv);
+	return {
+		providers: overview.providers,
+		shops: overview.shops.map((shop) => ({ ...shop, name: clip(shop.name) })),
+		problems: overview.problems.map((row) => ({ ...row, error: clip(row.error) }))
+	};
+}
+
 async function listSocialPostsTool(db: Database, input: z.infer<typeof schemas.list_social_posts>) {
 	const rows = await listSocialPosts(db, {
 		channelId: input.channelId,
@@ -1219,6 +1230,8 @@ export async function runTool(
 			return { ok: true, data: await listCashReconciliationsTool(db, input) };
 		case 'list_connections':
 			return { ok: true, data: await listConnectionsTool(db) };
+		case 'marketplace_sync_status':
+			return { ok: true, data: await marketplaceSyncStatusTool(db) };
 		case 'list_emails':
 			await db.execute(sql`SELECT mark_agent_run_tainted(${context.runId}::uuid)`);
 			return listEmailsTool(db, context.workspaceId, input);

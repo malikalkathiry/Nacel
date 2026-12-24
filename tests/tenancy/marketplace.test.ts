@@ -9,6 +9,8 @@ import {
 	shopeeOrderStatusPush,
 	shopeeTrackingPush
 } from '../../src/lib/server/marketplace/fixtures/shopee.ts';
+import { runTool } from '../../src/lib/server/agent/tools.ts';
+import { actions } from '../../src/routes/(app)/koneksi/+page.server.ts';
 import { receiveWebhook } from '../../src/lib/server/marketplace/inbox.ts';
 import {
 	backoffSeconds,
@@ -26,6 +28,8 @@ import type { PartnerEnv } from '../../src/lib/server/marketplace/types.ts';
 import { useDatabase } from '../support/database.ts';
 
 const database = useDatabase();
+const q = async <T>(text: string, params: unknown[] = []) =>
+	(await database.admin.query(text, params)).rows as T[];
 const origin = 'https://nacel.test';
 const path = '/api/marketplace/webhook/shopee';
 const env: PartnerEnv = {
@@ -60,13 +64,22 @@ async function tenant(label: string) {
 	const count = async (table: string, where = 'true') =>
 		Number(
 			(
-				await database.admin.query(
+				await q<{ count: string }>(
 					`SELECT count(*) FROM ${table} WHERE workspace_id = $1 AND ${where}`,
 					[created.workspaceId]
 				)
-			).rows[0].count
+			)[0].count
 		);
-	return { ...created, user, run, context, submit, idOf, count };
+	const post = (handler: (event: never) => unknown, fields: Record<string, string>) => {
+		const form = new FormData();
+		form.set('idempotencyKey', crypto.randomUUID());
+		for (const [key, value] of Object.entries(fields)) form.set(key, value);
+		return handler({
+			request: new Request('http://localhost/koneksi', { method: 'POST', body: form }),
+			locals: { session: created, withWorkspace: run }
+		} as never) as Promise<{ done?: string; data?: { message?: string } }>;
+	};
+	return { ...created, user, run, context, submit, idOf, count, post };
 }
 
 const sign = (body: unknown) => {
@@ -95,7 +108,7 @@ function runnerFor(seed: Parameters<typeof createSimulationTransport>[1]) {
 	const deps: RunnerDeps = {
 		pool: database.worker,
 		env,
-		readShopCredentials: async () => ({ accessToken: 'token-uji', refreshToken: null }),
+		readShopCredentials: () => Promise.resolve({ accessToken: 'token-uji', refreshToken: null }),
 		simulationTransport: () => simulation.transport,
 		realTransport: real.transport,
 		apply: (input) => applyMarketplaceOrder(database.app, input),
@@ -199,24 +212,27 @@ describe('adaptor marketplace dari webhook sampai resi', () => {
 
 		await runMarketplacePass(deps, a.workspaceId);
 		await runMarketplacePass(deps, a.workspaceId);
-		const orders = await database.admin.query(
+		const orders = await q<{
+			id: string;
+			total_idr: string;
+		}>(
 			`SELECT o.id, o.channel, o.external_ref, o.buyer_name, o.total_idr, o.marketplace_status, o.marketplace_shop_id,
 			        (SELECT count(*) FROM sales_order_lines l WHERE l.order_id = o.id) AS lines
 			 FROM sales_orders o WHERE o.workspace_id = $1`,
 			[a.workspaceId]
 		);
-		expect(orders.rows).toHaveLength(1);
-		expect(orders.rows[0]).toMatchObject({
+		expect(orders).toHaveLength(1);
+		expect(orders[0]).toMatchObject({
 			channel: 'shopee',
 			external_ref: orderSn,
 			buyer_name: 'Budi Uji',
 			marketplace_status: 'READY_TO_SHIP',
 			marketplace_shop_id: shop
 		});
-		expect(Number(orders.rows[0].total_idr)).toBe(100_000);
+		expect(Number(orders[0].total_idr)).toBe(100_000);
 		expect(await a.count('marketplace_items', "source = 'pesanan'")).toBe(1);
 		expect(await a.count('marketplace_events', "status = 'selesai'")).toBe(1);
-		const orderId = orders.rows[0].id as string;
+		const orderId = orders[0].id;
 
 		a.idOf(
 			await a.submit('marketplace_shop.set_sync', {
@@ -229,13 +245,13 @@ describe('adaptor marketplace dari webhook sampai resi', () => {
 		a.idOf(await a.submit('stock.adjust', { productId, qtyDelta: '1', reason: 'penyesuaian' }));
 		expect(await a.count('marketplace_sync_jobs', "status = 'menunggu'")).toBe(1);
 		await runMarketplacePass(deps, a.workspaceId);
-		const job = await database.admin.query(
+		const job = await q<{ status: string; sent_value: string }>(
 			`SELECT status, sent_value FROM marketplace_sync_jobs WHERE workspace_id = $1`,
 			[a.workspaceId]
 		);
-		expect(job.rows).toHaveLength(1);
-		expect(job.rows[0].status).toBe('disimulasikan');
-		expect(Number(job.rows[0].sent_value)).toBe(16);
+		expect(job).toHaveLength(1);
+		expect(job[0].status).toBe('disimulasikan');
+		expect(Number(job[0].sent_value)).toBe(16);
 		const stockCall = simulation.calls.find((call) => call.url.includes('/product/update_stock'));
 		expect(JSON.parse(stockCall!.body!)).toMatchObject({
 			item_id: 5001,
@@ -252,12 +268,12 @@ describe('adaptor marketplace dari webhook sampai resi', () => {
 		expect((await receive(tracking)).stored).toBe(true);
 		expect((await receive(tracking)).stored).toBe(false);
 		await runMarketplacePass(deps, a.workspaceId);
-		const shipped = await database.admin.query(
+		const shipped = await q<{ tracking_number: string; shipped_at: Date | null }>(
 			'SELECT tracking_number, shipped_at FROM sales_orders WHERE workspace_id = $1 AND id = $2',
 			[a.workspaceId, orderId]
 		);
-		expect(shipped.rows[0].tracking_number).toBe('SPXID0123456789');
-		expect(shipped.rows[0].shipped_at).not.toBeNull();
+		expect(shipped[0].tracking_number).toBe('SPXID0123456789');
+		expect(shipped[0].shipped_at).not.toBeNull();
 		expect(await a.count('marketplace_tracking_events')).toBe(1);
 
 		seed.orders[orderSn] = shopeeOrderDetail({
@@ -272,21 +288,20 @@ describe('adaptor marketplace dari webhook sampai resi', () => {
 			shopeeOrderStatusPush({ shopId, orderSn, status: 'CANCELLED', updateTime: 1660124000 })
 		);
 		await runMarketplacePass(deps, a.workspaceId);
-		const cancel = await database.admin.query(
+		const cancel = await q<{ id: string; status: string; payload_hash: string }>(
 			`SELECT id, status, payload_hash FROM proposals
 			 WHERE workspace_id = $1 AND action_type = 'sales_order.set_status'`,
 			[a.workspaceId]
 		);
-		expect(cancel.rows.map((row) => row.status)).toEqual(['menunggu']);
-		const status = () =>
-			database.admin
-				.query('SELECT status FROM sales_orders WHERE id = $1', [orderId])
-				.then((result) => result.rows[0].status);
+		expect(cancel.map((row) => row.status)).toEqual(['menunggu']);
+		const status = async () =>
+			(await q<{ status: string }>('SELECT status FROM sales_orders WHERE id = $1', [orderId]))[0]
+				.status;
 		expect(await status()).not.toBe('dibatalkan');
 		const approved = await decideAndExecute(a.run, a.context, {
-			proposalId: cancel.rows[0].id,
+			proposalId: cancel[0].id,
 			decision: 'setuju',
-			payloadHash: cancel.rows[0].payload_hash
+			payloadHash: cancel[0].payload_hash
 		});
 		expect(approved.kind).toBe('executed');
 		expect(await status()).toBe('dibatalkan');
@@ -380,16 +395,16 @@ describe('adaptor marketplace dari webhook sampai resi', () => {
 		);
 		const { deps, real } = runnerFor({});
 		let reply: { status: number; json: unknown } = { status: 503, json: null };
-		deps.realTransport = async (request) => {
+		deps.realTransport = (request) => {
 			real.calls.push(request);
-			return reply;
+			return Promise.resolve(reply);
 		};
 		await runMarketplacePass(deps, a.workspaceId);
-		const retry = await database.admin.query(
+		const retry = await q<{ status: string; attempts: number; later: boolean }>(
 			'SELECT status, attempts, last_error, next_attempt_at > now() AS later FROM marketplace_sync_jobs WHERE workspace_id = $1',
 			[a.workspaceId]
 		);
-		expect(retry.rows[0]).toMatchObject({ status: 'menunggu', attempts: 1, later: true });
+		expect(retry[0]).toMatchObject({ status: 'menunggu', attempts: 1, later: true });
 		const url = new URL(real.calls[0].url);
 		expect(url.searchParams.get('sign')).toMatch(/^[0-9a-f]{64}$/);
 		expect(url.searchParams.get('access_token')).toBe('token-uji');
@@ -400,12 +415,12 @@ describe('adaptor marketplace dari webhook sampai resi', () => {
 		);
 		reply = { status: 200, json: { error: 'error_param', message: 'wrong item' } };
 		await runMarketplacePass(deps, a.workspaceId);
-		const failed = await database.admin.query(
+		const failed = await q<{ status: string; last_error: string }>(
 			'SELECT status, attempts, last_error FROM marketplace_sync_jobs WHERE workspace_id = $1',
 			[a.workspaceId]
 		);
-		expect(failed.rows[0].status).toBe('gagal');
-		expect(failed.rows[0].last_error).toContain('error_param');
+		expect(failed[0].status).toBe('gagal');
+		expect(failed[0].last_error).toContain('error_param');
 	});
 
 	it('mengisolasi toko dan kejadian antar-tenant dan menolak ID toko ganda', async () => {
@@ -424,10 +439,9 @@ describe('adaptor marketplace dari webhook sampai resi', () => {
 			name: 'Toko B'
 		});
 		expect(dup.kind).toBe('failed');
-		expect(
-			await b.run((db) => db.execute('SELECT 1 FROM marketplace_shops' as never))
-		).toBeDefined();
-		const seen = await database.app.query('SELECT count(*) FROM marketplace_shops');
+		const seen = await database.app.query<{ count: string }>(
+			'SELECT count(*) FROM marketplace_shops'
+		);
 		expect(Number(seen.rows[0].count)).toBe(0);
 		const resolve = await database.app.query(
 			"SELECT * FROM resolve_marketplace_shop('shopee', '5551')"
@@ -435,8 +449,68 @@ describe('adaptor marketplace dari webhook sampai resi', () => {
 		expect(resolve.rows).toHaveLength(1);
 		const direct = await database.app
 			.query('SELECT * FROM list_marketplace_workspaces()')
-			.catch((e) => e);
+			.catch((e: unknown) => e);
 		expect((direct as { code?: string }).code).toBe('42501');
+	});
+
+	it('menampilkan status sinkron ke agen tanpa membocorkan toko tenant lain', async () => {
+		const a = await tenant('mp-tool-a');
+		const b = await tenant('mp-tool-b');
+		a.idOf(
+			await a.submit('marketplace_shop.map', {
+				provider: 'tiktok_shop',
+				externalShopId: 'tt-9001',
+				name: 'Toko TikTok A'
+			})
+		);
+		const read = (t: typeof a) =>
+			t.run((db) =>
+				runTool(
+					db,
+					{ workspaceId: t.workspaceId, runId: crypto.randomUUID() },
+					'marketplace_sync_status',
+					{}
+				)
+			);
+		const seenA = (await read(a)) as {
+			ok: true;
+			data: { shops: { name: string; modeLabel: string }[]; providers: { partner: string }[] };
+		};
+		expect(seenA.data.shops).toMatchObject([
+			{ name: 'Toko TikTok A', modeLabel: 'Simulasi: belum tersambung' }
+		]);
+		expect(seenA.data.providers.every((p) => p.partner === 'butuh pendaftaran partner')).toBe(true);
+		expect(((await read(b)) as { data: { shops: unknown[] } }).data.shops).toEqual([]);
+	});
+
+	it('menjalankan formulir Koneksi untuk toko, sinkron, dan antrean kosong', async () => {
+		const a = await tenant('mp-form');
+		expect(
+			(
+				await a.post(actions.mapMarketplaceShop, {
+					provider: 'tiktok_shop',
+					externalShopId: 'tt-form',
+					name: 'Toko Form'
+				})
+			).done
+		).toContain('Toko Form');
+		const shopId = (
+			await q<{ id: string }>('SELECT id FROM marketplace_shops WHERE workspace_id = $1', [
+				a.workspaceId
+			])
+		)[0].id;
+		await a.post(actions.setMarketplaceSync, { shopId, syncStock: 'true' });
+		const row = (
+			await q<{ sync_stock: boolean; sync_price: boolean }>(
+				'SELECT sync_stock, sync_price FROM marketplace_shops WHERE id = $1',
+				[shopId]
+			)
+		)[0];
+		expect(row).toEqual({ sync_stock: true, sync_price: false });
+		const empty = (await a.post(actions.syncMarketplace, { shopId, kind: 'stok' })) as {
+			data: { message: string };
+		};
+		expect(empty.data.message).toContain('Belum ada produk');
 	});
 
 	it('menolak webhook bila kredensial partner belum diisi di server', async () => {
