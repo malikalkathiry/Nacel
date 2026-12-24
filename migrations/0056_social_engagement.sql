@@ -71,8 +71,7 @@ AS $$
       FROM social_channel_metrics m
       WHERE m.workspace_id = c.workspace_id
         AND m.channel_id = c.id
-        AND m.status <> 'gagal'
-        AND m.fetched_at > now() - interval '20 hours'
+        AND m.fetched_at > now() - CASE WHEN m.status = 'gagal' THEN interval '3 hours' ELSE interval '20 hours' END
     )
 $$;
 

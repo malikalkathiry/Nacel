@@ -77,7 +77,7 @@ export function mapZernioPostAnalytics(body: unknown, accountId: string): PostMe
 	const entry = recordsOf(record(body).platformAnalytics).find(
 		(item) => item.accountId === accountId
 	);
-	if (!entry || entry.syncStatus === 'pending') return null;
+	if (!entry || entry.syncStatus !== 'synced') return null;
 	const analytics = record(entry.analytics ?? record(body).analytics);
 	const views = count(analytics.views);
 	const metrics = {
@@ -125,7 +125,7 @@ async function pullZernio(
 		const { status, body } = await zernioGet(
 			apiKey,
 			`/analytics?postId=${encodeURIComponent(target.externalId)}`
-		);
+		).catch(() => ({ status: 0, body: null }));
 		if (status === 402) {
 			return unavailable('Analitik Zernio belum aktif: paket Zernio butuh add-on Analytics.');
 		}
@@ -138,7 +138,7 @@ async function pullZernio(
 		const metrics = mapZernioPostAnalytics(body, accountId);
 		if (metrics) posts.push({ postId: target.postId, metrics });
 	}
-	const followers = await zernioFollowers(apiKey, workspaceId, accountId);
+	const followers = await zernioFollowers(apiKey, workspaceId, accountId).catch(() => null);
 	if (posts.length === 0 && followers === null) {
 		return unavailable(
 			'Zernio belum mengirim angka untuk kanal ini. Jumlah pengikut butuh add-on Analytics; angka posting muncul setelah Zernio menyinkronkan.'
@@ -209,7 +209,12 @@ async function pullComposio(
 				slug: 'INSTAGRAM_GET_IG_MEDIA',
 				userId: workspaceId,
 				arguments: { ig_media_id: target.externalId, fields: 'id,like_count,comments_count' }
-			});
+			}).catch((err: unknown) => ({
+				ok: false,
+				status: 0,
+				data: {},
+				error: err instanceof Error ? err.message : 'Composio tidak menjawab'
+			}));
 			if (!res.ok) {
 				lastError = res.error ?? `Composio menjawab kode ${res.status}`;
 				continue;

@@ -143,23 +143,43 @@ export async function startWorker(options: WorkerOptions) {
 		}
 	};
 
-	const postToDueWorkspaces = async (listFunction: string, path: string, timeoutMs: number) => {
+	const checkChannelHealth = async () => {
 		const webUrl = process.env.NACEL_WEB_URL?.replace(/\/$/, '');
 		const toolKey = process.env.NACEL_TOOL_KEY;
 		if (!webUrl || !toolKey) return;
 		const due = await pool.query<{ workspace_id: string }>(
-			`SELECT workspace_id FROM ${listFunction}()`
+			'SELECT workspace_id FROM list_social_channel_health_workspaces()'
 		);
 		for (const row of due.rows) {
-			await fetch(`${webUrl}${path}`, {
+			await fetch(`${webUrl}/api/medsos/check-channels`, {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
 					'x-nacel-tool-key': toolKey
 				},
 				body: JSON.stringify({ workspaceId: row.workspace_id }),
-				signal: AbortSignal.timeout(timeoutMs)
-			}).catch((e: Error) => console.error(path, row.workspace_id, e.message));
+				signal: AbortSignal.timeout(60_000)
+			}).catch((e: Error) => console.error('check channels', row.workspace_id, e.message));
+		}
+	};
+
+	const pullInsights = async () => {
+		const webUrl = process.env.NACEL_WEB_URL?.replace(/\/$/, '');
+		const toolKey = process.env.NACEL_TOOL_KEY;
+		if (!webUrl || !toolKey) return;
+		const due = await pool.query<{ workspace_id: string }>(
+			'SELECT workspace_id FROM list_social_insight_workspaces()'
+		);
+		for (const row of due.rows) {
+			await fetch(`${webUrl}/api/medsos/pull-insights`, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'x-nacel-tool-key': toolKey
+				},
+				body: JSON.stringify({ workspaceId: row.workspace_id }),
+				signal: AbortSignal.timeout(280_000)
+			}).catch((e: Error) => console.error('pull insights', row.workspace_id, e.message));
 		}
 	};
 
@@ -197,20 +217,13 @@ export async function startWorker(options: WorkerOptions) {
 	);
 	const channelHealthChecker = setInterval(
 		() =>
-			void postToDueWorkspaces(
-				'list_social_channel_health_workspaces',
-				'/api/medsos/check-channels',
-				60_000
-			).catch((e: Error) => console.error('check channel health', e.message)),
+			void checkChannelHealth().catch((e: Error) =>
+				console.error('check channel health', e.message)
+			),
 		15 * 60_000
 	);
 	const insightPuller = setInterval(
-		() =>
-			void postToDueWorkspaces(
-				'list_social_insight_workspaces',
-				'/api/medsos/pull-insights',
-				280_000
-			).catch((e: Error) => console.error('pull insights', e.message)),
+		() => void pullInsights().catch((e: Error) => console.error('pull insights', e.message)),
 		15 * 60_000
 	);
 	const reaper = setInterval(

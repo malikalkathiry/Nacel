@@ -155,6 +155,9 @@ describe('pemetaan respons insight', () => {
 		expect(mapZernioPostAnalytics(zernioPostAnalytics('z-lain', 12), 'z-th')).toBeNull();
 		expect(mapZernioPostAnalytics(zernioPostAnalytics('z-th', 12, 'pending'), 'z-th')).toBeNull();
 		expect(
+			mapZernioPostAnalytics(zernioPostAnalytics('z-th', 0, 'unavailable'), 'z-th')
+		).toBeNull();
+		expect(
 			mapZernioPostAnalytics(
 				{
 					platformAnalytics: [{ accountId: 'z-th', syncStatus: 'synced', analytics: { likes: 5 } }]
@@ -235,6 +238,11 @@ describe('tarik insight harian', () => {
 		expect(due).toContain(b.workspaceId);
 		await database.admin.query(
 			"UPDATE social_channel_metrics SET status = 'gagal', reason = 'Uji' WHERE channel_id = $1",
+			[threads]
+		);
+		expect(await dueWorkspaces()).not.toContain(a.workspaceId);
+		await database.admin.query(
+			"UPDATE social_channel_metrics SET fetched_at = now() - interval '4 hours' WHERE channel_id = $1",
 			[threads]
 		);
 		expect(await dueWorkspaces()).toContain(a.workspaceId);
@@ -330,6 +338,40 @@ describe('tarik insight harian', () => {
 			)
 		);
 		expect(tool.ok && tool.note).toContain('Jangan menebak');
+	});
+
+	it('menyimpan posting yang berhasil walau satu panggilan Zernio gagal di tengah jalan', async () => {
+		const d = await setupTenant('insight-partial');
+		const threads = await seedChannel(d, 'threads', 'zernio_managed', 'z-th-d');
+		const good = await seedPublished(d, threads, 'th-1', 'Promo Baik');
+		await seedPublished(d, threads, 'th-2', 'Promo Timeout');
+		const routes = zernioRoutes(d, 'z-th-d', 9);
+		vi.stubGlobal(
+			'fetch',
+			vi.fn((input: string | URL | Request) => {
+				const url =
+					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+				if (url.includes('postId=th-2')) return Promise.reject(new Error('timeout'));
+				const key = Object.keys(routes).find((candidate) => url.includes(candidate.slice(4)));
+				return Promise.resolve(new Response(JSON.stringify(key ? routes[key].body : {})));
+			})
+		);
+
+		expect(await pullWorkspaceInsights(d.run, env, d.workspaceId)).toEqual({
+			channels: 1,
+			posts: 1
+		});
+
+		const stored = await database.admin.query<{ post_id: string }>(
+			'SELECT post_id FROM social_post_metrics WHERE workspace_id = $1',
+			[d.workspaceId]
+		);
+		expect(stored.rows.map((row) => row.post_id)).toEqual([good]);
+		const channel = await database.admin.query<{ status: string }>(
+			'SELECT status FROM social_channel_metrics WHERE channel_id = $1',
+			[threads]
+		);
+		expect(channel.rows).toEqual([{ status: 'tersedia' }]);
 	});
 
 	it('endpoint tarik insight menolak permintaan tanpa kunci mesin', async () => {
