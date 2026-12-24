@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { MAX_IMPORT_ROWS } from '../../../catalog/import.js';
+import { setPrimaryChannels, splitChannels } from '../../channels.js';
 import type { Database } from '../../db/context.js';
 import {
 	products,
@@ -14,6 +15,7 @@ import {
 import { ActionError, type ActionDefinition } from '../types.js';
 import {
 	define,
+	extraChannelFields,
 	optionalText,
 	orderTotal,
 	phoneE164,
@@ -36,7 +38,8 @@ const supplierCreate = define({
 			email: z.email().max(254).optional(),
 			address: optionalText(500),
 			leadTimeDays: z.number().int().min(0).max(365).optional(),
-			notes: optionalText(1000)
+			notes: optionalText(1000),
+			...extraChannelFields
 		})
 		.strict(),
 	describe: (params) => ({
@@ -44,10 +47,21 @@ const supplierCreate = define({
 		impacts: ['Membuat satu pemasok baru. Tidak ada pesanan yang dibuat.']
 	}),
 	execute: async (db, params, context) => {
+		const { fields, channels } = splitChannels(params);
 		const [row] = await db
 			.insert(suppliers)
-			.values({ workspaceId: context.workspaceId, ...params, ...provenance(context) })
+			.values({ workspaceId: context.workspaceId, ...fields, ...provenance(context) })
 			.returning({ id: suppliers.id, name: suppliers.name, version: suppliers.version });
+		await setPrimaryChannels(
+			db,
+			context,
+			{ supplierId: row.id },
+			{
+				whatsapp: fields.phoneE164,
+				email: fields.email,
+				...channels
+			}
+		);
 		return { entityType: 'supplier', entityId: row.id, before: null, after: row };
 	}
 });
@@ -542,7 +556,8 @@ const supplierImportRowSchema = z
 		email: z.email().max(254).nullable().optional(),
 		address: optionalText(500).nullable().optional(),
 		leadTimeDays: z.number().int().min(0).max(365).nullable().optional(),
-		notes: optionalText(1000).nullable().optional()
+		notes: optionalText(1000).nullable().optional(),
+		...extraChannelFields
 	})
 	.strict();
 
@@ -881,6 +896,8 @@ const catalogImportSuppliers = define({
 
 			await db.execute(sql`SAVEPOINT supplier_import_row`);
 			try {
+				const { channels } = splitChannels(row);
+				const channelValues = { whatsapp: row.phoneE164, email: row.email, ...channels };
 				if (existingId) {
 					await db
 						.update(suppliers)
@@ -896,6 +913,7 @@ const catalogImportSuppliers = define({
 						.where(
 							and(eq(suppliers.workspaceId, context.workspaceId), eq(suppliers.id, existingId))
 						);
+					await setPrimaryChannels(db, context, { supplierId: existingId }, channelValues);
 					if (firstEntityId === context.workspaceId) firstEntityId = existingId;
 					updated += 1;
 					rowResults.push({ rowNo: row.rowNo, label: row.name, status: 'diperbarui' });
@@ -913,6 +931,7 @@ const catalogImportSuppliers = define({
 							...provenance(context)
 						})
 						.returning({ id: suppliers.id });
+					await setPrimaryChannels(db, context, { supplierId: created.id }, channelValues);
 					nameMap.set(nameKey, created.id);
 					if (firstEntityId === context.workspaceId) firstEntityId = created.id;
 					imported += 1;

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
 import {
 	contactIdentities,
@@ -111,6 +111,7 @@ export async function getSalesOrder(db: Database, orderId: string) {
 			buyerName: salesOrders.buyerName,
 			buyerPhone: salesOrders.buyerPhone,
 			buyerHandle: salesOrders.buyerHandle,
+			buyerHandleKind: salesOrders.buyerHandleKind,
 			buyerCensored: salesOrders.buyerCensored,
 			status: salesOrders.status,
 			totalIdr: salesOrders.totalIdr,
@@ -251,7 +252,7 @@ export type ContactIdentityFilters = {
 
 export async function listContactIdentities(db: Database, filters: ContactIdentityFilters = {}) {
 	const limit = Math.max(1, Math.min(filters.limit ?? 200, 200));
-	const conditions = [];
+	const conditions: Array<SQL | undefined> = [eq(contactIdentities.isPrimary, false)];
 	if (filters.contactId) {
 		conditions.push(eq(contactIdentities.contactId, filters.contactId));
 	}
@@ -267,7 +268,7 @@ export async function listContactIdentities(db: Database, filters: ContactIdenti
 	return db
 		.select({
 			id: contactIdentities.id,
-			contactId: contactIdentities.contactId,
+			contactId: contacts.id,
 			contactName: contacts.name,
 			contactArchivedAt: contacts.archivedAt,
 			channel: contactIdentities.channel as unknown as typeof contactIdentities.channel & {
@@ -285,7 +286,7 @@ export async function listContactIdentities(db: Database, filters: ContactIdenti
 				eq(contacts.id, contactIdentities.contactId)
 			)
 		)
-		.where(conditions.length > 0 ? and(...conditions) : undefined)
+		.where(and(...conditions))
 		.orderBy(asc(contactIdentities.channel), asc(contactIdentities.handle))
 		.limit(limit);
 }

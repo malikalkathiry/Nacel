@@ -1,4 +1,5 @@
 import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { channelsOf } from '../channels.js';
 import type { Database } from '../db/context.js';
 import { shiftAssignments, shiftTypes, staffMembers } from '../db/schema.js';
 import { monthBounds } from '../../shift/times.js';
@@ -9,9 +10,11 @@ export async function listStaff(db: Database) {
 			id: staffMembers.id,
 			name: staffMembers.name,
 			phoneE164: staffMembers.phoneE164,
+			email: staffMembers.email,
 			roleTitle: staffMembers.roleTitle,
 			notes: staffMembers.notes,
-			version: staffMembers.version
+			version: staffMembers.version,
+			channels: channelsOf('staff_members')
 		})
 		.from(staffMembers)
 		.where(isNull(staffMembers.archivedAt))

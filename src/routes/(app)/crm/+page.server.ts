@@ -3,10 +3,16 @@ import {
 	listContacts,
 	listOrganizations
 } from '#lib/server/catalog/read.js';
-import { handleUserForm, normalizePhone } from '#lib/server/gateway/form.js';
+import {
+	channelParams,
+	handleUserForm,
+	normalizePhone,
+	sourceParam,
+	withoutPersonInputs
+} from '#lib/server/gateway/form.js';
 import type { Actions, PageServerLoad } from './$types';
 
-const optionalFields = ['businessName', 'email', 'source', 'notes', 'organizationId'] as const;
+const optionalFields = ['businessName', 'email', 'notes', 'organizationId'] as const;
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const query = url.searchParams.get('q')?.trim().slice(0, 80) ?? '';
@@ -26,7 +32,9 @@ export const actions: Actions = {
 			event,
 			'contact.create',
 			({ phone, ...rest }) => ({
-				...rest,
+				...withoutPersonInputs(rest),
+				...sourceParam(rest),
+				...channelParams(rest),
 				...(phone ? { phoneE164: normalizePhone(phone) } : {})
 			}),
 			{ phoneE164: 'phone' }
@@ -40,7 +48,9 @@ export const actions: Actions = {
 				version: Number(version),
 				name,
 				phoneE164: phone ? normalizePhone(phone) : null,
-				...Object.fromEntries(optionalFields.map((field) => [field, rest[field] ?? null]))
+				...Object.fromEntries(optionalFields.map((field) => [field, rest[field] ?? null])),
+				...sourceParam(rest),
+				...channelParams(rest)
 			}),
 			{ phoneE164: 'phone' }
 		),

@@ -1,5 +1,12 @@
 import { listLeads } from '#lib/server/catalog/read.js';
-import { handleUserForm, normalizePhone, parseRupiah } from '#lib/server/gateway/form.js';
+import {
+	channelParams,
+	handleUserForm,
+	normalizePhone,
+	parseRupiah,
+	sourceParam,
+	withoutPersonInputs
+} from '#lib/server/gateway/form.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => ({
@@ -12,7 +19,9 @@ export const actions: Actions = {
 			event,
 			'lead.create',
 			({ phone, ...rest }) => ({
-				...rest,
+				...withoutPersonInputs(rest),
+				...sourceParam(rest),
+				...channelParams(rest),
 				...(phone ? { phoneE164: normalizePhone(phone) } : {})
 			}),
 			{ phoneE164: 'phone' }

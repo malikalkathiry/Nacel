@@ -1,5 +1,12 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import {
+	channelKindLabels,
+	channelKinds,
+	isValidChannelValue,
+	normalizeChannelValue,
+	personChannelKinds
+} from '../../../contact-channels.js';
 import { hasCensoredBuyer, maskTail, normalizeChannelHandle } from '../../../sales/censor.js';
 import {
 	MAX_IMPORT_ROWS,
@@ -87,6 +94,7 @@ const salesOrderCreate = define({
 			buyerName: optionalText(120),
 			buyerPhone: optionalText(32),
 			buyerHandle: optionalText(120),
+			buyerHandleKind: z.enum(channelKinds).optional(),
 			orderedOn: z.iso.date().optional(),
 			targetOn: z.iso.date().optional(),
 			note: optionalText(500),
@@ -97,7 +105,8 @@ const salesOrderCreate = define({
 				.refine((lines) => new Set(lines.map((line) => line.productId)).size === lines.length)
 		})
 		.strict()
-		.refine((value) => Boolean(value.buyerName || value.contactId), { path: ['buyerName'] }),
+		.refine((value) => Boolean(value.buyerName || value.contactId), { path: ['buyerName'] })
+		.refine((value) => !value.buyerHandleKind || value.buyerHandle, { path: ['buyerHandleKind'] }),
 	describe: async (params, db) => {
 		const total = await orderTotal(db, params.lines);
 		const channel = salesChannelLabels[params.channel];
@@ -138,6 +147,14 @@ const salesOrderCreate = define({
 		});
 		if (buyerCensored && params.contactId)
 			throw new ActionError('Pembeli tersensor tidak boleh ditautkan ke kontak');
+		const buyerHandleKind = params.buyerHandle ? (params.buyerHandleKind ?? params.channel) : null;
+		let buyerHandle = params.buyerHandle ?? null;
+		if (buyerHandle && buyerHandleKind && !buyerCensored) {
+			if ((personChannelKinds as readonly string[]).includes(buyerHandleKind))
+				buyerHandle = normalizeChannelValue(buyerHandleKind, buyerHandle);
+			if (!isValidChannelValue(buyerHandleKind, buyerHandle))
+				throw new ActionError(`Handle ${channelKindLabels[buyerHandleKind]} pembeli tidak valid`);
+		}
 
 		const found = await db
 			.select({ id: products.id })
@@ -166,7 +183,7 @@ const salesOrderCreate = define({
 		const inserted = await db.execute<{ id: string; number: string }>(sql`
 			INSERT INTO sales_orders (
 				workspace_id, seq, number, channel, external_ref, contact_id,
-				buyer_name, buyer_phone, buyer_handle, buyer_censored,
+				buyer_name, buyer_phone, buyer_handle, buyer_handle_kind, buyer_censored,
 				total_idr, ordered_on, target_on, note,
 				created_by_type, created_by_id, created_by_proposal_id
 			) VALUES (
@@ -178,7 +195,8 @@ const salesOrderCreate = define({
 				${params.contactId ?? null},
 				${buyerName},
 				${buyerPhone},
-				${params.buyerHandle ?? null},
+				${buyerHandle},
+				${buyerHandleKind},
 				${buyerCensored},
 				${total},
 				COALESCE(${params.orderedOn ?? null}::date, workspace_today()),
@@ -1048,7 +1066,7 @@ const salesImportCommit = define({
 			const matched = await db
 				.select({
 					id: contactIdentities.id,
-					contactId: contactIdentities.contactId
+					contactId: contacts.id
 				})
 				.from(contactIdentities)
 				.innerJoin(
@@ -1173,7 +1191,7 @@ const salesImportCommit = define({
 		const verifiedIdentities = await db
 			.select({
 				handle: contactIdentities.handle,
-				contactId: contactIdentities.contactId
+				contactId: contacts.id
 			})
 			.from(contactIdentities)
 			.innerJoin(
@@ -1205,7 +1223,7 @@ const salesImportCommit = define({
 			const inserted = await db.execute<{ id: string }>(sql`
 				INSERT INTO sales_orders (
 					workspace_id, seq, number, channel, external_ref, contact_id,
-					buyer_name, buyer_phone, buyer_handle, buyer_censored,
+					buyer_name, buyer_phone, buyer_handle, buyer_handle_kind, buyer_censored,
 					status, total_idr, ordered_on, import_batch_id,
 					created_by_type, created_by_id, created_by_proposal_id
 				) VALUES (
@@ -1218,6 +1236,7 @@ const salesImportCommit = define({
 					${group.buyerName},
 					${group.buyerPhone},
 					${group.buyerHandle},
+					${group.buyerHandle ? batch.channel : null},
 					${group.buyerCensored},
 					${orderStatus},
 					${totalIdr},
@@ -1370,8 +1389,10 @@ const contactIdentityLink = define({
 	},
 	baseTargets: (params) => [{ table: 'contacts', id: params.contactId }],
 	execute: async (db, params, context) => {
-		const handle = normalizeChannelHandle(params.handle);
+		const handle = normalizeChannelValue(params.channel, params.handle);
 		if (!handle || handle.length > 120) throw new ActionError('Handle kanal wajib diisi');
+		if (params.channel === 'whatsapp' && !isValidChannelValue('whatsapp', handle))
+			throw new ActionError('Nomor WhatsApp harus berformat +62...');
 		if (hasCensoredBuyer({ buyerHandle: handle }))
 			throw new ActionError('Handle tersensor tidak boleh ditautkan ke kontak');
 
@@ -1398,12 +1419,11 @@ const contactIdentityLink = define({
 				${prov.createdById},
 				${prov.createdByProposalId}
 			)
-			ON CONFLICT (workspace_id, channel, lower(handle))
-			DO NOTHING
+			ON CONFLICT DO NOTHING
 			RETURNING id
 		`);
 		const row = inserted.rows[0];
-		if (!row) throw new ActionError('Handle pada kanal ini sudah ditautkan ke kontak lain');
+		if (!row) throw new ActionError('Handle pada kanal ini sudah ditautkan ke kontak');
 
 		return {
 			entityType: 'contact_identity',
@@ -1443,7 +1463,8 @@ const contactIdentityUnlink = define({
 				id: contactIdentities.id,
 				contactId: contactIdentities.contactId,
 				channel: contactIdentities.channel,
-				handle: contactIdentities.handle
+				handle: contactIdentities.handle,
+				isPrimary: contactIdentities.isPrimary
 			})
 			.from(contactIdentities)
 			.where(
@@ -1453,7 +1474,9 @@ const contactIdentityUnlink = define({
 				)
 			)
 			.for('update');
-		if (!existing) throw new ActionError('Identitas kanal tidak ditemukan');
+		if (!existing || !existing.contactId) throw new ActionError('Identitas kanal tidak ditemukan');
+		if (existing.isPrimary)
+			throw new ActionError('Kanal utama diubah lewat data kontak, bukan dari halaman identitas');
 
 		await db
 			.delete(contactIdentities)

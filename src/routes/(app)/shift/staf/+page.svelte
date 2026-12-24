@@ -3,6 +3,8 @@
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Plus from '@lucide/svelte/icons/plus';
 	import UserRound from '@lucide/svelte/icons/user-round';
+	import ChannelButtons from '#lib/components/contacts/ChannelButtons.svelte';
+	import ChannelFields from '#lib/components/contacts/ChannelFields.svelte';
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
@@ -43,10 +45,12 @@
 				<div class="flex min-w-0 flex-col gap-0.5">
 					<span class="font-medium">{member.name}</span>
 					<span class="text-xs text-muted-foreground">
-						{[member.roleTitle, member.phoneE164].filter(Boolean).join(' · ') || 'Tanpa jabatan'}
+						{[member.roleTitle, member.phoneE164, member.email].filter(Boolean).join(' · ') ||
+							'Tanpa jabatan'}
 					</span>
 				</div>
-				<div class="flex gap-1">
+				<div class="flex flex-wrap gap-1">
+					<ChannelButtons channels={member.channels} name={member.name} />
 					{@render editStaff(member)}
 					{@render archiveStaff(member)}
 				</div>
@@ -86,9 +90,13 @@
 			<Field label="Jabatan (opsional)" id="jabatan-staf">
 				<Input id="jabatan-staf" name="roleTitle" maxlength={80} />
 			</Field>
-			<Field label="Nomor WhatsApp (opsional)" id="telepon-staf">
+			<Field label="Nomor WhatsApp (opsional)" id="telepon-staf" hint="Contoh: 0812 3456 7890">
 				<Input id="telepon-staf" name="phone" type="tel" inputmode="tel" maxlength={20} />
 			</Field>
+			<Field label="Email (opsional)" id="email-staf">
+				<Input id="email-staf" name="email" type="email" maxlength={254} />
+			</Field>
+			<ChannelFields idPrefix="staf-baru" />
 			<Field label="Catatan (opsional)" id="catatan-staf">
 				<Textarea id="catatan-staf" name="notes" maxlength={1000} rows={3} />
 			</Field>
@@ -131,6 +139,16 @@
 					value={member.phoneE164 ?? ''}
 				/>
 			</Field>
+			<Field label="Email (opsional)" id={`email-${member.id}`}>
+				<Input
+					id={`email-${member.id}`}
+					name="email"
+					type="email"
+					maxlength={254}
+					value={member.email ?? ''}
+				/>
+			</Field>
+			<ChannelFields idPrefix={`staf-${member.id}`} channels={member.channels} />
 			<Field label="Catatan (opsional)" id={`catatan-${member.id}`}>
 				<Textarea
 					id={`catatan-${member.id}`}

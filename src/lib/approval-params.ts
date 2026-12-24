@@ -5,8 +5,21 @@ const maxLong = 5000;
 const maxPreviewItems = 3;
 
 const sendLabels: Record<string, Record<string, string>> = {
-	'gmail.send': { to: 'Kepada', cc: 'Cc', subject: 'Subjek', body: 'Isi email' },
-	'whatsapp.send': { toNumber: 'Nomor tujuan', message: 'Isi pesan', phoneNumberId: 'ID nomor' }
+	'gmail.send': {
+		to: 'Kepada',
+		contactId: 'Kontak (ID)',
+		channelId: 'Kanal (ID)',
+		cc: 'Cc',
+		subject: 'Subjek',
+		body: 'Isi email'
+	},
+	'whatsapp.send': {
+		toNumber: 'Nomor tujuan',
+		contactId: 'Kontak (ID)',
+		channelId: 'Kanal (ID)',
+		message: 'Isi pesan',
+		phoneNumberId: 'ID nomor'
+	}
 };
 
 const longKeys = new Set(['body', 'message']);

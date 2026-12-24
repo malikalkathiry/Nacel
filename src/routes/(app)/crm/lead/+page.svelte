@@ -7,11 +7,13 @@
 	import ActionSheet from '#lib/components/forms/ActionSheet.svelte';
 	import Field from '#lib/components/forms/Field.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
-	import DesignServiceIcon from '#lib/components/koneksi/DesignServiceIcon.svelte';
+	import ChannelButtons from '#lib/components/contacts/ChannelButtons.svelte';
+	import ChannelFields from '#lib/components/contacts/ChannelFields.svelte';
+	import SourceSelect from '#lib/components/contacts/SourceSelect.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
+	import { sourceLabel } from '#lib/contact-channels.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -54,26 +56,13 @@
 						<div class="flex min-w-0 flex-col gap-0.5">
 							<span class="font-medium">{lead.name}</span>
 							<span class="text-xs text-muted-foreground">
-								{[lead.businessName, lead.phoneE164, lead.email, lead.source]
+								{[lead.businessName, lead.phoneE164, lead.email, sourceLabel(lead.source)]
 									.filter(Boolean)
 									.join(' · ') || 'Tanpa detail'}
 							</span>
 						</div>
 						<div class="flex flex-wrap gap-1">
-							{#if lead.phoneE164}
-								{@const waDigits = lead.phoneE164.replace(/\D/g, '')}
-								<Button
-									href={`https://wa.me/${waDigits}`}
-									target="_blank"
-									rel="noopener noreferrer"
-									variant="ghost"
-									size="sm"
-									class="h-11"
-								>
-									<DesignServiceIcon service="whatsapp" class="size-4" />
-									Chat WA
-								</Button>
-							{/if}
+							<ChannelButtons channels={lead.channels} name={lead.name} />
 							{@render changeStatus(lead)}
 							{@render convertLead(lead)}
 						</div>
@@ -106,9 +95,8 @@
 			<Field label="Email (opsional)" id="email-lead">
 				<Input id="email-lead" name="email" type="email" maxlength={254} />
 			</Field>
-			<Field label="Sumber (opsional)" id="sumber-lead" hint="Contoh: Instagram, pameran.">
-				<Input id="sumber-lead" name="source" maxlength={80} />
-			</Field>
+			<ChannelFields idPrefix="lead-baru" />
+			<SourceSelect id="sumber-lead" />
 			<Field label="Catatan (opsional)" id="catatan-lead">
 				<Textarea id="catatan-lead" name="notes" maxlength={1000} rows={3} />
 			</Field>

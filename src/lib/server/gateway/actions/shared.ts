@@ -1,5 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { contactSources } from '../../../contact-channels.js';
 import type { Database } from '../../db/context.js';
 import { stockLocations } from '../../db/schema.js';
 import { ActionError, type ActionContext, type ActionDefinition } from '../types.js';
@@ -16,6 +17,18 @@ export const signedQuantity = z
 	.regex(/^-?\d{1,11}(\.\d{1,3})?$/)
 	.refine((value) => Number(value) !== 0);
 export const phoneE164 = z.string().regex(/^\+[1-9]\d{6,14}$/);
+export const socialHandle = z
+	.string()
+	.trim()
+	.regex(/^@?[A-Za-z0-9._-]{1,60}$/);
+export const contactSource = z.enum(contactSources);
+export const extraChannelFields = {
+	telepon: phoneE164.nullable().optional(),
+	instagram: socialHandle.nullable().optional(),
+	facebook: socialHandle.nullable().optional(),
+	threads: socialHandle.nullable().optional(),
+	tiktok: socialHandle.nullable().optional()
+};
 
 export function invalidFields(error: z.ZodError) {
 	const fieldOf = ({ path }: z.core.$ZodIssue) =>

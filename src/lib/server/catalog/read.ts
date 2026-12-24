@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, ilike, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { channelsOf } from '../channels.js';
 import type { Database } from '../db/context.js';
 import {
 	contacts,
@@ -105,7 +106,8 @@ export async function listContacts(db: Database, search = '', archived = false) 
 			notes: contacts.notes,
 			organizationId: contacts.organizationId,
 			organizationName: organizations.name,
-			version: contacts.version
+			version: contacts.version,
+			channels: channelsOf('contacts')
 		})
 		.from(contacts)
 		.leftJoin(
@@ -124,7 +126,8 @@ export async function listContacts(db: Database, search = '', archived = false) 
 							ilike(contacts.businessName, pattern),
 							ilike(contacts.phoneE164, pattern),
 							phoneTerm ? ilike(contacts.phoneE164, `%${escapeLike(phoneTerm)}%`) : undefined,
-							ilike(contacts.email, pattern)
+							ilike(contacts.email, pattern),
+							sql`EXISTS (SELECT 1 FROM contact_identities ci WHERE ci.workspace_id = ${contacts.workspaceId} AND ci.contact_id = ${contacts.id} AND ci.handle ILIKE ${pattern})`
 						)
 					: undefined
 			)
@@ -151,7 +154,8 @@ export async function listLeads(db: Database) {
 			source: leads.source,
 			notes: leads.notes,
 			status: leads.status,
-			version: leads.version
+			version: leads.version,
+			channels: channelsOf('leads')
 		})
 		.from(leads)
 		.where(isNull(leads.convertedContactId))
@@ -214,7 +218,8 @@ export async function listSuppliers(db: Database) {
 			name: suppliers.name,
 			phoneE164: suppliers.phoneE164,
 			email: suppliers.email,
-			leadTimeDays: suppliers.leadTimeDays
+			leadTimeDays: suppliers.leadTimeDays,
+			channels: channelsOf('suppliers')
 		})
 		.from(suppliers)
 		.where(isNull(suppliers.archivedAt))

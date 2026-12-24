@@ -10,6 +10,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
+	import { channelKindLabels, channelKinds, personChannelKinds } from '#lib/contact-channels.js';
 	import { formatRupiah } from '#lib/format.js';
 	import { salesChannelLabels, salesChannels } from '#lib/sales/orders.js';
 	import type { PageProps } from './$types';
@@ -22,6 +23,8 @@
 	let contactId = $state('');
 	let buyerName = $state('');
 	let buyerPhone = $state('');
+	let buyerHandle = $state('');
+	let buyerHandleKind = $state('');
 	let rows = $state<Row[]>([{ key: 0, productId: '', qty: '1', price: '' }]);
 
 	const subtotal = (row: Row) =>
@@ -38,7 +41,22 @@
 		const contact = data.contacts.find((c) => c.id === contactId);
 		if (!contact) return;
 		if (!buyerName) buyerName = contact.name;
-		if (!buyerPhone && contact.phoneE164) buyerPhone = contact.phoneE164;
+		const verified = contact.channels.filter((item) => item.verified);
+		const phone =
+			verified.find((item) => item.kind === 'whatsapp' && item.primary) ??
+			verified.find((item) => item.kind === 'telepon');
+		if (!buyerPhone) buyerPhone = phone?.value ?? contact.phoneE164 ?? '';
+		const handle =
+			verified.find((item) => item.kind === channel) ??
+			verified.find(
+				(item) =>
+					personChannelKinds.includes(item.kind as never) &&
+					!['whatsapp', 'telepon', 'email'].includes(item.kind)
+			);
+		if (!buyerHandle && handle) {
+			buyerHandle = handle.value;
+			buyerHandleKind = handle.kind === channel ? '' : handle.kind;
+		}
 	};
 
 	const back = () => goto(resolve('/(app)/penjualan'));
@@ -109,7 +127,7 @@
 					</Field>
 				{/if}
 
-				<div class="grid gap-3 md:grid-cols-3">
+				<div class="grid gap-3 md:grid-cols-2">
 					<Field label="Nama pembeli" id="so-pembeli">
 						<Input
 							id="so-pembeli"
@@ -119,11 +137,25 @@
 							bind:value={buyerName}
 						/>
 					</Field>
-					<Field label="Telepon pembeli (opsional)" id="so-telp">
-						<Input id="so-telp" name="buyerPhone" maxlength={32} bind:value={buyerPhone} />
+					<Field label="Nomor HP pembeli (opsional)" id="so-telp">
+						<Input
+							id="so-telp"
+							name="buyerPhone"
+							type="tel"
+							maxlength={32}
+							bind:value={buyerPhone}
+						/>
 					</Field>
-					<Field label="Handle kanal (opsional)" id="so-handle">
-						<Input id="so-handle" name="buyerHandle" maxlength={120} />
+					<Field label="Jenis akun pembeli" id="so-jenis-handle">
+						<Select id="so-jenis-handle" name="buyerHandleKind" bind:value={buyerHandleKind}>
+							<option value="">Sama dengan kanal ({salesChannelLabels[channel as never]})</option>
+							{#each channelKinds as kind (kind)}
+								<option value={kind}>{channelKindLabels[kind]}</option>
+							{/each}
+						</Select>
+					</Field>
+					<Field label="Akun pembeli (opsional)" id="so-handle" hint="Nama pengguna di kanal itu.">
+						<Input id="so-handle" name="buyerHandle" maxlength={120} bind:value={buyerHandle} />
 					</Field>
 				</div>
 

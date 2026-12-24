@@ -210,7 +210,7 @@
 									{/each}
 								</Select>
 							</Field>
-							<Field label="Telepon pembeli" id="map-phone">
+							<Field label="Nomor HP pembeli" id="map-phone">
 								<Select id="map-phone" name="colBuyerPhone" bind:value={mapping.buyerPhone}>
 									<option value="">— Opsional —</option>
 									{#each headers as header (header)}
@@ -218,7 +218,7 @@
 									{/each}
 								</Select>
 							</Field>
-							<Field label="Handle / username" id="map-handle">
+							<Field label="Akun pembeli di kanal ini" id="map-handle">
 								<Select id="map-handle" name="colBuyerHandle" bind:value={mapping.buyerHandle}>
 									<option value="">— Opsional —</option>
 									{#each headers as header (header)}

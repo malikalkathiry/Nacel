@@ -1,6 +1,12 @@
 import { handleCatalogImportAction } from '#lib/server/catalog/import-action.js';
 import { listProducts, listSupplierPrices, listSuppliers } from '#lib/server/catalog/read.js';
-import { handleUserForm, normalizePhone, parseRupiah } from '#lib/server/gateway/form.js';
+import {
+	channelParams,
+	handleUserForm,
+	normalizePhone,
+	parseRupiah,
+	withoutPersonInputs
+} from '#lib/server/gateway/form.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => ({
@@ -25,7 +31,8 @@ export const actions: Actions = {
 			event,
 			'supplier.create',
 			({ phone, leadTimeDays, ...rest }) => ({
-				...rest,
+				...withoutPersonInputs(rest),
+				...channelParams(rest),
 				...(phone ? { phoneE164: normalizePhone(phone) } : {}),
 				...(leadTimeDays ? { leadTimeDays: Number(leadTimeDays) } : {})
 			}),

@@ -13,9 +13,18 @@ import {
 	shiftDate,
 	shiftsOverlap
 } from '../../../shift/times.js';
+import { setPrimaryChannels, splitChannels } from '../../channels.js';
 import { shiftAssignments, shiftTypes, staffMembers } from '../../db/schema.js';
 import { ActionError, type ActionDefinition } from '../types.js';
-import { define, nullableText, optionalText, phoneE164, provenance, text } from './shared.js';
+import {
+	define,
+	extraChannelFields,
+	nullableText,
+	optionalText,
+	phoneE164,
+	provenance,
+	text
+} from './shared.js';
 
 const staffCreate = define({
 	type: 'staff.create',
@@ -24,8 +33,10 @@ const staffCreate = define({
 		.object({
 			name: text(120),
 			phoneE164: phoneE164.optional(),
+			email: z.email().max(254).optional(),
 			roleTitle: optionalText(80),
-			notes: optionalText(1000)
+			notes: optionalText(1000),
+			...extraChannelFields
 		})
 		.strict(),
 	describe: (params) => ({
@@ -33,10 +44,21 @@ const staffCreate = define({
 		impacts: ['Membuat satu data staf baru. Bisa diarsipkan lagi.']
 	}),
 	execute: async (db, params, context) => {
+		const { fields, channels } = splitChannels(params);
 		const [row] = await db
 			.insert(staffMembers)
-			.values({ workspaceId: context.workspaceId, ...params, ...provenance(context) })
+			.values({ workspaceId: context.workspaceId, ...fields, ...provenance(context) })
 			.returning({ id: staffMembers.id, name: staffMembers.name, version: staffMembers.version });
+		await setPrimaryChannels(
+			db,
+			context,
+			{ staffId: row.id },
+			{
+				whatsapp: fields.phoneE164,
+				email: fields.email,
+				...channels
+			}
+		);
 		return { entityType: 'staff_member', entityId: row.id, before: null, after: row };
 	}
 });
@@ -50,8 +72,10 @@ const staffUpdate = define({
 			version: z.number().int().min(1),
 			name: text(120).optional(),
 			phoneE164: phoneE164.nullable().optional(),
+			email: z.email().max(254).nullable().optional(),
 			roleTitle: nullableText(80),
-			notes: nullableText(1000)
+			notes: nullableText(1000),
+			...extraChannelFields
 		})
 		.strict(),
 	baseTargets: (params) => [{ table: 'staff_members', id: params.staffId }],
@@ -66,7 +90,8 @@ const staffUpdate = define({
 		};
 	},
 	execute: async (db, params, context) => {
-		const { staffId, version, ...changes } = params;
+		const { staffId, version, ...rest } = params;
+		const { fields: changes, channels } = splitChannels(rest);
 		const [before] = await db
 			.select({ version: staffMembers.version, archivedAt: staffMembers.archivedAt })
 			.from(staffMembers)
@@ -82,11 +107,21 @@ const staffUpdate = define({
 			.update(staffMembers)
 			.set({ ...patch, version: sql`${staffMembers.version} + 1`, updatedAt: sql`now()` })
 			.where(and(eq(staffMembers.workspaceId, context.workspaceId), eq(staffMembers.id, staffId)));
+		await setPrimaryChannels(
+			db,
+			context,
+			{ staffId },
+			{
+				whatsapp: changes.phoneE164,
+				email: changes.email,
+				...channels
+			}
+		);
 		return {
 			entityType: 'staff_member',
 			entityId: staffId,
 			before: { version },
-			after: { version: version + 1, changed: Object.keys(patch) }
+			after: { version: version + 1, changed: [...Object.keys(patch), ...Object.keys(channels)] }
 		};
 	}
 });

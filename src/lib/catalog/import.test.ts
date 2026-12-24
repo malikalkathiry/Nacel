@@ -78,7 +78,8 @@ describe('impor CSV katalog (parser, pemetaan, dan pencegahan formula injection)
 		const parsed = parseDelimitedText(SUPPLIER_CSV_TEMPLATE);
 		const map = suggestSupplierColumnMapping(parsed.headers);
 		expect(map.name).toBe('Nama Pemasok');
-		expect(map.phone).toBe('Telepon');
+		expect(map.phone).toBe('Nomor WhatsApp');
+		expect(map.instagram).toBe('Instagram');
 
 		const rows = parseSupplierImportRows(parsed, map, new Set(['cv teh nusantara']));
 		expect(rows[0]).toMatchObject({
@@ -86,9 +87,16 @@ describe('impor CSV katalog (parser, pemetaan, dan pencegahan formula injection)
 			data: {
 				name: 'PT Sumber Kopi',
 				phoneE164: '+6281234567890',
-				leadTimeDays: 3
+				leadTimeDays: 3,
+				instagram: 'sumberkopi',
+				tiktok: null
 			}
 		});
-		expect(rows[1].status).toBe('duplikat');
+		expect(rows[1]).toMatchObject({ status: 'duplikat', data: { tiktok: 'tehnusantara' } });
+
+		const bad = parseDelimitedText('Nama Pemasok,Instagram\nPT Salah,toko kopi!\n');
+		expect(
+			parseSupplierImportRows(bad, suggestSupplierColumnMapping(bad.headers))[0]
+		).toMatchObject({ status: 'galat', error: expect.stringContaining('Instagram') as unknown });
 	});
 });

@@ -78,7 +78,11 @@
 		email: '',
 		address: '',
 		leadTimeDays: '',
-		notes: ''
+		notes: '',
+		instagram: '',
+		facebook: '',
+		threads: '',
+		tiktok: ''
 	});
 
 	const existingSet = $derived(new Set(existingKeys.map((k) => k.trim().toLowerCase())));
@@ -273,7 +277,7 @@
 					value={csvText}
 					placeholder={mode === 'products'
 						? 'SKU,Nama Produk,Satuan,Harga Jual,Stok Awal\nKP-001,Kopi Susu,pcs,18000,10'
-						: 'Nama Pemasok,Telepon,Email\nPT Sumber Kopi,081234567890,order@sumber.id'}
+						: 'Nama Pemasok,Nomor WhatsApp,Email,Instagram\nPT Sumber Kopi,081234567890,order@sumber.id,sumberkopi'}
 					oninput={(e: Event & { currentTarget: HTMLTextAreaElement }) =>
 						applyCsvContent(fileName || 'tempel.csv', e.currentTarget.value)}
 				/>
@@ -315,7 +319,7 @@
 						</div>
 					{:else}
 						<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-							{#each [['name', 'Nama pemasok *'], ['phone', 'Telepon'], ['email', 'Email'], ['address', 'Alamat'], ['leadTimeDays', 'Lama kirim (hari)'], ['notes', 'Catatan']] as [fieldKey, fieldLabel] (fieldKey)}
+							{#each [['name', 'Nama pemasok *'], ['phone', 'Nomor WhatsApp'], ['email', 'Email'], ['instagram', 'Instagram'], ['facebook', 'Facebook'], ['threads', 'Threads'], ['tiktok', 'TikTok'], ['address', 'Alamat'], ['leadTimeDays', 'Lama kirim (hari)'], ['notes', 'Catatan']] as [fieldKey, fieldLabel] (fieldKey)}
 								<label class="flex flex-col gap-1 text-xs">
 									<span class="text-muted-foreground">{fieldLabel}</span>
 									<Select bind:value={supplierMap[fieldKey as keyof SupplierColumnMapping]}>
