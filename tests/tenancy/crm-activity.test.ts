@@ -224,7 +224,7 @@ describe('percakapan netral kanal', () => {
 				{
 					actionType: 'crm_message.receive',
 					params,
-					idempotencyKey: `inbound:${params.channel}:${params.externalId}`
+					idempotencyKey: `inbound:${String(params.channel)}:${String(params.externalId)}`
 				}
 			)
 		);
