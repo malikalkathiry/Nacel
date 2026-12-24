@@ -12,7 +12,8 @@ Prinsip desain dan warna tema ada di tool `get_design_guide` (sumber tunggal; ja
 1. Panggil `get_design_guide` sekali, pilih satu tema yang cocok dengan jenis usaha dan suasana brief. Pakai hanya warna dan font tema itu kecuali pengguna meminta lain.
 2. Satu poster = satu `submit_proposal` `studio.create_design` (buat, susun layer, dan render PNG sekaligus). Jangan membuat poster ganda dalam satu run.
 3. Edit poster yang ada: `studio.apply_ops` dengan `posterId` dan `expectedVersion` dari `list_posters`. Perhalus yang ada, jangan menambah elemen baru kecuali diminta.
-4. Jawab dengan hasilnya, bukan nama tool atau ID.
+4. Bila hasil `studio.create_design` atau `studio.apply_ops` memuat `peringatanTataLetak` (layer menimpa teks, teks terpotong atau keluar kanvas), perbaiki SEKALI dengan `studio.apply_ops` pada `posterId` itu, kecuali pemilik memang meminta tumpang tindih itu. Jangan membuat desain baru.
+5. Jawab dengan hasilnya, bukan nama tool atau ID.
 
 ## Prinsip singkat
 

@@ -16,6 +16,7 @@ import {
 	type StudioScene
 } from '../../../studio/scene.js';
 import { convertLegacyPosterToScene } from '../../../studio/convert.js';
+import { checkSceneLayout } from '../../../studio/layout-check.js';
 import {
 	findTemplate,
 	invalidSlotKeys,
@@ -640,17 +641,20 @@ const studioCreateDesign = define({
 				version: posters.version,
 				status: posters.status
 			});
+		const warnings = checkSceneLayout(scene);
 		return {
 			entityType: 'poster',
 			entityId: row.id,
 			before: null,
 			after: {
+				posterId: row.id,
 				title: row.title,
 				version: row.version,
 				status: row.status,
 				width: scene.width,
 				height: scene.height,
-				layerCount: scene.layers.length
+				layerCount: scene.layers.length,
+				...(warnings.length > 0 ? { warnings } : {})
 			}
 		};
 	}
@@ -718,6 +722,7 @@ const studioApplyOps = define({
 		requireAgentPricesFromProducts(context, row.scene, applied.scene);
 		await validateSceneAssetsInDb(db, context.workspaceId, applied.scene);
 
+		const warnings = checkSceneLayout(applied.scene);
 		if (row.status === 'disetujui') {
 			const nextTitle = params.title ?? row.title;
 			const [revision] = await db
@@ -743,7 +748,8 @@ const studioApplyOps = define({
 					revisionOf: row.id,
 					title: revision.title,
 					status: 'draf',
-					version: revision.version
+					version: revision.version,
+					...(warnings.length > 0 ? { warnings } : {})
 				}
 			};
 		}
@@ -769,9 +775,11 @@ const studioApplyOps = define({
 			entityId: row.id,
 			before: { version: row.version, status: row.status },
 			after: {
+				posterId: row.id,
 				version: nextVersion,
 				status: params.autoRender ? 'antre' : 'draf',
-				layerCount: applied.scene.layers.length
+				layerCount: applied.scene.layers.length,
+				...(warnings.length > 0 ? { warnings } : {})
 			}
 		};
 	}

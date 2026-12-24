@@ -108,6 +108,7 @@ export const designPrinciples = [
 	'Satu titik fokus yang jelas paling besar; ukuran judul, harga, dan teks pendukung harus jelas berjenjang.',
 	'Maksimal dua keluarga huruf: heading tema untuk judul dan harga, body tema untuk teks pendukung.',
 	'Ruang kosong itu disengaja: margin minimal 80px, jarak antarblok minimal 32px, tidak ada layer yang bertumpuk tak sengaja atau keluar kanvas.',
+	'Hiasan (cincin, lingkaran, garis) ditaruh di ruang kosong atau di bawah teks dan tidak memotong huruf; hasil studio memperingatkan layer yang menimpa teks, teks terpotong, atau keluar kanvas, jadi baca peringatannya.',
 	'Kontras teks tinggi: teks warna text tema di atas background tema, atau teks terang di atas blok gelap; jangan teks di atas warna yang mirip.',
 	'Bentuk geometris rapi dan berulang (garis, lingkaran, blok, pola grid) lebih baik daripada hiasan acak; ulangi bentuk untuk membangun irama.',
 	'Rujukan ke topik dibuat halus lewat bentuk dan warna, bukan klise (mis. lengkung uap kopi sebagai garis, bukan gambar cangkir kartun).',
