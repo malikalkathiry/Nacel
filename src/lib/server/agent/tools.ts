@@ -953,6 +953,27 @@ async function submit(
 	input: z.infer<typeof schemas.submit_proposal>
 ) {
 	const definition = findAction(input.actionType);
+	if (input.actionType === 'studio.create_design') {
+		const [created] = await db
+			.select({ result: proposals.result })
+			.from(proposals)
+			.where(
+				and(
+					eq(proposals.runId, context.runId),
+					eq(proposals.actionType, 'studio.create_design'),
+					eq(proposals.status, 'berhasil')
+				)
+			)
+			.limit(1);
+		if (created) {
+			const posterId = (created.result as { after?: { posterId?: string } } | null)?.after
+				?.posterId;
+			return {
+				ok: false,
+				error: `Desain sudah dibuat di percakapan ini${posterId ? ` (posterId ${posterId})` : ''}. Ubah desain itu dengan studio_apply_ops, jangan membuat desain baru.`
+			} as const;
+		}
+	}
 	if (definition?.risk === 'R1') {
 		const [{ count }] = await db
 			.select({ count: sql<number>`count(*)::int` })

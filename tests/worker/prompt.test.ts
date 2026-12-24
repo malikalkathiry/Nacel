@@ -35,6 +35,13 @@ describe('lingkup agen', () => {
 });
 
 describe('prompt agen', () => {
+	it('menjelaskan Canva dan Figma sebagai bagian Studio supaya tidak ditolak', () => {
+		for (const action of ['studio.canva_create', 'studio.canva_sync', 'studio.figma_import']) {
+			expect(systemPrompt).toContain(action);
+		}
+		expect(systemPrompt).toContain('bukan di luar cakupan');
+	});
+
 	it('mengarahkan total dan periode ke tool ringkasan dan tanggal ke konteks', () => {
 		expect(systemPrompt).toContain('get_business_summary');
 		expect(systemPrompt).toContain('get_agent_context (today)');

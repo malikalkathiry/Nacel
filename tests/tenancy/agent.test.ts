@@ -29,6 +29,7 @@ import {
 	contacts,
 	deals,
 	leads,
+	posters,
 	products,
 	proposals,
 	salesImportBatches,
@@ -862,6 +863,19 @@ describe('Tool API', () => {
 		});
 		expect(restored.data.status).toBe('berhasil');
 		expect((await call('list_products', {})).data).toHaveLength(2);
+	});
+
+	it('agen tidak membuat desain kedua di run yang sama', async () => {
+		const t = await tenant('desain-ganda');
+		const { token } = await t.start();
+		const params = { title: 'Promo Satu', templateKey: 'promo-feed' };
+		const first = await t.tool(token, 'studio_create_design', params);
+		expect((first.body as { ok: boolean }).ok).toBe(true);
+		const second = await t.tool(token, 'studio_create_design', { ...params, title: 'Promo Dua' });
+		expect(second.body).toMatchObject({ ok: false });
+		expect((second.body as { error: string }).error).toContain('studio_apply_ops');
+		const rows = await t.run((db) => db.select({ id: posters.id }).from(posters));
+		expect(rows).toHaveLength(1);
 	});
 
 	it('aksi otomatis R1 dibatasi per run', async () => {
