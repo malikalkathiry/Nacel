@@ -307,6 +307,8 @@ describe('A5: run yang membaca konten luar', () => {
 				'catalog.import_suppliers',
 				'contact.archive',
 				'contact_identity.unlink',
+				'crm_conversation.set_status',
+				'crm_task.set_status',
 				'lead.set_status',
 				'organization.archive',
 				'product.archive',

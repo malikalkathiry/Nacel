@@ -46,7 +46,9 @@ export type BaseTarget = {
 		| 'cash_import_batches'
 		| 'cash_reconciliations'
 		| 'social_channels'
-		| 'social_posts';
+		| 'social_posts'
+		| 'crm_tasks'
+		| 'crm_conversations';
 	id: string;
 };
 

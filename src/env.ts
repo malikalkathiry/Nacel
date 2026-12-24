@@ -6,6 +6,7 @@ export const variables = defineEnvVars({
 	RATE_LIMIT_PEPPER: { schema: (value) => value },
 	AGENT_GLOBAL_ENABLED: { schema: (value) => value !== 'false' },
 	AGENT_TOOL_KEY: { schema: (value) => value },
+	CRM_INBOUND_KEY: { schema: (value) => value },
 	AGENT_DAILY_LIMIT_WORKSPACE: { schema: (value) => Number(value) || 40 },
 	AGENT_DAILY_LIMIT_GLOBAL: { schema: (value) => Number(value) || 300 },
 	SECRETS_KEY: { schema: (value) => value },

@@ -10,7 +10,9 @@
 		{ href: resolve('/(app)/crm'), label: 'Kontak' },
 		{ href: resolve('/(app)/crm/organisasi'), label: 'Organisasi' },
 		{ href: resolve('/(app)/crm/lead'), label: 'Lead' },
-		{ href: resolve('/(app)/crm/deal'), label: 'Deal' }
+		{ href: resolve('/(app)/crm/deal'), label: 'Deal' },
+		{ href: resolve('/(app)/crm/percakapan'), label: 'Percakapan' },
+		{ href: resolve('/(app)/crm/tugas'), label: 'Tugas' }
 	];
 	const isCurrent = (href: string) =>
 		href === tabs[0].href ? page.url.pathname === href : page.url.pathname.startsWith(href);

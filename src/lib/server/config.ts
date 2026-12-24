@@ -4,6 +4,7 @@ import {
 	AGENT_DAILY_LIMIT_WORKSPACE,
 	AGENT_GLOBAL_ENABLED,
 	AGENT_TOOL_KEY,
+	CRM_INBOUND_KEY,
 	DATABASE_URL,
 	DEMO_LOGIN_ENABLED,
 	RATE_LIMIT_PEPPER,
@@ -50,6 +51,9 @@ export const config = {
 		if (AGENT_TOOL_KEY) return AGENT_TOOL_KEY;
 		if (!dev) throw new Error('AGENT_TOOL_KEY belum diisi');
 		return 'dev-only-tool-key';
+	},
+	get crmInboundKey() {
+		return CRM_INBOUND_KEY?.trim() || null;
 	},
 	get rateLimitPepper() {
 		if (RATE_LIMIT_PEPPER) return RATE_LIMIT_PEPPER;

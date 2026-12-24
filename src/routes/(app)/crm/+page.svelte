@@ -30,7 +30,11 @@
 	emptyDescription="Tambahkan kontak pertamamu, atau minta agen mencatatnya."
 	agentRequest={{ label: 'Minta agen mencatat kontak', prompt: 'Catat kontak baru: ' }}
 	icon={Users}
-	hasData={data.contacts.length > 0 || data.query !== '' || data.archived || data.archivedCount > 0}
+	hasData={data.contacts.length > 0 ||
+		data.query !== '' ||
+		data.tag !== '' ||
+		data.archived ||
+		data.archivedCount > 0}
 >
 	{#snippet actions()}
 		{@render addContact()}
@@ -41,6 +45,7 @@
 
 	<form method="GET" class="flex gap-2" role="search">
 		{#if data.archived}<input type="hidden" name="arsip" value="1" />{/if}
+		{#if data.tag}<input type="hidden" name="tag" value={data.tag} />{/if}
 		<Input
 			name="q"
 			type="search"
@@ -55,6 +60,29 @@
 			Cari
 		</Button>
 	</form>
+
+	{#if data.allTags.length > 0}
+		<nav class="flex flex-wrap items-center gap-1.5" aria-label="Filter tag">
+			<Button
+				variant={data.tag ? 'outline' : 'default'}
+				size="sm"
+				class="h-9 rounded-full"
+				href={resolve('/(app)/crm')}
+			>
+				Semua
+			</Button>
+			{#each data.allTags as tag (tag.name)}
+				<Button
+					variant={data.tag.toLowerCase() === tag.name.toLowerCase() ? 'default' : 'outline'}
+					size="sm"
+					class="h-9 rounded-full"
+					href={`${resolve('/(app)/crm')}?tag=${encodeURIComponent(tag.name)}`}
+				>
+					{tag.name} ({tag.total})
+				</Button>
+			{/each}
+		</nav>
+	{/if}
 
 	<section class="flex flex-col gap-2">
 		<div class="flex flex-wrap items-center justify-between gap-2">
@@ -82,6 +110,8 @@
 					>
 						Hapus pencarian
 					</Button>
+				{:else if data.tag}
+					Tidak ada kontak dengan tag "{data.tag}".
 				{:else if data.archived}
 					Tidak ada kontak yang diarsipkan.
 				{:else}
@@ -93,9 +123,15 @@
 				{#each data.contacts as contact (contact.id)}
 					<li class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
 						<div class="flex min-w-0 flex-col gap-0.5">
-							<span class="font-medium">{contact.name}</span>
+							<a
+								class="font-medium hover:underline"
+								href={resolve('/(app)/crm/kontak/[id]', { id: contact.id })}
+							>
+								{contact.name}
+							</a>
 							<span class="text-xs text-muted-foreground">
 								{[
+									...(data.tags[contact.id] ?? []).map((name) => `#${name}`),
 									contact.businessName,
 									contact.organizationName,
 									contact.phoneE164,

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
 	import Handshake from '@lucide/svelte/icons/handshake';
 	import Plus from '@lucide/svelte/icons/plus';
@@ -55,7 +56,12 @@
 				{#each group.deals as deal (deal.id)}
 					<li class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
 						<div class="flex min-w-0 flex-col gap-0.5">
-							<span class="font-medium">{deal.title}</span>
+							<a
+								class="font-medium hover:underline"
+								href={resolve('/(app)/crm/deal/[id]', { id: deal.id })}
+							>
+								{deal.title}
+							</a>
 							<span class="text-xs text-muted-foreground">
 								{[
 									deal.contactName,

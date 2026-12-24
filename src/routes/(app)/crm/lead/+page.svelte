@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Target from '@lucide/svelte/icons/target';
@@ -54,7 +55,12 @@
 				{#each group.leads as lead (lead.id)}
 					<li class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
 						<div class="flex min-w-0 flex-col gap-0.5">
-							<span class="font-medium">{lead.name}</span>
+							<a
+								class="font-medium hover:underline"
+								href={resolve('/(app)/crm/lead/[id]', { id: lead.id })}
+							>
+								{lead.name}
+							</a>
 							<span class="text-xs text-muted-foreground">
 								{[lead.businessName, lead.phoneE164, lead.email, sourceLabel(lead.source)]
 									.filter(Boolean)

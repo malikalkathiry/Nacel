@@ -10,6 +10,8 @@ import {
 	channelListings,
 	contactIdentities,
 	contacts,
+	crmConversations,
+	crmTasks,
 	deals,
 	organizations,
 	posters,
@@ -79,7 +81,9 @@ const versionTables = {
 	cash_import_batches: cashImportBatches,
 	cash_reconciliations: cashReconciliations,
 	social_channels: socialChannels,
-	social_posts: socialPosts
+	social_posts: socialPosts,
+	crm_tasks: crmTasks,
+	crm_conversations: crmConversations
 };
 
 const duplicateMessages: Record<string, string> = {

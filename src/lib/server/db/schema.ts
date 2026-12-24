@@ -988,3 +988,112 @@ export const automationSettings = pgTable('automation_settings', {
 	digestHour: integer('digest_hour').notNull().default(7),
 	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });
+
+export const crmActivities = pgTable(
+	'crm_activities',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		contactId: uuid('contact_id'),
+		leadId: uuid('lead_id'),
+		dealId: uuid('deal_id'),
+		kind: text('kind').notNull(),
+		direction: text('direction'),
+		body: text('body').notNull(),
+		occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const crmTasks = pgTable(
+	'crm_tasks',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		title: text('title').notNull(),
+		notes: text('notes'),
+		dueDate: date('due_date'),
+		priority: text('priority').notNull().default('sedang'),
+		status: text('status').notNull().default('terbuka'),
+		completedAt: timestamp('completed_at', { withTimezone: true }),
+		contactId: uuid('contact_id'),
+		leadId: uuid('lead_id'),
+		dealId: uuid('deal_id'),
+		version: integer('version').notNull().default(1),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const crmTags = pgTable(
+	'crm_tags',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		name: text('name').notNull(),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const crmTagLinks = pgTable(
+	'crm_tag_links',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		tagId: uuid('tag_id').notNull(),
+		contactId: uuid('contact_id'),
+		leadId: uuid('lead_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const crmConversations = pgTable(
+	'crm_conversations',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		channel: text('channel').notNull(),
+		peer: text('peer').notNull(),
+		peerName: text('peer_name'),
+		status: text('status').notNull().default('terbuka'),
+		lastMessageAt: timestamp('last_message_at', { withTimezone: true }).notNull().defaultNow(),
+		lastDirection: text('last_direction').notNull(),
+		version: integer('version').notNull().default(1),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);
+
+export const crmMessages = pgTable(
+	'crm_messages',
+	{
+		id: uuid('id').notNull().defaultRandom(),
+		workspaceId: uuid('workspace_id').notNull(),
+		conversationId: uuid('conversation_id').notNull(),
+		channel: text('channel').notNull(),
+		direction: text('direction').notNull(),
+		body: text('body').notNull(),
+		source: text('source').notNull(),
+		externalId: text('external_id'),
+		occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+		createdByType: text('created_by_type'),
+		createdById: uuid('created_by_id'),
+		createdByProposalId: uuid('created_by_proposal_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.workspaceId, table.id] })]
+);

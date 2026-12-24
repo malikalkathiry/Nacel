@@ -17,6 +17,10 @@ provides_tools:
   - get_lead
   - list_deals
   - get_deal
+  - list_crm_tasks
+  - list_conversations
+  - get_conversation
+  - get_timeline
   - list_staff
   - list_shift_types
   - list_shifts
