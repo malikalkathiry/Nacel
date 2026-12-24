@@ -139,8 +139,8 @@ describe('otomasi agen', () => {
 		const t = await tenant('auto-stock');
 		await t.run((db) => saveAutomationSettings(db, t.workspaceId, allOn));
 		const product = await t.submit(t.user, 'product.create', { name: 'Kopi', minStock: '5' });
-		const productId = (product.kind === 'executed' &&
-			(product.proposal.result as { entityId: string }).entityId)!;
+		if (product.kind !== 'executed') throw new Error('produk gagal dibuat');
+		const { entityId: productId } = product.proposal.result as { entityId: string };
 		await t.submit(t.user, 'stock.adjust', {
 			productId,
 			qtyDelta: '10',
