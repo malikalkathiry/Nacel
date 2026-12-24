@@ -23,24 +23,9 @@ Node 24 atau lebih baru dan npm. Tes dan pengembangan lokal memakai Postgres 16 
 
 ## Variabel lingkungan
 
-Salin `.env.example` menjadi `.env.local`. Jangan memasukkan rahasia ke repositori.
+Salin `.env.example` menjadi `.env.local`, atau biarkan `npm run db:dev` menulisnya untuk pengembangan lokal. Jangan memasukkan rahasia ke repositori.
 
-| Variabel                                         | Dipakai oleh | Fungsi                                                                                          |
-| ------------------------------------------------ | ------------ | ----------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                   | web          | koneksi Postgres, peran `nacel_app`                                                             |
-| `RATE_LIMIT_PEPPER`                              | web          | rahasia acak untuk hash IP pada pembatas laju                                                   |
-| `DEMO_LOGIN_ENABLED`                             | web          | `true` membuka masuk lewat tautan demo                                                          |
-| `AGENT_GLOBAL_ENABLED`                           | web, worker  | `true` menyalakan agen                                                                          |
-| `AGENT_TOOL_KEY`                                 | web          | sama dengan `NACEL_TOOL_KEY` di Hermes                                                          |
-| `CRM_INBOUND_KEY`                                | web          | kunci untuk `POST /api/crm/inbound` (pesan masuk); kosong berarti titik masuk mati              |
-| `SECRETS_KEY`, `SECRETS_KEY_VERSION`             | web, worker  | kunci brankas (`openssl rand -base64 32`) dan versinya                                          |
-| `WORKER_DATABASE_URL`                            | worker       | koneksi Postgres, peran `nacel_worker`                                                          |
-| `HERMES_API_URL`, `HERMES_API_KEY`               | worker       | alamat dan kunci API Hermes                                                                     |
-| `META_CLIENT_ID`, `META_CLIENT_SECRET`           | web          | OAuth Facebook Login (Page Facebook)                                                            |
-| `INSTAGRAM_CLIENT_ID`, `INSTAGRAM_CLIENT_SECRET` | web          | Instagram App ID & Secret untuk Business Login for Instagram                                    |
-| `THREADS_CLIENT_ID`, `THREADS_CLIENT_SECRET`     | web          | Threads App ID & Secret untuk OAuth Threads API (`THREADS_OAUTH_BASE_URL` opsional untuk tes)   |
-| `TIKTOK_CLIENT_ID`, `TIKTOK_CLIENT_SECRET`       | web          | OAuth TikTok                                                                                    |
-| `ADMIN_DATABASE_URL`, `MIGRATOR_DATABASE_URL`    | migrasi      | pembuatan peran dan penerapan migrasi                                                           |
+Fungsi tiap variabel, siapa yang memakainya (web, worker, atau Hermes), dan nilai bawaannya ada di `docs/deploy.md`, bagian "Variabel lingkungan". Dokumen itu satu-satunya daftar lengkap; tes menjaga agar `.env.example` dan dokumen itu memuat setiap variabel yang dibaca kode.
 
 ## Memulai
 
@@ -61,7 +46,7 @@ npm run check
 npm run build
 ```
 
-Panduan deploy web, worker, dan Hermes ada di `docs/deploy.md`.
+Panduan deploy web, worker, agen Claude Code, dan Hermes ada di `docs/deploy.md`.
 
 ## Contoh penggunaan
 

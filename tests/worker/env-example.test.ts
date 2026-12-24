@@ -15,6 +15,10 @@ const keysIn = (file: string, pattern: RegExp) =>
 	[...read(file).matchAll(pattern)].map((match) => match[1]).filter((key) => !internal.has(key));
 
 describe('docs/deploy.md', () => {
+	it('dihubungkan dari README sebagai daftar variabel lengkap', () => {
+		expect(read('README.md')).toContain('docs/deploy.md');
+	});
+
 	it('menyebut setiap variabel yang tercantum di .env.example', () => {
 		const doc = read('docs/deploy.md');
 		expect([...documented].filter((key) => !doc.includes(`\`${key}\``))).toEqual([]);
