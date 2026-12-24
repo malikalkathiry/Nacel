@@ -92,6 +92,14 @@
 				· Tanggal {dateLabel(order.orderedOn)}
 				{#if order.targetOn}· Target {dateLabel(order.targetOn)}{/if}
 			</p>
+			{#if order.marketplaceStatus || order.trackingNumber}
+				<p class="text-sm text-muted-foreground">
+					Marketplace: {order.marketplaceStatus ?? '—'}
+					{#if order.courier}· Kurir {order.courier}{/if}
+					{#if order.trackingNumber}· Resi {order.trackingNumber}{/if}
+					{#if order.shippedAt}· Dikirim {formatDateTime(order.shippedAt, page.data.timezone)}{/if}
+				</p>
+			{/if}
 		</div>
 
 		<div class="flex flex-wrap gap-2">

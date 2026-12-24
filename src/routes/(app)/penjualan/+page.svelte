@@ -79,6 +79,26 @@
 		{@render create()}
 	{/snippet}
 
+	<p class="rounded-lg border border-dashed px-4 py-3 text-xs text-muted-foreground">
+		{#if data.marketplace.shops.length === 0}
+			Pesanan marketplace masuk lewat impor CSV Seller Center. API resmi Shopee dan TikTok Shop
+			belum tersambung (butuh pendaftaran partner).
+		{:else}
+			{data.marketplace.shops.length} toko marketplace dipetakan, semuanya
+			{data.marketplace.shops.every((shop) => shop.mode === 'simulasi')
+				? 'dalam mode simulasi (belum tersambung)'
+				: 'sesuai status di Koneksi'}. Antrean sinkron keluar: {data.marketplace.shops.reduce(
+				(sum, shop) => sum + (shop.jobs.menunggu ?? 0),
+				0
+			)} menunggu, {data.marketplace.shops.reduce((sum, shop) => sum + (shop.jobs.gagal ?? 0), 0)} gagal.
+			Kejadian butuh pemetaan: {data.marketplace.shops.reduce(
+				(sum, shop) => sum + (shop.events.butuh_pemetaan ?? 0),
+				0
+			)}.
+		{/if}
+		<a href={resolve('/(app)/koneksi')} class="underline underline-offset-4">Buka Koneksi</a>
+	</p>
+
 	<form method="GET" class="flex flex-col gap-3" role="search" onsubmit={onSearchSubmit}>
 		<input type="hidden" name="status" value={statusFilter} />
 		<div class="flex flex-col gap-2 md:flex-row">

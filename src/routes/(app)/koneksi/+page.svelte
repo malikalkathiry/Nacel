@@ -18,6 +18,7 @@
 	import Field from '#lib/components/forms/Field.svelte';
 	import SavedNotice from '#lib/components/forms/SavedNotice.svelte';
 	import Select from '#lib/components/forms/Select.svelte';
+	import MarketplaceAdapters from '#lib/components/koneksi/MarketplaceAdapters.svelte';
 	import SocialConnectDialog from '#lib/components/koneksi/SocialConnectDialog.svelte';
 	import SocialPlatformIcon from '#lib/components/koneksi/SocialPlatformIcon.svelte';
 	import DesignServiceIcon from '#lib/components/koneksi/DesignServiceIcon.svelte';
@@ -633,19 +634,12 @@
 
 					<Separator />
 
-					<div class="flex flex-wrap items-center justify-between gap-2">
-						<div class="flex flex-col gap-0.5">
-							<span class="font-medium">API resmi Shopee · Tokopedia · TikTok Shop</span>
-							<span class="text-xs text-muted-foreground">
-								Belum tersedia · Butuh pendaftaran partner ISV resmi.
-							</span>
-						</div>
-						<span
-							class="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground"
-						>
-							Belum tersedia
-						</span>
-					</div>
+					<MarketplaceAdapters
+						marketplace={data.marketplace}
+						products={data.marketplaceProducts}
+						origin={data.appOrigin}
+						timezone={page.data.timezone}
+					/>
 				</div>
 			</section>
 

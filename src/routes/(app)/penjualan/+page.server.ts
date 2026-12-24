@@ -1,4 +1,6 @@
 import { salesChannels, salesOrderStatuses } from '#lib/sales/orders.js';
+import { config } from '#lib/server/config.js';
+import { marketplaceOverview } from '#lib/server/marketplace/read.js';
 import { listSalesOrdersPage } from '#lib/server/sales/read.js';
 import type { PageServerLoad } from './$types';
 
@@ -17,5 +19,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			status: status === 'semua' ? undefined : status
 		})
 	);
-	return { ...page, query, channel, status };
+	const marketplace = await locals.withWorkspace((db) =>
+		marketplaceOverview(db, config.marketplaceEnv)
+	);
+	return { ...page, query, channel, status, marketplace };
 };
