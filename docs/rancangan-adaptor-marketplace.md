@@ -42,7 +42,7 @@ Penulisan ke ERP, semuanya lewat gerbang dengan aktor `system` dan **tanpa menye
 
 SKU: `model_sku` lalu `item_sku` dicocokkan tanpa beda huruf dengan `products.sku`. Tidak cocok = kejadian `butuh_pemetaan`, tidak ada pesanan setengah jadi, pemilik memetakan lewat `marketplace_item.map`. Tabel SKU kanal milik P11 (migrasi 0060) tidak dipakai; kalau sudah digabung, penyelesai SKU cukup satu fungsi.
 
-Alur keluar: trigger AFTER INSERT pada `stock_movements` memasukkan satu pekerjaan `stok` per (toko, produk) lewat indeks unik parsial pada status `menunggu` (pekerjaan `berjalan` yang macet lebih dari 10 menit dikembalikan ke `menunggu`); nilai stok dibaca saat kirim, bukan saat antre, jadi percobaan ulang tidak mengirim angka basi. Harga lewat `marketplace_sync.trigger`. Toko `simulasi`: pekerjaan berakhir `disimulasikan` dan payload keluar tercatat, tidak ada panggilan jaringan.
+Alur keluar: trigger AFTER INSERT pada `stock_movements` memasukkan satu pekerjaan `stok` per (toko, produk) lewat indeks unik parsial pada status `menunggu` (pekerjaan `berjalan` yang macet lebih dari 10 menit dikembalikan ke `menunggu`); nilai stok dibaca saat kirim, bukan saat antre, jadi percobaan ulang tidak mengirim angka basi. Harga: trigger AFTER UPDATE pada `products.sell_price_idr` memasukkan pekerjaan `harga` untuk toko dengan `sync_price`; `marketplace_sync.trigger` mengantre manual. Toko `simulasi`: pekerjaan berakhir `disimulasikan` dan payload keluar tercatat, tidak ada panggilan jaringan.
 
 Kredensial: kunci partner/app (seluruh aplikasi) di env (`SHOPEE_PARTNER_ID`, `SHOPEE_PARTNER_KEY`, `TIKTOK_APP_KEY`, `TIKTOK_APP_SECRET`, `MARKETPLACE_PUBLIC_ORIGIN`); token per toko di vault (`putSecret`, jenis `marketplace_shop:<id>`), tidak ada rahasia di kolom biasa. Callback OAuth belum dibangun, jadi tidak ada jalan menuju status `tersambung`.
 
@@ -74,6 +74,9 @@ Tidak ada kode yang disalin. Setiap pola yang dipakai ditambahkan ke `NOTICE`. *
 
 ## 6. Risiko dan pertanyaan pemilik
 
+- Kepemilikan toko hanya dibuktikan dengan ID yang diketik: siapa yang memetakan lebih dulu menang. Sebelum go-live, OAuth harus jadi satu-satunya jalan toko berstatus tersambung.
+- Stok yang dikirim = total stok (jumlah `qty_delta`); setelah alokasi stok P11 digabung, stok yang dicadangkan masih ikut diiklankan dan bisa terjual ganda.
+- `marketplace_items` tumpang tindih dengan `channel_listings` P11; pemilik perlu memilih satu.
 - Belum ada callback OAuth atau penyegaran token: tidak ada jalan menuju `tersambung` dari aplikasi, hanya dari basis data.
 - Tanpa kredensial partner tidak ada panggilan nyata yang bisa diuji. Seluruh tes memakai transport tiruan; bentuk TikTok perlu diverifikasi sebelum go-live.
 - Dua migrasi (0060 P11, 0061 ini) dan `schema.ts` diubah paralel; konflik gabung kecil kemungkinannya karena blok ditambah di akhir.

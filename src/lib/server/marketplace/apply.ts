@@ -60,7 +60,7 @@ export function applyMarketplaceOrder(pool: pg.Pool, input: ApplyInput): Promise
 							rawStatus: 'resi',
 							courier: null,
 							trackingNumber: input.trackingNumber.slice(0, 120),
-							shipped: true,
+							shipped: false,
 							items: []
 						}
 					})

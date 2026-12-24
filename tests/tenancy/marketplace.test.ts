@@ -273,8 +273,51 @@ describe('adaptor marketplace dari webhook sampai resi', () => {
 			[a.workspaceId, orderId]
 		);
 		expect(shipped[0].tracking_number).toBe('SPXID0123456789');
-		expect(shipped[0].shipped_at).not.toBeNull();
+		expect(shipped[0].shipped_at).toBeNull();
 		expect(await a.count('marketplace_tracking_events')).toBe(1);
+
+		seed.orders[orderSn] = shopeeOrderDetail({
+			orderSn,
+			status: 'SHIPPED',
+			buyerName: 'Budi Uji',
+			createTime: 1660123000,
+			lines: [kaos]
+		});
+		await receive(
+			shopeeOrderStatusPush({ shopId, orderSn, status: 'SHIPPED', updateTime: 1660123900 })
+		);
+		await runMarketplacePass(deps, a.workspaceId);
+		const picked = await q<{ shipped_at: Date | null; marketplace_status: string }>(
+			'SELECT shipped_at, marketplace_status FROM sales_orders WHERE id = $1',
+			[orderId]
+		);
+		expect(picked[0].shipped_at).not.toBeNull();
+		expect(picked[0].marketplace_status).toBe('SHIPPED');
+
+		a.idOf(
+			await a.submit('marketplace_shop.set_sync', {
+				shopId: shop,
+				syncStock: true,
+				syncPrice: true
+			})
+		);
+		a.idOf(await a.submit('product.set_price', { productId, sellPriceIdr: 55000 }));
+		a.idOf(await a.submit('product.set_price', { productId, sellPriceIdr: 60000 }));
+		expect(await a.count('marketplace_sync_jobs', "kind = 'harga' AND status = 'menunggu'")).toBe(
+			1
+		);
+		await runMarketplacePass(deps, a.workspaceId);
+		const priced = await q<{ status: string; sent_value: string }>(
+			"SELECT status, sent_value FROM marketplace_sync_jobs WHERE workspace_id = $1 AND kind = 'harga'",
+			[a.workspaceId]
+		);
+		expect(priced).toHaveLength(1);
+		expect(priced[0].status).toBe('disimulasikan');
+		expect(Number(priced[0].sent_value)).toBe(60000);
+		const priceCall = simulation.calls.find((call) => call.url.includes('/product/update_price'));
+		expect(JSON.parse(priceCall!.body!)).toMatchObject({
+			price_list: [{ model_id: 0, original_price: 60000 }]
+		});
 
 		seed.orders[orderSn] = shopeeOrderDetail({
 			orderSn,

@@ -210,13 +210,40 @@ $$;
 CREATE TRIGGER stock_movements_marketplace_sync AFTER INSERT ON stock_movements
   FOR EACH ROW EXECUTE FUNCTION enqueue_marketplace_stock_sync();
 
+CREATE FUNCTION enqueue_marketplace_price_sync() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  -- A failure here must never block the price write that fired it.
+  BEGIN
+    INSERT INTO marketplace_sync_jobs (workspace_id, shop_id, product_id, kind)
+    SELECT DISTINCT i.workspace_id, i.shop_id, i.product_id, 'harga'
+    FROM marketplace_items i
+    JOIN marketplace_shops s ON s.workspace_id = i.workspace_id AND s.id = i.shop_id
+    WHERE i.workspace_id = NEW.workspace_id AND i.product_id = NEW.id AND s.sync_price
+    ON CONFLICT (workspace_id, shop_id, product_id, kind) WHERE status = 'menunggu'
+    DO NOTHING;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'enqueue_marketplace_price_sync: %', SQLERRM;
+  END;
+  RETURN NULL;
+END
+$$;
+
+CREATE TRIGGER products_marketplace_price_sync AFTER UPDATE OF sell_price_idr ON products
+  FOR EACH ROW WHEN (OLD.sell_price_idr IS DISTINCT FROM NEW.sell_price_idr)
+  EXECUTE FUNCTION enqueue_marketplace_price_sync();
+
 ALTER FUNCTION resolve_marketplace_shop(text, text) OWNER TO nacel_gate;
 ALTER FUNCTION list_marketplace_workspaces() OWNER TO nacel_gate;
 ALTER FUNCTION enqueue_marketplace_stock_sync() OWNER TO nacel_gate;
+ALTER FUNCTION enqueue_marketplace_price_sync() OWNER TO nacel_gate;
 
 REVOKE ALL ON FUNCTION resolve_marketplace_shop(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION list_marketplace_workspaces() FROM PUBLIC;
 REVOKE ALL ON FUNCTION enqueue_marketplace_stock_sync() FROM PUBLIC;
+REVOKE ALL ON FUNCTION enqueue_marketplace_price_sync() FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION resolve_marketplace_shop(text, text) TO nacel_app;
 GRANT EXECUTE ON FUNCTION list_marketplace_workspaces() TO nacel_worker;
