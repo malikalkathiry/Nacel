@@ -1,5 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { medsosOAuthSecretKind } from '../../src/lib/medsos/posts.ts';
 import { config } from '../../src/lib/server/config.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { submitProposal } from '../../src/lib/server/gateway/service.ts';
@@ -8,6 +10,8 @@ import {
 	publishClaimedPost,
 	publishSocialPost
 } from '../../src/lib/server/medsos/publish.ts';
+import { createSecretsKeyRing } from '../../src/lib/server/vault/crypto.ts';
+import { putSecret } from '../../src/lib/server/vault/index.ts';
 import { useDatabase } from '../support/database.ts';
 
 const composio = vi.hoisted(() => vi.fn());
@@ -130,10 +134,11 @@ async function readPost(postId: string) {
 		channel_id: string;
 		status: string;
 		external_id: string | null;
+		provider_post_id: string | null;
 		error_reason: string | null;
 		published_at: Date | null;
 	}>(
-		'SELECT channel_id, status, external_id, error_reason, published_at FROM social_post_targets WHERE post_id = $1',
+		'SELECT channel_id, status, external_id, provider_post_id, error_reason, published_at FROM social_post_targets WHERE post_id = $1',
 		[postId]
 	);
 	return {
@@ -146,7 +151,14 @@ function composioHappyPath(slug: string) {
 	if (slug === 'FACEBOOK_CREATE_PHOTO_POST') {
 		return { ok: true, status: 200, data: { data: { id: 'photo-1', post_id: 'page_post-1' } } };
 	}
-	if (slug === 'INSTAGRAM_CREATE_MEDIA_CONTAINER') {
+	if (slug === 'INSTAGRAM_GET_USER_INFO') {
+		return {
+			ok: true,
+			status: 200,
+			data: { data: { id: 'app-scoped-1', user_id: '17841400008460056' } }
+		};
+	}
+	if (slug === 'INSTAGRAM_POST_IG_USER_MEDIA') {
 		return { ok: true, status: 200, data: { data: { id: 'container-9' } } };
 	}
 	return { ok: true, status: 200, data: { data: { id: 'media-777' } } };
@@ -158,7 +170,7 @@ function zernioResponse(status: number, body: unknown) {
 
 const zernioPublished = (platform: string, id: string) =>
 	zernioResponse(201, {
-		post: { platforms: [{ platform, status: 'published', platformPostId: id }] }
+		post: { _id: `zp-${id}`, platforms: [{ platform, status: 'published', platformPostId: id }] }
 	});
 
 beforeEach(() => {
@@ -208,7 +220,12 @@ describe('penerbitan medsos per kanal', () => {
 		const afterRetry = await readPost(postId);
 		expect(afterRetry.status).toBe('terbit');
 		expect(afterRetry.error_reason).toBeNull();
-		expect(afterRetry.byChannel.get(th)).toMatchObject({ status: 'terbit', external_id: 'th-42' });
+		expect(afterRetry.byChannel.get(th)).toMatchObject({
+			status: 'terbit',
+			external_id: 'th-42',
+			provider_post_id: 'zp-th-42'
+		});
+		expect(afterRetry.byChannel.get(fb)?.provider_post_id).toBeNull();
 		expect(afterRetry.byChannel.get(fb)?.external_id).toBe('page_post-1');
 	});
 
@@ -270,7 +287,7 @@ describe('penerbitan medsos per kanal', () => {
 		const igPost = await seedPost(t, [ig]);
 		composio.mockImplementation((_key: string, input: { slug: string }) =>
 			Promise.resolve(
-				input.slug === 'INSTAGRAM_CREATE_POST'
+				input.slug === 'INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH'
 					? { ok: true, status: 200, data: { data: {} } }
 					: composioHappyPath(input.slug)
 			)
@@ -281,6 +298,58 @@ describe('penerbitan medsos per kanal', () => {
 		const row = await readPost(igPost);
 		expect(row.status).toBe('terbit');
 		expect(row.byChannel.get(ig)?.external_id).toBeNull();
+	});
+
+	it('menerbitkan Instagram dengan tool Composio pengganti dan ID akun Instagram nyata, bukan ID akun tersambung', async () => {
+		const t = await setupTenant('pub-ig-id');
+		const ig = await seedChannel(t, 'instagram', 'IG Id', { accountId: 'ca_tersambung' });
+		const postId = await seedPost(t, [ig]);
+
+		await t.run((db) => publishSocialPost(db, { workspaceId: t.workspaceId, postId, imageUrl }));
+
+		const calls = composio.mock.calls.map(
+			([, input]) => input as { slug: string; arguments: Record<string, unknown> }
+		);
+		expect(calls.map((call) => call.slug)).toEqual([
+			'INSTAGRAM_GET_USER_INFO',
+			'INSTAGRAM_POST_IG_USER_MEDIA',
+			'INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH'
+		]);
+		expect(calls[0].arguments.ig_user_id).toBe('me');
+		expect(calls[1].arguments).toMatchObject({
+			ig_user_id: '17841400008460056',
+			image_url: imageUrl
+		});
+		expect(calls[2].arguments).toEqual({
+			ig_user_id: '17841400008460056',
+			creation_id: 'container-9'
+		});
+		expect(JSON.stringify(calls)).not.toContain('ca_tersambung');
+		expect((await readPost(postId)).byChannel.get(ig)).toMatchObject({
+			status: 'terbit',
+			external_id: 'media-777'
+		});
+	});
+
+	it('menggagalkan Instagram tanpa membuat kontainer bila ID akun Instagram tidak terbaca', async () => {
+		const t = await setupTenant('pub-ig-noid');
+		const ig = await seedChannel(t, 'instagram', 'IG Tanpa Id');
+		const postId = await seedPost(t, [ig]);
+		composio.mockImplementation((_key: string, input: { slug: string }) =>
+			Promise.resolve(
+				input.slug === 'INSTAGRAM_GET_USER_INFO'
+					? { ok: false, status: 400, data: {}, error: 'Akun Instagram bukan Business' }
+					: composioHappyPath(input.slug)
+			)
+		);
+
+		await expect(
+			t.run((db) => publishSocialPost(db, { workspaceId: t.workspaceId, postId, imageUrl }))
+		).rejects.toThrow(/bukan Business/);
+
+		expect(composio.mock.calls.map(([, input]) => (input as { slug: string }).slug)).toEqual([
+			'INSTAGRAM_GET_USER_INFO'
+		]);
 	});
 
 	it('menjelaskan bahwa posting mungkin sudah tayang bila Zernio tidak menjawab tepat waktu', async () => {
@@ -512,5 +581,204 @@ describe('aturan platform saat draf dan jadwal', () => {
 		});
 		expect(allowed.kind).toBe('executed');
 		expect((await readPost(renderedPost)).status).toBe('terjadwal');
+	});
+});
+
+describe('tarik posting dan hapus kanal', () => {
+	const submit = (t: Tenant, actionType: string, params: unknown) =>
+		t.run((db) =>
+			submitProposal(
+				db,
+				{ workspaceId: t.workspaceId, actor: { type: 'user', id: t.userId } },
+				{ actionType, params, idempotencyKey: crypto.randomUUID(), mode: 'direct' }
+			)
+		);
+
+	async function seedLive(
+		t: Tenant,
+		targets: Array<{ channelId: string; externalId: string; providerPostId?: string }>
+	) {
+		const postId = await seedPost(
+			t,
+			targets.map((target) => target.channelId),
+			{ status: 'terbit' }
+		);
+		for (const target of targets) {
+			await database.admin.query(
+				`UPDATE social_post_targets
+				 SET status = 'terbit', external_id = $3, provider_post_id = $4, published_at = now()
+				 WHERE post_id = $1 AND channel_id = $2`,
+				[postId, target.channelId, target.externalId, target.providerPostId ?? null]
+			);
+		}
+		return postId;
+	}
+
+	it('menarik posting Threads lewat Zernio dengan ID posting Zernio dan menandai target ditarik', async () => {
+		const t = await setupTenant('unpub-threads');
+		const th = await seedChannel(t, 'threads', 'Threads Tarik');
+		const postId = await seedLive(t, [
+			{ channelId: th, externalId: 'th-1', providerPostId: 'zp-1' }
+		]);
+		fetchMock.mockResolvedValueOnce(zernioResponse(200, { success: true, message: 'ok' }));
+
+		const outcome = await submit(t, 'social_post.unpublish', { postId, channelId: th });
+
+		expect(outcome.kind).toBe('executed');
+		const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+		expect(url).toBe('https://zernio.com/api/v1/posts/zp-1/unpublish');
+		expect(JSON.parse(init.body as string)).toEqual({
+			platform: 'threads',
+			accountId: 'acct-threads'
+		});
+		const after = await readPost(postId);
+		expect(after.status).toBe('dibatalkan');
+		expect(after.byChannel.get(th)?.status).toBe('ditarik');
+	});
+
+	it('menarik posting Facebook lewat Composio FACEBOOK_DELETE_POST dan menjaga status posting bila kanal lain masih tayang', async () => {
+		const t = await setupTenant('unpub-facebook');
+		const fb = await seedChannel(t, 'facebook', 'FB Tarik');
+		const th = await seedChannel(t, 'threads', 'Threads Tetap');
+		const postId = await seedLive(t, [
+			{ channelId: fb, externalId: 'page_post-9' },
+			{ channelId: th, externalId: 'th-9', providerPostId: 'zp-9' }
+		]);
+		composio.mockResolvedValueOnce({ ok: true, status: 200, data: { data: { success: true } } });
+
+		const outcome = await submit(t, 'social_post.unpublish', { postId, channelId: fb });
+
+		expect(outcome.kind).toBe('executed');
+		expect(composio).toHaveBeenCalledWith('composio-test', {
+			slug: 'FACEBOOK_DELETE_POST',
+			userId: t.workspaceId,
+			arguments: { post_id: 'page_post-9' }
+		});
+		const after = await readPost(postId);
+		expect(after.status).toBe('terbit');
+		expect(after.byChannel.get(fb)?.status).toBe('ditarik');
+		expect(after.byChannel.get(th)?.status).toBe('terbit');
+	});
+
+	it.each([
+		['instagram', 'Instagram tidak mengizinkan'],
+		['tiktok', 'TikTok tidak mengizinkan']
+	])(
+		'menolak %s dengan alasan batasan platform tanpa panggilan keluar',
+		async (platform, message) => {
+			const t = await setupTenant(`unpub-${platform}`);
+			const channel = await seedChannel(t, platform, `Kanal ${platform}`);
+			const postId = await seedLive(t, [
+				{ channelId: channel, externalId: 'x-1', providerPostId: 'zp-x' }
+			]);
+
+			const outcome = await submit(t, 'social_post.unpublish', { postId, channelId: channel });
+
+			expect(outcome.kind).toBe('failed');
+			if (outcome.kind === 'failed') expect(outcome.proposal.error).toContain(message);
+			expect(fetchMock).not.toHaveBeenCalled();
+			expect(composio).not.toHaveBeenCalled();
+			expect((await readPost(postId)).byChannel.get(channel)?.status).toBe('terbit');
+		}
+	);
+
+	it('gagal tanpa mengubah status bila ID Zernio tidak tersimpan, target belum terbit, atau Zernio menolak', async () => {
+		const t = await setupTenant('unpub-fail');
+		const th = await seedChannel(t, 'threads', 'Threads Gagal');
+		const noId = await seedLive(t, [{ channelId: th, externalId: 'th-lama' }]);
+		const withId = await seedLive(t, [
+			{ channelId: th, externalId: 'th-baru', providerPostId: 'zp-2' }
+		]);
+		const draft = await seedPost(t, [th]);
+
+		const missing = await submit(t, 'social_post.unpublish', { postId: noId, channelId: th });
+		expect(missing.kind).toBe('failed');
+		if (missing.kind === 'failed') {
+			expect(missing.proposal.error).toContain('ID posting Zernio tidak tersimpan');
+		}
+
+		const notLive = await submit(t, 'social_post.unpublish', { postId: draft, channelId: th });
+		expect(notLive.kind).toBe('failed');
+		if (notLive.kind === 'failed') expect(notLive.proposal.error).toContain('belum terbit');
+
+		fetchMock.mockResolvedValueOnce(zernioResponse(400, { error: 'Post not on platform' }));
+		const refused = await submit(t, 'social_post.unpublish', { postId: withId, channelId: th });
+		expect(refused.kind).toBe('failed');
+		if (refused.kind === 'failed') expect(refused.proposal.error).toContain('(400)');
+		expect((await readPost(withId)).byChannel.get(th)?.status).toBe('terbit');
+		expect((await readPost(noId)).status).toBe('terbit');
+	});
+
+	it('menghapus kanal beserta token, status OAuth, dan target; menolak bila ada posting terjadwal', async () => {
+		const t = await setupTenant('chan-remove');
+		const other = await setupTenant('chan-remove-other');
+		const th = await seedChannel(t, 'threads', 'Threads Hapus');
+		const keep = await seedChannel(t, 'facebook', 'FB Tetap');
+		const foreign = await seedChannel(other, 'threads', 'Threads Orang Lain');
+		const livePost = await seedLive(t, [
+			{ channelId: th, externalId: 'th-3', providerPostId: 'zp-3' }
+		]);
+		const scheduled = await seedPost(t, [th], {
+			status: 'terjadwal',
+			scheduledAt: '2099-12-25T12:00:00.000Z'
+		});
+		const ring = createSecretsKeyRing({ key: randomBytes(32).toString('base64'), version: 1 });
+		await t.run((db) =>
+			putSecret(
+				db,
+				{
+					workspaceId: t.workspaceId,
+					kind: medsosOAuthSecretKind(th),
+					label: 'Token uji',
+					plaintext: 'token-uji'
+				},
+				ring
+			)
+		);
+
+		const blocked = await submit(t, 'social_channel.remove', { channelId: th });
+		expect(blocked.kind).toBe('failed');
+		if (blocked.kind === 'failed') expect(blocked.proposal.error).toContain('terjadwal');
+		expect(
+			(await database.admin.query('SELECT 1 FROM social_channels WHERE id = $1', [th])).rowCount
+		).toBe(1);
+
+		await database.admin.query("UPDATE social_posts SET status = 'dibatalkan' WHERE id = $1", [
+			scheduled
+		]);
+		const crossTenant = await submit(t, 'social_channel.remove', { channelId: foreign });
+		expect(crossTenant.kind).not.toBe('executed');
+		const removed = await submit(t, 'social_channel.remove', { channelId: th });
+		expect(removed.kind).toBe('executed');
+
+		const rows = async (table: string, channelId: string) =>
+			(await database.admin.query(`SELECT 1 FROM ${table} WHERE channel_id = $1`, [channelId]))
+				.rowCount;
+		expect(await rows('social_post_targets', th)).toBe(0);
+		expect(
+			(await database.admin.query('SELECT 1 FROM social_channels WHERE id = $1', [th])).rowCount
+		).toBe(0);
+		expect(
+			(
+				await database.admin.query('SELECT 1 FROM workspace_secrets WHERE kind = $1', [
+					`medsos_oauth:${th}`
+				])
+			).rowCount
+		).toBe(0);
+		expect(
+			(await database.admin.query('SELECT 1 FROM social_channels WHERE id = $1', [keep])).rowCount
+		).toBe(1);
+		expect(
+			(await database.admin.query('SELECT 1 FROM social_channels WHERE id = $1', [foreign]))
+				.rowCount
+		).toBe(1);
+		expect((await readPost(livePost)).status).toBe('terbit');
+
+		const audit = await database.admin.query<{ before: { removedTargets: number } }>(
+			`SELECT before FROM audit_events WHERE workspace_id = $1 AND event_type = 'dieksekusi'
+			   AND entity_type = 'social_channel' AND entity_id = $2`,
+			[t.workspaceId, th]
+		);
+		expect(audit.rows[0]?.before.removedTargets).toBe(2);
 	});
 });

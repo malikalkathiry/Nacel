@@ -29,7 +29,8 @@ export type PostMetrics = {
 	reach: number | null;
 };
 
-export type InsightStatus = 'tersedia' | 'tidak_tersedia' | 'gagal';
+export type InsightStatus =
+	'tersedia' | 'menunggu_sinkron' | 'butuh_addon' | 'tidak_tersedia' | 'gagal';
 type InsightSource = 'zernio' | 'composio';
 type ChannelPull = {
 	status: InsightStatus;
@@ -110,7 +111,11 @@ async function zernioFollowers(apiKey: string, workspaceId: string, accountId: s
 	return count(account?.followersCount);
 }
 
-async function pullZernio(
+const zernioSyncPending = (body: unknown, accountId: string) =>
+	recordsOf(record(body).platformAnalytics).find((item) => item.accountId === accountId)
+		?.syncStatus === 'pending';
+
+export async function pullZernio(
 	apiKey: string,
 	workspaceId: string,
 	channel: Channel,
@@ -120,30 +125,63 @@ async function pullZernio(
 	if (!accountId)
 		return unavailable('Kanal belum punya ID akun Zernio; sambungkan ulang lewat Koneksi.');
 	const posts: ChannelPull['posts'] = [];
+	let pending = 0;
+	const unread: Array<number | string> = [];
 	for (const target of targets) {
 		const { status, body } = await zernioGet(
 			apiKey,
 			`/analytics?postId=${encodeURIComponent(target.externalId)}`
 		).catch(() => ({ status: 0, body: null }));
 		if (status === 402) {
-			return unavailable('Analitik Zernio belum aktif: paket Zernio butuh add-on Analytics.');
+			return {
+				status: 'butuh_addon',
+				reason: 'Paket Zernio butuh add-on Analytics untuk membaca angka posting.',
+				followers: null,
+				posts: []
+			};
 		}
 		if (status === 429)
 			return failed('Zernio sedang membatasi permintaan; dicoba lagi nanti.', posts);
 		if (status === 401 || status === 403 || status >= 500) {
 			return failed(`Zernio menjawab kode ${status} saat membaca analitik.`, posts);
 		}
-		if (status !== 200) continue;
+		if (status === 202 || (status === 200 && zernioSyncPending(body, accountId))) {
+			pending++;
+			continue;
+		}
+		if (status !== 200) {
+			unread.push(status || 'tanpa jawaban');
+			continue;
+		}
 		const metrics = mapZernioPostAnalytics(body, accountId);
 		if (metrics) posts.push({ postId: target.postId, metrics });
 	}
 	const followers = await zernioFollowers(apiKey, workspaceId, accountId).catch(() => null);
-	if (posts.length === 0 && followers === null) {
-		return unavailable(
-			'Zernio belum mengirim angka untuk kanal ini. Jumlah pengikut butuh add-on Analytics; angka posting muncul setelah Zernio menyinkronkan.'
-		);
+	const notes: string[] = [];
+	if (pending) notes.push(`${pending} posting masih menunggu sinkron Zernio`);
+	if (unread.length) {
+		notes.push(`${unread.length} posting tidak terbaca (${[...new Set(unread)].join(', ')})`);
 	}
-	return { status: 'tersedia', reason: null, followers, posts };
+	if (posts.length > 0 || followers !== null) {
+		return {
+			status: 'tersedia',
+			reason: notes.length ? `${notes.join('; ')}.` : null,
+			followers,
+			posts
+		};
+	}
+	if (pending > 0) {
+		return {
+			status: 'menunggu_sinkron',
+			reason: `Menunggu sinkron Zernio: ${pending} posting belum punya angka; dicoba lagi dalam beberapa jam.`,
+			followers: null,
+			posts: []
+		};
+	}
+	if (unread.length > 0) return failed(`${notes.join('; ')}.`);
+	return unavailable(
+		'Zernio belum mengirim angka untuk kanal ini. Jumlah pengikut butuh add-on Analytics; angka posting muncul setelah Zernio menyinkronkan.'
+	);
 }
 
 function dig(value: unknown, key: string, depth = 0): unknown {

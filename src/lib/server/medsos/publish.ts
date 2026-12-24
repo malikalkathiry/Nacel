@@ -67,6 +67,7 @@ export type PublishTargetResult = {
 	platform: SocialPlatform;
 	status: 'terbit' | 'gagal';
 	externalId: string | null;
+	providerPostId: string | null;
 	error: string | null;
 };
 
@@ -139,12 +140,24 @@ async function publishToFacebook(plan: PublishPlan, context: PublishContext) {
 	return findId(payload(res.data), ['post_id', 'id']);
 }
 
-async function publishToInstagram(plan: PublishPlan, context: PublishContext) {
-	const { channel, accountId } = plan;
-	const container = await executeComposioTool(context.composioKey!, {
-		slug: 'INSTAGRAM_CREATE_MEDIA_CONTAINER',
+async function instagramUserId(context: PublishContext) {
+	const res = await executeComposioTool(context.composioKey!, {
+		slug: 'INSTAGRAM_GET_USER_INFO',
 		userId: context.workspaceId,
-		arguments: { ig_user_id: accountId, image_url: context.imageUrl, caption: context.caption }
+		arguments: { ig_user_id: 'me', fields: 'id,user_id,username' }
+	});
+	const id = res.ok ? findId(payload(res.data), ['user_id', 'id']) : null;
+	if (!id) throw new Error(res.error ?? 'ID akun Instagram tidak terbaca dari Composio');
+	return id;
+}
+
+async function publishToInstagram(plan: PublishPlan, context: PublishContext) {
+	const { channel } = plan;
+	const igUserId = await instagramUserId(context);
+	const container = await executeComposioTool(context.composioKey!, {
+		slug: 'INSTAGRAM_POST_IG_USER_MEDIA',
+		userId: context.workspaceId,
+		arguments: { ig_user_id: igUserId, image_url: context.imageUrl, caption: context.caption }
 	});
 	const creationId = findId(payload(container.data), ['id', 'creation_id']);
 	if (!container.ok || !creationId) {
@@ -153,9 +166,9 @@ async function publishToInstagram(plan: PublishPlan, context: PublishContext) {
 		);
 	}
 	const published = await executeComposioTool(context.composioKey!, {
-		slug: 'INSTAGRAM_CREATE_POST',
+		slug: 'INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH',
 		userId: context.workspaceId,
-		arguments: { ig_user_id: accountId, creation_id: creationId }
+		arguments: { ig_user_id: igUserId, creation_id: creationId }
 	});
 	if (!published.ok) {
 		throw new Error(published.error ?? `Gagal terbit ke Instagram (${channel.displayName})`);
@@ -199,7 +212,7 @@ async function publishViaZernio(plan: PublishPlan, context: PublishContext) {
 	} catch {
 		body = {};
 	}
-	const post = (body.post ?? {}) as { platforms?: unknown };
+	const post = (body.post ?? {}) as { _id?: unknown; platforms?: unknown };
 	const listed = (value: unknown) => (Array.isArray(value) ? (value as ZernioEntry[]) : []);
 	const entries = [...listed(post.platforms), ...listed(body.platformResults)].filter(
 		(entry) => entry.platform === platform
@@ -215,13 +228,19 @@ async function publishViaZernio(plan: PublishPlan, context: PublishContext) {
 		throw new Error(`Gagal terbit ke ${label} (${res.status}): ${reason}`.slice(0, errorLimit));
 	}
 	const id = entries.map((entry) => entry.platformPostId).find((v) => typeof v === 'string' && v);
-	return typeof id === 'string' ? id : null;
+	const providerId = (post as { _id?: unknown })._id;
+	return {
+		externalId: typeof id === 'string' ? id : null,
+		providerPostId: typeof providerId === 'string' && providerId ? providerId : null
+	};
 }
 
 function publishToChannel(plan: PublishPlan, context: PublishContext) {
 	const platform = plan.channel.platform as SocialPlatform;
-	if (platform === 'facebook') return publishToFacebook(plan, context);
-	if (platform === 'instagram') return publishToInstagram(plan, context);
+	const composio = (id: Promise<string | null>) =>
+		id.then((externalId) => ({ externalId, providerPostId: null }));
+	if (platform === 'facebook') return composio(publishToFacebook(plan, context));
+	if (platform === 'instagram') return composio(publishToInstagram(plan, context));
 	return publishViaZernio(plan, context);
 }
 
@@ -455,6 +474,7 @@ async function recordTarget(
 		.set({
 			status: result.status,
 			externalId: result.externalId,
+			providerPostId: result.providerPostId,
 			errorReason: result.error,
 			publishedAt: result.status === 'terbit' ? sql`now()` : null
 		})
@@ -526,10 +546,17 @@ async function runPublish(
 		if (!claimed) continue;
 		let result: PublishTargetResult;
 		try {
-			const externalId = await publishToChannel(plan, prepared.context);
-			result = { channelId, platform, status: 'terbit', externalId, error: null };
+			const ids = await publishToChannel(plan, prepared.context);
+			result = { channelId, platform, status: 'terbit', ...ids, error: null };
 		} catch (error) {
-			result = { channelId, platform, status: 'gagal', externalId: null, error: errorText(error) };
+			result = {
+				channelId,
+				platform,
+				status: 'gagal',
+				externalId: null,
+				providerPostId: null,
+				error: errorText(error)
+			};
 		}
 		await run((db) => recordTarget(db, input.workspaceId, input.postId, result));
 		results.push(result);

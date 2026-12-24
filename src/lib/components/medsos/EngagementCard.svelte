@@ -21,12 +21,16 @@
 
 	const statusLabels = {
 		tersedia: 'Tersedia',
+		menunggu_sinkron: 'Menunggu sinkron',
+		butuh_addon: 'Butuh add-on Analytics',
 		tidak_tersedia: 'Tidak tersedia',
 		gagal: 'Gagal ditarik',
 		belum_ditarik: 'Belum ditarik'
 	};
 	const statusClasses = {
 		tersedia: 'bg-primary/10 text-primary',
+		menunggu_sinkron: 'bg-muted text-muted-foreground',
+		butuh_addon: 'bg-muted text-muted-foreground',
 		tidak_tersedia: 'bg-muted text-muted-foreground',
 		gagal: 'bg-destructive/10 text-destructive',
 		belum_ditarik: 'bg-muted text-muted-foreground'

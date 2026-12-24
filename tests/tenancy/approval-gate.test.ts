@@ -316,6 +316,7 @@ describe('A5: run yang membaca konten luar', () => {
 				'sales_order.set_status',
 				'shift.remove',
 				'shift_type.archive',
+				'social_channel.remove',
 				'social_channel.set_status',
 				'social_post.cancel',
 				'staff.archive',
