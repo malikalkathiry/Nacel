@@ -11,7 +11,7 @@ import {
 	socialChannels,
 	socialPosts,
 	staffMembers,
-	stockLevels
+	stockAvailable
 } from '../db/schema.js';
 import { listCashAccounts } from '../cash/read.js';
 import { pendingApprovalCount } from '../gateway/read.js';
@@ -103,14 +103,14 @@ export async function dashboardSummary(
 		db
 			.select({
 				minStock: products.minStock,
-				quantityOnHand: stockLevels.quantityOnHand
+				quantityAvailable: stockAvailable.quantityAvailable
 			})
 			.from(products)
 			.leftJoin(
-				stockLevels,
+				stockAvailable,
 				and(
-					eq(stockLevels.workspaceId, products.workspaceId),
-					eq(stockLevels.productId, products.id)
+					eq(stockAvailable.workspaceId, products.workspaceId),
+					eq(stockAvailable.productId, products.id)
 				)
 			)
 			.where(isNull(products.archivedAt)),
@@ -151,8 +151,8 @@ export async function dashboardSummary(
 	});
 	const lowStockCount = productStock.filter((row) => {
 		const min = Number(row.minStock ?? 0);
-		const onHand = Number(row.quantityOnHand ?? 0);
-		return min > 0 && onHand <= min;
+		const available = Number(row.quantityAvailable ?? 0);
+		return min > 0 && available <= min;
 	}).length;
 
 	return {

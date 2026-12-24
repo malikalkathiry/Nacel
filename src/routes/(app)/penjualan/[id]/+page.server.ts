@@ -14,11 +14,12 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 
 function parseMovementLines(data: FormData) {
 	const column = (name: string) => data.getAll(name).map(String);
-	const [quantities, locations, batches, expiries] = [
+	const [quantities, locations, batches, expiries, conditions] = [
 		column('qty'),
 		column('locationId'),
 		column('batch'),
-		column('expiresOn')
+		column('expiresOn'),
+		column('condition')
 	];
 	const at = (values: string[], index: number) => (values[index] ?? '').trim();
 	return column('lineId')
@@ -27,7 +28,8 @@ function parseMovementLines(data: FormData) {
 			qty: at(quantities, index).replace(',', '.'),
 			...(at(locations, index) ? { locationId: at(locations, index) } : {}),
 			...(at(batches, index) ? { batch: at(batches, index) } : {}),
-			...(at(expiries, index) ? { expiresOn: at(expiries, index) } : {})
+			...(at(expiries, index) ? { expiresOn: at(expiries, index) } : {}),
+			...(at(conditions, index) ? { condition: at(conditions, index) } : {})
 		}))
 		.filter((line) => line.qty && Number(line.qty) > 0);
 }
@@ -43,6 +45,8 @@ export const actions: Actions = {
 			orderId: event.params.id,
 			lines: parseMovementLines(data)
 		})),
+	cancelRemaining: (event) =>
+		handleUserForm(event, 'sales_order.cancel_remaining', () => ({ orderId: event.params.id })),
 	returnOrder: (event) =>
 		handleUserForm(event, 'sales_order.return', (_params, data) => ({
 			orderId: event.params.id,

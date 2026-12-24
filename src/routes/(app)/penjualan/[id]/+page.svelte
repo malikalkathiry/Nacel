@@ -33,7 +33,7 @@
 	const formatQty = (value: string | number) =>
 		new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(Number(value));
 	const remainingToShip = (line: PageProps['data']['order']['lines'][number]) =>
-		Math.max(0, Number(line.qty) - Number(line.shippedQty));
+		Math.max(0, Number(line.qty) - Number(line.shippedQty) - Number(line.canceledQty));
 	const remainingToReturn = (line: PageProps['data']['order']['lines'][number]) =>
 		Math.max(0, Number(line.shippedQty) - Number(line.returnedQty));
 
@@ -43,7 +43,9 @@
 	const allShipped = $derived(
 		order.lines.length > 0 &&
 			order.lines.every(
-				(line) => Math.round(Number(line.shippedQty) * 1000) >= Math.round(Number(line.qty) * 1000)
+				(line) =>
+					Math.round((Number(line.shippedQty) + Number(line.canceledQty)) * 1000) >=
+					Math.round(Number(line.qty) * 1000)
 			)
 	);
 	const openShipLines = $derived(order.lines.filter((line) => remainingToShip(line) > 0));
@@ -54,11 +56,20 @@
 	const canReturn = $derived(
 		(status === 'dikirim' || status === 'selesai') && openReturnLines.length > 0
 	);
+	const canCancelRemaining = $derived(
+		(status === 'diproses' || status === 'ditahan') && totalShipped > 0 && openShipLines.length > 0
+	);
 	const nextStatuses = $derived(
 		settableSalesStatuses.filter((next) =>
 			canTransitionSalesStatus(status, next, { totalShipped, allShipped })
 		)
 	);
+
+	const moveLabels: Record<string, string> = {
+		retur: 'Retur',
+		rusak: 'Barang rusak (retur)',
+		penjualan: 'Pengiriman'
+	};
 
 	const fillInput = (id: string, value: number) => {
 		const input = document.getElementById(id) as HTMLInputElement | null;
@@ -100,6 +111,9 @@
 			{/if}
 			{#if canReturn}
 				{@render returnSheet()}
+			{/if}
+			{#if canCancelRemaining}
+				{@render cancelRemainingSheet()}
 			{/if}
 			{#each nextStatuses as next (next)}
 				<ActionSheet
@@ -189,7 +203,9 @@
 				</thead>
 				<tbody class="divide-y">
 					{#each order.lines as line (line.id)}
-						{@const lineSubtotal = Math.round(Number(line.qty) * line.unitPriceIdr)}
+						{@const lineSubtotal = Math.round(
+							(Number(line.qty) - Number(line.canceledQty)) * line.unitPriceIdr
+						)}
 						<tr>
 							<td class="px-4 py-3">
 								<div class="font-medium">{line.productName}</div>
@@ -201,6 +217,11 @@
 							<td class="px-4 py-3 text-right tabular-nums">
 								{formatQty(line.qty)}
 								{line.unit}
+								{#if Number(line.canceledQty) > 0}
+									<div class="text-xs text-muted-foreground">
+										Dibatalkan {formatQty(line.canceledQty)}
+									</div>
+								{/if}
 							</td>
 							<td class="px-4 py-3 text-right tabular-nums">
 								{formatQty(line.shippedQty)}
@@ -225,7 +246,9 @@
 
 		<ul class="flex flex-col divide-y rounded-xl border bg-card md:hidden">
 			{#each order.lines as line (line.id)}
-				{@const lineSubtotal = Math.round(Number(line.qty) * line.unitPriceIdr)}
+				{@const lineSubtotal = Math.round(
+					(Number(line.qty) - Number(line.canceledQty)) * line.unitPriceIdr
+				)}
 				<li class="flex flex-col gap-1 px-4 py-3">
 					<div class="flex items-center justify-between gap-2">
 						<span class="min-w-0 truncate font-medium">{line.productName}</span>
@@ -238,6 +261,7 @@
 							{formatQty(line.qty)}
 							{line.unit}
 							{#if Number(line.returnedQty) > 0}· Retur {formatQty(line.returnedQty)}{/if}
+							{#if Number(line.canceledQty) > 0}· Dibatalkan {formatQty(line.canceledQty)}{/if}
 						</span>
 						<span class="text-sm font-medium text-foreground tabular-nums">
 							{formatRupiah(lineSubtotal)}
@@ -268,7 +292,7 @@
 					<li class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
 						<div class="flex min-w-0 flex-col">
 							<span class="font-medium">
-								{move.reason === 'retur' ? 'Retur' : 'Pengiriman'} · {move.productName}
+								{moveLabels[move.reason] ?? 'Pengiriman'} · {move.productName}
 							</span>
 							<span class="text-xs text-muted-foreground">
 								{formatDateTime(move.occurredAt, page.data.timezone)}
@@ -391,6 +415,16 @@
 					>
 						Isi semua terkirim
 					</Button>
+					<Field label="Kondisi barang" id={`retur-kondisi-${line.id}`}>
+						<Select
+							id={`retur-kondisi-${line.id}`}
+							name="condition"
+							class="h-11 text-base md:text-sm"
+						>
+							<option value="baik">Baik, kembali ke stok</option>
+							<option value="rusak">Rusak, tidak masuk stok jual</option>
+						</Select>
+					</Field>
 					{#if data.locations.length > 0}
 						<Field label="Lokasi asal (opsional)" id={`retur-lokasi-${line.id}`}>
 							<Select
@@ -423,6 +457,28 @@
 					</Field>
 				</fieldset>
 			{/each}
+		{/snippet}
+	</ActionSheet>
+{/snippet}
+
+{#snippet cancelRemainingSheet()}
+	<ActionSheet
+		label="Batalkan sisa"
+		title={`Batalkan sisa ${order.number}`}
+		description="Sisa barang yang belum terkirim dibatalkan, stok yang dialokasikan dilepas, dan total pesanan menjadi sebesar yang sudah terkirim."
+		action="?/cancelRemaining"
+		submitLabel="Batalkan sisa"
+		variant="outline"
+	>
+		{#snippet fields()}
+			<ul class="flex flex-col gap-1 text-sm">
+				{#each openShipLines as line (line.id)}
+					<li>
+						{line.productName}: sisa {formatQty(remainingToShip(line))}
+						{line.unit} dibatalkan
+					</li>
+				{/each}
+			</ul>
 		{/snippet}
 	</ActionSheet>
 {/snippet}

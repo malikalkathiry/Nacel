@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
 import {
+	channelListings,
 	contactIdentities,
 	contacts,
 	products,
@@ -77,7 +78,7 @@ export async function listSalesOrders(db: Database, filters: SalesOrderListFilte
 			orderedOn: salesOrders.orderedOn,
 			targetOn: salesOrders.targetOn,
 			createdAt: salesOrders.createdAt,
-			totalQty: sql<string>`coalesce(sum(${salesOrderLines.qty}), 0)::text`,
+			totalQty: sql<string>`coalesce(sum(${salesOrderLines.qty} - ${salesOrderLines.canceledQty}), 0)::text`,
 			totalShippedQty: sql<string>`coalesce(sum(${salesOrderLines.shippedQty}), 0)::text`
 		})
 		.from(salesOrders)
@@ -136,7 +137,8 @@ export async function getSalesOrder(db: Database, orderId: string) {
 			qty: salesOrderLines.qty,
 			unitPriceIdr: salesOrderLines.unitPriceIdr,
 			shippedQty: salesOrderLines.shippedQty,
-			returnedQty: salesOrderLines.returnedQty
+			returnedQty: salesOrderLines.returnedQty,
+			canceledQty: salesOrderLines.canceledQty
 		})
 		.from(salesOrderLines)
 		.innerJoin(products, eq(products.id, salesOrderLines.productId))
@@ -167,7 +169,7 @@ export async function getSalesOrder(db: Database, orderId: string) {
 					.where(
 						and(
 							inArray(stockMovements.soLineId, lineIds),
-							inArray(stockMovements.reason, ['penjualan', 'retur'])
+							inArray(stockMovements.reason, ['penjualan', 'retur', 'rusak'])
 						)
 					)
 					.orderBy(desc(stockMovements.occurredAt));
@@ -233,7 +235,8 @@ export async function getSalesImportBatch(db: Database, batchId: string) {
 			qty: salesImportRows.qty,
 			unitPriceIdr: salesImportRows.unitPriceIdr,
 			rowStatus: salesImportRows.rowStatus,
-			errorReason: salesImportRows.errorReason
+			errorReason: salesImportRows.errorReason,
+			marketplaceStatus: salesImportRows.marketplaceStatus
 		})
 		.from(salesImportRows)
 		.leftJoin(products, eq(products.id, salesImportRows.productId))
@@ -241,6 +244,21 @@ export async function getSalesImportBatch(db: Database, batchId: string) {
 		.orderBy(asc(salesImportRows.rowNo));
 
 	return { ...batch, rows };
+}
+
+export async function listChannelListings(db: Database) {
+	return db
+		.select({
+			id: channelListings.id,
+			channel: channelListings.channel,
+			channelSku: channelListings.channelSku,
+			productName: products.name,
+			sku: products.sku
+		})
+		.from(channelListings)
+		.innerJoin(products, eq(products.id, channelListings.productId))
+		.orderBy(asc(channelListings.channel), asc(channelListings.channelSku))
+		.limit(500);
 }
 
 export type ContactIdentityFilters = {

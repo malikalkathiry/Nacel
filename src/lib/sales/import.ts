@@ -1,3 +1,4 @@
+import { formatRupiah } from '../format.js';
 import { hasCensoredBuyer } from './censor.js';
 
 export const importChannels = ['shopee', 'tokopedia', 'tiktok_shop', 'lainnya'] as const;
@@ -21,6 +22,8 @@ export const importBatchStatusClasses: Record<string, string> = {
 export const importRowStatusLabels: Record<string, string> = {
 	siap: 'Siap',
 	duplikat: 'Duplikat',
+	berubah: 'Berubah',
+	dilewati: 'Dilewati',
 	galat: 'Galat',
 	diimpor: 'Diimpor'
 };
@@ -28,6 +31,8 @@ export const importRowStatusLabels: Record<string, string> = {
 export const importRowStatusClasses: Record<string, string> = {
 	siap: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
 	duplikat: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
+	berubah: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
+	dilewati: 'bg-muted text-muted-foreground',
 	galat: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200',
 	diimpor: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200'
 };
@@ -41,6 +46,7 @@ export type ColumnMapping = {
 	buyerName: string;
 	buyerPhone: string;
 	buyerHandle: string;
+	status: string;
 	sku: string;
 	productName: string;
 	qty: string;
@@ -120,6 +126,7 @@ export function suggestColumnMapping(headers: string[]): ColumnMapping {
 		buyerName: find([/nama\s*pembeli/, /pembeli/, /penerima/, /buyer\s*name/, /customer/]),
 		buyerPhone: find([/telepon/, /telp/, /no\.?\s*hp/, /phone/, /wa/]),
 		buyerHandle: find([/username/, /handle/, /akun/]),
+		status: find([/status\s*pesanan/, /order\s*status/, /status/]),
 		sku: find([/^sku$/, /sku\s*induk/, /kode\s*produk/, /sku/]),
 		productName: find([/nama\s*produk/, /produk/, /product/]),
 		qty: find([/^qty$/, /jumlah/, /kuantitas/, /quantity/]),
@@ -139,6 +146,8 @@ export type ImportRowCandidate = {
 	productId?: string | null;
 	qty?: string | null;
 	unitPriceIdr?: number | null;
+	marketplaceStatus?: string | null;
+	skipReason?: string | null;
 };
 
 export type ClassifiedImportRow = {
@@ -154,9 +163,12 @@ export type ClassifiedImportRow = {
 	productId: string | null;
 	qty: string | null;
 	unitPriceIdr: number | null;
-	rowStatus: 'siap' | 'duplikat' | 'galat';
+	marketplaceStatus: string | null;
+	rowStatus: 'siap' | 'duplikat' | 'berubah' | 'dilewati' | 'galat';
 	errorReason: string | null;
 };
+
+export type ExistingImportOrder = { status: string; totalIdr: number };
 
 export type ReadyOrderGroup = {
 	groupKey: string;
@@ -209,12 +221,46 @@ function fromMillis(value: number) {
 	return (value / 1000).toFixed(3).replace(/\.?0+$/, '');
 }
 
+function entriesTotal(
+	entries: { qty: string | null; unitPriceIdr: number | null }[]
+): number | null {
+	let total = 0n;
+	for (const entry of entries) {
+		if (!entry.qty || entry.unitPriceIdr === null) return null;
+		total += (BigInt(toMillis(entry.qty)) * BigInt(entry.unitPriceIdr) + 500n) / 1000n;
+	}
+	return Number(total);
+}
+
+function duplicateVerdict(
+	existing: ExistingImportOrder | undefined,
+	skipReason: string | null,
+	entries: { qty: string | null; unitPriceIdr: number | null }[]
+): { rowStatus: 'duplikat' | 'berubah'; errorReason: string } {
+	const duplicate = { rowStatus: 'duplikat' as const, errorReason: 'Pesanan sudah ada' };
+	if (!existing || existing.status === 'dibatalkan') return duplicate;
+	if (skipReason)
+		return {
+			rowStatus: 'berubah',
+			errorReason: `Pesanan sudah ada dan masih aktif, tetapi laporan menandainya batal atau gagal (${skipReason}). Batalkan pesanan lokal bila benar.`
+		};
+	const total = entriesTotal(entries);
+	if (total !== null && total !== existing.totalIdr)
+		return {
+			rowStatus: 'berubah',
+			errorReason: `Pesanan sudah ada dengan total ${formatRupiah(existing.totalIdr)}, laporan ${formatRupiah(total)}. Batalkan lalu buat ulang bila laporan yang benar.`
+		};
+	return duplicate;
+}
+
 export function classifyImportRows(
 	candidates: ImportRowCandidate[],
 	context: {
 		existingExternalRefs: Set<string>;
+		existingOrders?: Map<string, ExistingImportOrder>;
 		activeProductIds: Set<string>;
 		skuToProductId: Map<string, string>;
+		listingToProductId?: Map<string, string>;
 	}
 ): {
 	rows: ClassifiedImportRow[];
@@ -244,6 +290,7 @@ export function classifyImportRows(
 				productId: null,
 				qty: clean(candidate.qty, 30),
 				unitPriceIdr: candidate.unitPriceIdr ?? null,
+				marketplaceStatus: clean(candidate.marketplaceStatus, 80),
 				rowStatus: 'galat',
 				errorReason: 'Nomor pesanan wajib diisi'
 			});
@@ -267,6 +314,7 @@ export function classifyImportRows(
 				productId: null,
 				qty: clean(candidate.qty, 30),
 				unitPriceIdr: candidate.unitPriceIdr ?? null,
+				marketplaceStatus: clean(candidate.marketplaceStatus, 80),
 				rowStatus: 'galat',
 				errorReason: 'Nomor pesanan melebihi 120 karakter'
 			});
@@ -283,6 +331,7 @@ export function classifyImportRows(
 
 	for (const [groupKey, items] of grouped) {
 		const isDuplicate = context.existingExternalRefs.has(groupKey);
+		const skipReason = items.find((item) => item.skipReason)?.skipReason ?? null;
 		const normalized: {
 			candidate: ImportRowCandidate;
 			externalRef: string;
@@ -296,6 +345,7 @@ export function classifyImportRows(
 			productId: string | null;
 			qty: string | null;
 			unitPriceIdr: number | null;
+			marketplaceStatus: string | null;
 			error: string | null;
 		}[] = [];
 
@@ -314,7 +364,11 @@ export function classifyImportRows(
 			if (item.productId && context.activeProductIds.has(item.productId)) {
 				productId = item.productId;
 			} else if (skuRaw) {
-				productId = context.skuToProductId.get(skuRaw.toLowerCase()) ?? null;
+				const mapped = context.listingToProductId?.get(skuRaw.toLowerCase());
+				productId =
+					(mapped && context.activeProductIds.has(mapped) ? mapped : null) ??
+					context.skuToProductId.get(skuRaw.toLowerCase()) ??
+					null;
 			}
 
 			const qtyRaw = item.qty?.trim().replace(',', '.') ?? '';
@@ -328,7 +382,7 @@ export function classifyImportRows(
 					: null;
 
 			let error: string | null = null;
-			if (!isDuplicate) {
+			if (!isDuplicate && !skipReason) {
 				if (!buyerName) error = 'Nama pembeli wajib diisi';
 				else if (!productId) error = 'Produk/SKU tidak ditemukan';
 				else if (!validQty) error = 'Jumlah tidak valid';
@@ -349,11 +403,15 @@ export function classifyImportRows(
 				productId,
 				qty: validQty ? qtyRaw : null,
 				unitPriceIdr: unitPrice,
+				marketplaceStatus: clean(item.marketplaceStatus, 80),
 				error
 			});
 		}
 
-		if (isDuplicate) {
+		if (isDuplicate || skipReason) {
+			const verdict = isDuplicate
+				? duplicateVerdict(context.existingOrders?.get(groupKey), skipReason, normalized)
+				: { rowStatus: 'dilewati' as const, errorReason: skipReason };
 			for (const entry of normalized) {
 				results.set(entry.candidate.rowNo, {
 					rowNo: entry.candidate.rowNo,
@@ -368,8 +426,9 @@ export function classifyImportRows(
 					productId: entry.productId,
 					qty: entry.qty,
 					unitPriceIdr: entry.unitPriceIdr,
-					rowStatus: 'duplikat',
-					errorReason: 'Pesanan sudah ada'
+					marketplaceStatus: entry.marketplaceStatus,
+					rowStatus: verdict.rowStatus,
+					errorReason: verdict.errorReason
 				});
 			}
 			continue;
@@ -414,6 +473,7 @@ export function classifyImportRows(
 					productId: entry.productId,
 					qty: entry.qty,
 					unitPriceIdr: entry.unitPriceIdr,
+					marketplaceStatus: entry.marketplaceStatus,
 					rowStatus: 'galat',
 					errorReason: entry.error ?? 'Grup pesanan memiliki baris galat'
 				});
@@ -441,6 +501,7 @@ export function classifyImportRows(
 				productId: entry.productId,
 				qty: entry.qty,
 				unitPriceIdr: entry.unitPriceIdr,
+				marketplaceStatus: entry.marketplaceStatus,
 				rowStatus: 'siap',
 				errorReason: null
 			});
@@ -470,7 +531,8 @@ export function classifyImportRows(
 		summary: {
 			total: orderedRows.length,
 			valid: orderedRows.filter((r) => r.rowStatus === 'siap').length,
-			skipped: orderedRows.filter((r) => r.rowStatus === 'duplikat').length,
+			skipped: orderedRows.filter((r) => ['duplikat', 'berubah', 'dilewati'].includes(r.rowStatus))
+				.length,
 			error: orderedRows.filter((r) => r.rowStatus === 'galat').length
 		}
 	};
