@@ -83,6 +83,9 @@ export const poStatusLabels: Record<string, string> = {
 export const formatRupiah = (value: number) =>
 	`${value < 0 ? '-' : ''}Rp${new Intl.NumberFormat('id-ID').format(Math.abs(value))}`;
 
+export const formatQty = (value: string | number) =>
+	new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(Number(value));
+
 export const formatElapsed = (seconds: number) =>
 	seconds < 60
 		? `${seconds} detik`

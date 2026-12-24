@@ -9,7 +9,7 @@
 	import Select from '#lib/components/forms/Select.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { dateLabel, formatDateTime, formatRupiah } from '#lib/format.js';
+	import { dateLabel, formatDateTime, formatQty, formatRupiah } from '#lib/format.js';
 	import { locationPaths } from '#lib/locations.js';
 	import {
 		canTransitionSalesStatus,
@@ -30,8 +30,6 @@
 	const channel = $derived(order.channel as SalesChannel);
 	const paths = $derived(locationPaths(data.locations));
 
-	const formatQty = (value: string | number) =>
-		new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(Number(value));
 	const remainingToShip = (line: PageProps['data']['order']['lines'][number]) =>
 		Math.max(0, Number(line.qty) - Number(line.shippedQty) - Number(line.canceledQty));
 	const remainingToReturn = (line: PageProps['data']['order']['lines'][number]) =>

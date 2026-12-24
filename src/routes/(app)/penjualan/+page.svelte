@@ -11,7 +11,7 @@
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { dateLabel, formatRupiah } from '#lib/format.js';
+	import { dateLabel, formatQty, formatRupiah } from '#lib/format.js';
 	import {
 		salesChannelLabels,
 		salesChannels,
@@ -35,9 +35,6 @@
 		channelFilter = data.channel;
 		statusFilter = data.status;
 	});
-
-	const formatQty = (value: string | number) =>
-		new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(Number(value));
 
 	const hasActiveFilters = $derived(
 		data.query !== '' || data.channel !== 'semua' || data.status !== 'semua'

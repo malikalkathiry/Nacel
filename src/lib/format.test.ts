@@ -3,6 +3,7 @@ import {
 	formatDateTime,
 	formatElapsed,
 	formatFileSize,
+	formatQty,
 	formatRupiah,
 	timezoneZone,
 	workspaceTimezones
@@ -62,5 +63,19 @@ describe('zona waktu workspace', () => {
 		expect(toDateKey(instant, 'Asia/Jakarta')).toBe('2026-12-24');
 		expect(toDateKey(instant, 'Asia/Makassar')).toBe('2026-12-25');
 		expect(timezoneZone('Eropa/Lain').label).toBe('WIB');
+	});
+});
+
+describe('formatQty', () => {
+	it('menulis bilangan bulat tanpa nol di belakang koma', () => {
+		expect(formatQty('2.000')).toBe('2');
+		expect(formatQty('1.000')).toBe('1');
+		expect(formatQty(12)).toBe('12');
+	});
+
+	it('memakai koma desimal dan titik ribuan gaya Indonesia', () => {
+		expect(formatQty('1.500')).toBe('1,5');
+		expect(formatQty('2.250')).toBe('2,25');
+		expect(formatQty('1500.000')).toBe('1.500');
 	});
 });

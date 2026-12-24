@@ -9,7 +9,7 @@
 	import Select from '#lib/components/forms/Select.svelte';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { formatDateTime, formatRupiah } from '#lib/format.js';
+	import { formatDateTime, formatQty, formatRupiah } from '#lib/format.js';
 	import {
 		MAX_IMPORT_BYTES,
 		MAX_IMPORT_ROWS,
@@ -483,7 +483,7 @@
 									{/if}
 								</td>
 								<td class="px-3 py-2 text-right tabular-nums">
-									{row.qty ?? '—'} × {row.unitPriceIdr != null
+									{row.qty != null ? formatQty(row.qty) : '—'} × {row.unitPriceIdr != null
 										? formatRupiah(row.unitPriceIdr)
 										: '—'}
 								</td>
@@ -528,7 +528,9 @@
 						<div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
 							<span class="min-w-0 truncate">{row.skuRaw ?? row.productName ?? '—'}</span>
 							<span class="shrink-0 tabular-nums">
-								{row.qty ?? '—'} × {row.unitPriceIdr != null ? formatRupiah(row.unitPriceIdr) : '—'}
+								{row.qty != null ? formatQty(row.qty) : '—'} × {row.unitPriceIdr != null
+									? formatRupiah(row.unitPriceIdr)
+									: '—'}
 							</span>
 						</div>
 						{#if row.errorReason}
