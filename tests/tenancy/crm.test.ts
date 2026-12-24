@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import {
 	countArchivedContacts,
@@ -7,7 +7,8 @@ import {
 	listLeads,
 	listOrganizations
 } from '../../src/lib/server/catalog/read.ts';
-import { leads } from '../../src/lib/server/db/schema.ts';
+import { crmTasks, leads } from '../../src/lib/server/db/schema.ts';
+import { crmAttentionCounts } from '../../src/lib/server/crm/read.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { verifyAuditChain } from '../../src/lib/server/gateway/audit.ts';
 import { submitProposal } from '../../src/lib/server/gateway/service.ts';
@@ -528,5 +529,40 @@ describe('kontak: kanal dan sumber dari formulir', () => {
 		});
 		expect(invalid.status).toBe(400);
 		expect(invalid.data?.fields).toEqual(['telepon']);
+	});
+});
+
+describe('penanda perhatian CRM', () => {
+	it('menghitung tugas terbuka, lead baru, dan percakapan masuk menunggu balasan per workspace', async () => {
+		const a = await tenant('crm-perhatian-a');
+		const b = await tenant('crm-perhatian-b');
+		expect(await a.run(crmAttentionCounts)).toEqual({ tasks: 0, newLeads: 0, replies: 0 });
+
+		await a.run(async (db) => {
+			await db.insert(crmTasks).values([
+				{ workspaceId: a.workspaceId, title: 'Hubungi Sari', status: 'terbuka' },
+				{ workspaceId: a.workspaceId, title: 'Kirim penawaran', status: 'terbuka' },
+				{
+					workspaceId: a.workspaceId,
+					title: 'Sudah beres',
+					status: 'selesai',
+					completedAt: new Date()
+				}
+			]);
+			await db.insert(leads).values([
+				{ workspaceId: a.workspaceId, name: 'Calon baru', status: 'baru' },
+				{ workspaceId: a.workspaceId, name: 'Sudah dihubungi', status: 'dihubungi' }
+			]);
+			await db.execute(sql`
+				INSERT INTO crm_conversations (workspace_id, channel, peer, last_direction, status)
+				VALUES
+					(${a.workspaceId}, 'whatsapp', '+6281111', 'masuk', 'terbuka'),
+					(${a.workspaceId}, 'whatsapp', '+6282222', 'keluar', 'terbuka'),
+					(${a.workspaceId}, 'whatsapp', '+6283333', 'masuk', 'selesai')
+			`);
+		});
+
+		expect(await a.run(crmAttentionCounts)).toEqual({ tasks: 2, newLeads: 1, replies: 1 });
+		expect(await b.run(crmAttentionCounts)).toEqual({ tasks: 0, newLeads: 0, replies: 0 });
 	});
 });

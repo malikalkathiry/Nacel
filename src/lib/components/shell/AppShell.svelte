@@ -15,15 +15,21 @@
 	import BottomTabs from './BottomTabs.svelte';
 	import SidebarNav from './SidebarNav.svelte';
 
-	import type { Account } from './account';
+	import type { Account, CrmAttention } from './account';
 
 	const sidebarStorageKey = 'nacel:sidebar-open';
 
 	let {
 		account,
 		pendingApprovals,
+		crm,
 		children
-	}: { account: Account; pendingApprovals: number; children: Snippet } = $props();
+	}: {
+		account: Account;
+		pendingApprovals: number;
+		crm: CrmAttention;
+		children: Snippet;
+	} = $props();
 	let menuOpen = $state(false);
 	let agentOpen = $state(false);
 	let sidebarOpen = $state(true);
@@ -52,7 +58,7 @@
 			class="hidden w-64 shrink-0 overflow-hidden rounded-2xl border bg-sidebar md:block"
 			aria-label="Navigasi"
 		>
-			<SidebarNav {account} {pendingApprovals} onCollapse={() => setSidebar(false)} />
+			<SidebarNav {account} {pendingApprovals} {crm} onCollapse={() => setSidebar(false)} />
 		</aside>
 	{/if}
 
@@ -120,6 +126,6 @@
 			<Sheet.Title>Menu</Sheet.Title>
 			<Sheet.Description>Daftar modul Nacel</Sheet.Description>
 		</Sheet.Header>
-		<SidebarNav {account} {pendingApprovals} onNavigate={() => (menuOpen = false)} />
+		<SidebarNav {account} {pendingApprovals} {crm} onNavigate={() => (menuOpen = false)} />
 	</Sheet.Content>
 </Sheet.Root>

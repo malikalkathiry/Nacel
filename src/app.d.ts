@@ -5,6 +5,7 @@ declare global {
 	namespace App {
 		interface PageData {
 			timezone?: string;
+			crm?: { tasks: number; newLeads: number; replies: number };
 		}
 		interface PageState {
 			dibuat?: boolean;

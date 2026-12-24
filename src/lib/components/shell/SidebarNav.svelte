@@ -7,16 +7,18 @@
 	import { HoverHighlight } from '#lib/hover-highlight.svelte.js';
 	import { cn } from '#lib/utils.js';
 	import { isActive, navigation, resolveStatic } from '#lib/navigation.js';
-	import type { Account } from './account';
+	import type { Account, CrmAttention } from './account';
 
 	let {
 		account,
 		pendingApprovals = 0,
+		crm = { tasks: 0, newLeads: 0, replies: 0 },
 		onNavigate,
 		onCollapse
 	}: {
 		account: Account;
 		pendingApprovals?: number;
+		crm?: CrmAttention;
 		onNavigate?: () => void;
 		onCollapse?: () => void;
 	} = $props();
@@ -27,6 +29,15 @@
 
 	const itemGlide = new HoverHighlight();
 </script>
+
+{#snippet countBadge(count: number, label: string)}
+	<span
+		class="flex min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] leading-5 font-medium text-background"
+		aria-label={label}
+	>
+		{count > 99 ? '99+' : count}
+	</span>
+{/snippet}
 
 <div class="flex h-full flex-col gap-4 p-3">
 	<div class="flex h-12 items-center gap-2 px-2">
@@ -79,12 +90,18 @@
 							{item.label}
 						</span>
 						{#if item.href === '/(app)/persetujuan' && pendingApprovals > 0}
-							<span
-								class="flex min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] leading-5 font-medium text-background"
-								aria-label={`${pendingApprovals} menunggu`}
-							>
-								{pendingApprovals > 99 ? '99+' : pendingApprovals}
-							</span>
+							{@render countBadge(pendingApprovals, `${pendingApprovals} menunggu`)}
+						{:else if item.href === '/(app)/crm'}
+							{#if crm.newLeads + crm.replies > 0}
+								<span
+									class="size-2 shrink-0 rounded-full bg-primary"
+									role="img"
+									aria-label={`${crm.newLeads + crm.replies} kontak baru`}
+								></span>
+							{/if}
+							{#if crm.tasks > 0}
+								{@render countBadge(crm.tasks, `${crm.tasks} tugas terbuka`)}
+							{/if}
 						{/if}
 					</a>
 				{/each}

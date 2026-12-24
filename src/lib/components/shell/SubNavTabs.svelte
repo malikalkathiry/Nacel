@@ -6,6 +6,7 @@
 		href: string;
 		label: string;
 		active: boolean;
+		badge?: number;
 	};
 
 	let { label, tabs }: { label: string; tabs: SubNavTab[] } = $props();
@@ -36,6 +37,13 @@
 			>
 				{tab.label}
 			</span>
+			{#if tab.badge}
+				<span
+					class="ml-1.5 flex min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] leading-5 font-medium text-background"
+				>
+					{tab.badge > 99 ? '99+' : tab.badge}
+				</span>
+			{/if}
 		</a>
 	{/each}
 </nav>

@@ -391,3 +391,14 @@ export async function getDealDetail(db: Database, dealId: string) {
 		.where(eq(deals.id, dealId));
 	return row ?? null;
 }
+
+export async function crmAttentionCounts(db: Database) {
+	const result = await db.execute<{ tasks: number; new_leads: number; replies: number }>(sql`
+		SELECT
+			(SELECT count(*)::int FROM crm_tasks WHERE status = 'terbuka') AS tasks,
+			(SELECT count(*)::int FROM leads WHERE status = 'baru' AND converted_contact_id IS NULL) AS new_leads,
+			(SELECT count(*)::int FROM crm_conversations WHERE status = 'terbuka' AND last_direction = 'masuk') AS replies
+	`);
+	const row = result.rows[0];
+	return { tasks: row.tasks, newLeads: row.new_leads, replies: row.replies };
+}

@@ -1601,7 +1601,7 @@ const studioCanvaImport = define({
 			.limit(1);
 		if (existing) {
 			throw new ActionError(
-				'Desain Canva ini sudah ada di Studio. Pakai studio.canva_sync untuk mengambil ulang gambarnya.'
+				'Desain Canva ini sudah ada di Studio. Buka posternya lalu tekan "Ambil ulang gambar dari Canva" (lewat agen: studio.canva_sync).'
 			);
 		}
 		const renderFileId = await exportCanvaPng(

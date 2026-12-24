@@ -26,6 +26,6 @@
 	});
 </script>
 
-<AppShell account={data.account} pendingApprovals={data.pendingApprovals}>
+<AppShell account={data.account} pendingApprovals={data.pendingApprovals} crm={data.crm}>
 	{@render children()}
 </AppShell>

@@ -4,3 +4,5 @@ export type Account = {
 	workspaceName: string;
 	isDemo: boolean;
 };
+
+export type CrmAttention = { tasks: number; newLeads: number; replies: number };
