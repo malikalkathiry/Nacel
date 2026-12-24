@@ -4,7 +4,12 @@
 	import DesignServiceIcon from '#lib/components/koneksi/DesignServiceIcon.svelte';
 	import SocialPlatformIcon from '#lib/components/koneksi/SocialPlatformIcon.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { channelHref, channelKindLabels, type PersonChannel } from '#lib/contact-channels.js';
+	import {
+		channelButtonLabels,
+		channelHref,
+		channelKindLabels,
+		type PersonChannel
+	} from '#lib/contact-channels.js';
 
 	let { channels, name }: { channels: PersonChannel[]; name: string } = $props();
 
@@ -14,6 +19,7 @@
 			return href ? [{ ...channel, href }] : [];
 		})
 	);
+	const labels = $derived(channelButtonLabels(links));
 </script>
 
 {#each links as link (link.id)}
@@ -36,6 +42,6 @@
 		{:else if link.kind === 'instagram' || link.kind === 'facebook' || link.kind === 'threads' || link.kind === 'tiktok'}
 			<SocialPlatformIcon platform={link.kind} class="size-4" />
 		{/if}
-		{channelKindLabels[link.kind]}
+		{labels.get(link.id)}
 	</Button>
 {/each}

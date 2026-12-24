@@ -59,6 +59,26 @@ export const channelFieldLabels: Record<PersonChannelKind, string> = {
 	tiktok: 'TikTok'
 };
 
+const maxButtonValueChars = 18;
+
+export function channelButtonLabels(
+	channels: readonly Pick<PersonChannel, 'id' | 'kind' | 'value'>[]
+) {
+	const perKind = new Map<ChannelKind, number>();
+	for (const channel of channels) perKind.set(channel.kind, (perKind.get(channel.kind) ?? 0) + 1);
+	return new Map(
+		channels.map((channel) => {
+			const label = channelKindLabels[channel.kind];
+			if ((perKind.get(channel.kind) ?? 0) < 2) return [channel.id, label] as const;
+			const value =
+				channel.value.length > maxButtonValueChars
+					? `${channel.value.slice(0, maxButtonValueChars - 1)}…`
+					: channel.value;
+			return [channel.id, `${label} · ${value}`] as const;
+		})
+	);
+}
+
 export const phoneChannelKinds: readonly ChannelKind[] = ['whatsapp', 'telepon'];
 
 const e164 = /^\+[1-9]\d{6,14}$/;
