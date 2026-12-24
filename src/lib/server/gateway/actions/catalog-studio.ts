@@ -1131,9 +1131,9 @@ function composioApiKey(service: DesignService) {
 
 const canvaExportRefusals: Record<string, string> = {
 	license_required:
-		'Desain ini memakai elemen premium Canva yang belum dibeli, jadi Canva menolak mengekspornya. Ganti elemen itu atau beli lisensinya di Canva, lalu ambil PNG lagi.',
+		'Desain ini memakai elemen premium Canva yang belum dibeli, jadi Canva menolak mengekspornya. Ganti elemen itu atau beli lisensinya di Canva, lalu ambil gambar lagi.',
 	approval_required:
-		'Desain ini menunggu persetujuan di Canva sebelum bisa diekspor. Setujui dulu di Canva, lalu ambil PNG lagi.'
+		'Desain ini menunggu persetujuan di Canva sebelum bisa diekspor. Setujui dulu di Canva, lalu ambil gambar lagi.'
 };
 
 function serviceFailure(
@@ -1272,7 +1272,7 @@ async function exportCanvaPng(
 			const code = (pollJob.error as { code?: string } | undefined)?.code ?? '';
 			console.error('composio', pollSlug, 'ekspor gagal', JSON.stringify(pollJob.error ?? null));
 			throw new ActionError(
-				canvaExportRefusals[code] ?? 'Canva gagal mengekspor desain ke PNG. Coba ambil lagi.'
+				canvaExportRefusals[code] ?? 'Canva gagal mengekspor desainnya. Coba ambil gambarnya lagi.'
 			);
 		}
 		const urls = pollJob.urls;
@@ -1287,7 +1287,7 @@ async function exportCanvaPng(
 		JSON.stringify(lastPoll)?.slice(0, 400)
 	);
 	throw new ActionError(
-		`Canva belum selesai membuat PNG setelah ${(canvaPollAttempts * canvaPollIntervalMs) / 1000} detik. Coba ambil lagi sebentar lagi.`
+		`Canva belum selesai membuat gambarnya setelah ${(canvaPollAttempts * canvaPollIntervalMs) / 1000} detik. Coba ambil lagi sebentar lagi.`
 	);
 }
 
@@ -1399,7 +1399,7 @@ const studioCanvaCreate = define({
 	describe: (params) => ({
 		summary: `Buat desain Canva kosong "${params.title}" (${params.width}x${params.height})`,
 		impacts: [
-			'Membuat desain kosong di akun Canva terhubung. Isinya diisi di Canva, lalu PNG-nya diambil ke Studio.'
+			'Membuat desain kosong di akun Canva terhubung. Isinya diisi di Canva, lalu gambarnya diambil ke Studio.'
 		]
 	}),
 	execute: async (db, params, context) => {
@@ -1469,7 +1469,7 @@ const studioCanvaSync = define({
 			.from(posters)
 			.where(eq(posters.id, params.posterId));
 		return {
-			summary: `Ambil PNG terbaru dari Canva untuk "${row?.title ?? 'poster'}"`,
+			summary: `Ambil gambar terbaru dari Canva untuk "${row?.title ?? 'poster'}"`,
 			impacts: [
 				row?.status === 'disetujui'
 					? 'Gambar poster diganti hasil Canva terbaru, jadi poster perlu disetujui ulang.'
@@ -1530,7 +1530,7 @@ const studioCanvaImport = define({
 	describe: (params) => ({
 		summary: `Ambil desain Canva "${params.title}" yang sudah ada ke Studio`,
 		impacts: [
-			'Mencari desain itu di akun Canva terhubung, mengunduh PNG halaman pertamanya, dan menyimpannya sebagai poster Studio siap ditinjau. Desain di Canva tidak diubah dan tidak ada desain baru dibuat.'
+			'Mencari desain itu di akun Canva terhubung, mengambil gambar halaman pertamanya, dan menyimpannya sebagai poster Studio siap ditinjau. Desain di Canva tidak diubah dan tidak ada desain baru dibuat.'
 		]
 	}),
 	execute: async (db, params, context) => {
@@ -1601,7 +1601,7 @@ const studioCanvaImport = define({
 			.limit(1);
 		if (existing) {
 			throw new ActionError(
-				'Desain Canva ini sudah ada di Studio. Pakai studio.canva_sync untuk mengambil ulang PNG-nya.'
+				'Desain Canva ini sudah ada di Studio. Pakai studio.canva_sync untuk mengambil ulang gambarnya.'
 			);
 		}
 		const renderFileId = await exportCanvaPng(

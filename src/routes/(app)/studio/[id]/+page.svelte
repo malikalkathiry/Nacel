@@ -137,7 +137,8 @@
 						</span>
 					{:else if poster.slotValues?.source === 'canva'}
 						<span class="px-6 text-center text-sm text-muted-foreground" role="status">
-							PNG dari Canva belum ada. Isi desainnya di Canva, lalu tekan "Ambil PNG dari Canva".
+							Gambar dari Canva belum ada. Isi desainnya di Canva, lalu tekan "Ambil gambar dari
+							Canva".
 						</span>
 					{:else}
 						<span class="text-sm text-muted-foreground" role="status">
@@ -226,7 +227,7 @@
 					<p class="text-sm text-muted-foreground">
 						{poster.slotValues?.source === 'figma'
 							? 'Poster ini diimpor dari frame Figma. Kamu bisa menyetujui dan mengunduh PNG di sini.'
-							: 'Nacel membuat desain kosong di Canva. Isi desainnya di Canva, lalu ambil PNG-nya ke sini untuk disetujui. Setiap kali kamu mengubahnya di Canva, ambil ulang PNG-nya.'}
+							: 'Poster ini terhubung ke desain Canva. Isi atau ubah desainnya di Canva, lalu ambil gambarnya ke sini untuk disetujui. Setiap kali kamu mengubahnya lagi, ambil ulang gambarnya.'}
 					</p>
 					{#if poster.slotValues?.source === 'figma' && figmaUrl}
 						<Button
@@ -259,10 +260,10 @@
 								disabled={syncingCanva || poster.status === 'merender'}
 							>
 								{syncingCanva
-									? 'Mengambil PNG dari Canva…'
+									? 'Mengambil gambar dari Canva…'
 									: poster.renderFileId
-										? 'Ambil ulang PNG dari Canva'
-										: 'Ambil PNG dari Canva'}
+										? 'Ambil ulang gambar dari Canva'
+										: 'Ambil gambar dari Canva'}
 							</Button>
 						</form>
 					{/if}

@@ -27,7 +27,7 @@
 			</Dialog.Title>
 			<Dialog.Description>
 				{canva
-					? 'Nacel membuat desain kosong di akun Canva-mu. Isi desainnya di Canva, lalu ambil PNG-nya ke Studio.'
+					? 'Nacel membuat desain kosong di akun Canva-mu. Isi desainnya di Canva, lalu ambil gambarnya ke Studio.'
 					: 'Nacel mengunduh satu frame dari Figma sebagai PNG dan menyimpannya jadi poster. Figma hanya dibaca, tidak diubah.'}
 			</Dialog.Description>
 		</Dialog.Header>
