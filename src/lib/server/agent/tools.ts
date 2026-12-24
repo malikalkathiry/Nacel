@@ -19,6 +19,7 @@ import { cashCategoryKinds, cashTransactionStatuses } from '../../cash/ledger.js
 import { dealStages } from '../../crm/deals.js';
 import { socialChannelStatuses, socialPlatforms, socialPostStatuses } from '../../medsos/posts.js';
 import { maskTail } from '../../sales/censor.js';
+import { designGuide, designThemeKeys } from '../../studio/design-guide.js';
 import { salesChannels, salesOrderStatuses } from '../../sales/orders.js';
 import {
 	clock,
@@ -97,6 +98,7 @@ const schemas = {
 	list_suppliers: z.object({ search, limit }).strict(),
 	list_purchase_orders: z.object({ limit }).strict(),
 	list_posters: z.object({ limit }).strict(),
+	get_design_guide: z.object({ theme: z.enum(designThemeKeys).optional() }).strict(),
 	list_contacts: z.object({ search, limit, archived: z.boolean().optional() }).strict(),
 	get_contact: z.object({ contactId: z.uuid() }).strict(),
 	list_leads: z.object({ search, limit }).strict(),
@@ -1100,6 +1102,8 @@ export async function runTool(
 			return { ok: true, data: await listPurchaseOrders(db, input) };
 		case 'list_posters':
 			return { ok: true, data: await listPosters(db, input) };
+		case 'get_design_guide':
+			return { ok: true, data: designGuide(input) };
 		case 'list_contacts':
 			return bounded(input, (listInput) => listContacts(db, listInput));
 		case 'get_contact': {

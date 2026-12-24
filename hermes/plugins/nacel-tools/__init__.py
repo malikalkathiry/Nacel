@@ -93,6 +93,8 @@ _TOOLS = [
      {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("list_posters", "Daftar poster terbaru dengan status dan versi. Hanya baca.",
      {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
+    ("get_design_guide", "Panduan desain poster (prinsip canvas-design dan 10 tema theme-factory: warna + font Studio). Panggil sekali sebelum studio_create_design, pilih tema yang cocok dengan brief, lalu pakai warna dan fontnya. theme opsional untuk mengambil satu tema saja. Hanya baca.",
+     {"type": "object", "properties": {"theme": {"type": "string", "enum": ["ocean-depths", "sunset-boulevard", "forest-canopy", "modern-minimalist", "golden-hour", "arctic-frost", "desert-rose", "tech-innovation", "botanical-garden", "midnight-galaxy"]}}, "additionalProperties": False}),
     ("list_contacts", "Daftar kontak aktif; archived=true untuk kontak yang diarsipkan. Hanya baca.",
      {**_SEARCH, "properties": {**_SEARCH["properties"], "archived": {"type": "boolean"}}}),
     ("get_contact", "Detail satu kontak beserta channels (kind, value, primary, verified; kind: whatsapp|telepon|email|instagram|facebook|threads|tiktok|shopee|tokopedia|tiktok_shop|toko|lainnya). Hanya baca.",

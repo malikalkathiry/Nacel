@@ -814,6 +814,23 @@ describe('Tool API', () => {
 		expect((await call('list_posters', {})).data[0].status).toBe('antre');
 	});
 
+	it('panduan desain memberi prinsip dan tema, satu tema bila diminta', async () => {
+		const t = await tenant('panduan-desain');
+		const { token } = await t.start();
+		type Guide = { principles: string[]; themes: { key: string; fonts: { heading: string } }[] };
+		const all = (await t.tool(token, 'get_design_guide', {})).body as { ok: boolean; data: Guide };
+		expect(all.ok).toBe(true);
+		expect(all.data.themes).toHaveLength(10);
+		expect(all.data.principles.length).toBeGreaterThan(5);
+		const one = (await t.tool(token, 'get_design_guide', { theme: 'golden-hour' })).body as {
+			data: Guide;
+		};
+		expect(one.data.themes.map((theme) => theme.key)).toEqual(['golden-hour']);
+		expect((await t.tool(token, 'get_design_guide', { theme: 'pink' })).body).toMatchObject({
+			ok: false
+		});
+	});
+
 	it('daftar produk memberi tanda terpotong dan agen bisa memulihkan produk arsip', async () => {
 		const t = await tenant('agen-arsip');
 		const { token } = await t.start();
