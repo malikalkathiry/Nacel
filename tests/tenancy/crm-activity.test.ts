@@ -374,3 +374,73 @@ describe('pembaca halaman detail', () => {
 		expect(task).toMatchObject({ title: 'Kirim katalog', notes: null, dueDate: null, version: 2 });
 	});
 });
+
+describe('izin dan isolasi tabel CRM di tingkat SQL', () => {
+	const tables = [
+		'crm_activities',
+		'crm_tasks',
+		'crm_tags',
+		'crm_tag_links',
+		'crm_conversations',
+		'crm_messages'
+	];
+
+	it('workspace lain tidak melihat atau menulis baris, dan linimasa serta pesan hanya bisa ditambah', async () => {
+		const a = await tenant('crm-izin-a');
+		const b = await tenant('crm-izin-b');
+		const contactId = await a.act('contact.create', { name: 'Sari', phoneE164: '+6281234567890' });
+		await a.act('crm_activity.add', { contactId, kind: 'catatan', body: 'rahasia A' });
+		await a.act('crm_task.create', { title: 'Tugas A', contactId });
+		await a.act('crm_tag.set', { contactId, names: ['vip'] });
+		await a.act('crm_message.log', {
+			channel: 'whatsapp',
+			direction: 'masuk',
+			body: 'pesan A',
+			contactId
+		});
+		const count = (t: typeof a, table: string) =>
+			t
+				.run((db) =>
+					db.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM ${sql.identifier(table)}`)
+				)
+				.then((result) => result.rows[0].n);
+		for (const table of tables) {
+			expect(await count(a, table), table).toBeGreaterThan(0);
+			expect(await count(b, table), table).toBe(0);
+		}
+
+		const refusal = async (work: Promise<unknown>) => {
+			try {
+				await work;
+				return 'diterima';
+			} catch (error) {
+				return (error as { cause?: Error }).cause?.message ?? String(error);
+			}
+		};
+		const attempt = (statement: ReturnType<typeof sql>) =>
+			refusal(a.run((db) => db.execute(statement)));
+		for (const statement of [
+			sql`UPDATE crm_activities SET body = 'diubah'`,
+			sql`DELETE FROM crm_activities`,
+			sql`UPDATE crm_messages SET body = 'diubah'`,
+			sql`DELETE FROM crm_messages`,
+			sql`DELETE FROM crm_tasks`,
+			sql`UPDATE crm_tasks SET workspace_id = workspace_id`,
+			sql`DELETE FROM crm_conversations`,
+			sql`UPDATE crm_conversations SET channel = 'email'`
+		]) {
+			expect(await attempt(statement)).toMatch(/permission denied/);
+		}
+		expect(await count(a, 'crm_activities')).toBeGreaterThan(0);
+
+		expect(
+			await refusal(
+				b.run((db) =>
+					db.execute(sql`INSERT INTO crm_activities (workspace_id, contact_id, kind, body)
+						VALUES (${a.workspaceId}::uuid, ${contactId}::uuid, 'catatan', 'suntikan dari B')`)
+				)
+			)
+		).toMatch(/row-level security/);
+		expect(await count(a, 'crm_activities')).toBe(2);
+	});
+});

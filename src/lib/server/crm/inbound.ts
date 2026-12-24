@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { z } from 'zod';
 import { channelKinds } from '../../contact-channels.js';
@@ -26,24 +27,26 @@ export async function receiveInbound(pool: pg.Pool, input: unknown): Promise<Inb
 	const parsed = inboundSchema.safeParse(input);
 	if (!parsed.success) return { status: 400, body: { ok: false, error: 'Payload tidak valid' } };
 	const { workspaceId, ...params } = parsed.data;
-	let outcome;
+	const idempotencyKey = `inbound:${params.channel}:${params.externalId}`;
+	let attempt;
 	try {
-		outcome = await withWorkspaceAsSystem(pool, workspaceId, (db) =>
-			submitProposal(
+		attempt = await withWorkspaceAsSystem(pool, workspaceId, async (db) => {
+			const seen = await db.execute(
+				sql`SELECT 1 FROM proposals WHERE idempotency_key = ${idempotencyKey} LIMIT 1`
+			);
+			const outcome = await submitProposal(
 				db,
 				{ workspaceId, actor: { type: 'system' } },
-				{
-					actionType: 'crm_message.receive',
-					params,
-					idempotencyKey: `inbound:${params.channel}:${params.externalId}`
-				}
-			)
-		);
+				{ actionType: 'crm_message.receive', params, idempotencyKey }
+			);
+			return { outcome, replayed: seen.rows.length > 0 };
+		});
 	} catch (error) {
 		if (error instanceof WorkspaceAccessError)
 			return { status: 404, body: { ok: false, error: 'Workspace tidak ditemukan' } };
 		throw error;
 	}
+	const { outcome, replayed } = attempt;
 	if (outcome.kind === 'rejected') {
 		// Same external id with a different body is a provider resend or edit, not a new message.
 		if (outcome.code === 'idempotency_conflict')
@@ -64,7 +67,7 @@ export async function receiveInbound(pool: pg.Pool, input: unknown): Promise<Inb
 		status: 200,
 		body: {
 			ok: true,
-			duplicate: result?.after?.duplicate ?? false,
+			duplicate: replayed || (result?.after?.duplicate ?? false),
 			conversationId: result?.entityId ?? null
 		}
 	};

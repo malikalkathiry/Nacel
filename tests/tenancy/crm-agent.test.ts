@@ -179,4 +179,73 @@ describe('tool agen CRM', () => {
 		});
 		expect(viaTool.data.status).toBe('berhasil');
 	});
+
+	it('tool baca tidak mengubah data, dan kirim WhatsApp dari agen hanya menunggu persetujuan', async () => {
+		const t = await tenant('crm-agent-readonly');
+		const contactId = await t.act('contact.create', { name: 'Sari', phoneE164: '+6281234567890' });
+		const leadId = await t.act('lead.create', { name: 'Budi' });
+		const dealId = await t.act('deal.create', { title: 'Katering', contactId });
+		await t.act('crm_task.create', { title: 'Hubungi', contactId });
+		await inbound(t, 'm1', 'Halo');
+		const [{ id: conversationId }] = (
+			await t.run((db) => db.execute<{ id: string }>(sql`SELECT id FROM crm_conversations`))
+		).rows;
+		const crmTables = [
+			'crm_activities',
+			'crm_tasks',
+			'crm_tags',
+			'crm_tag_links',
+			'crm_conversations',
+			'crm_messages'
+		];
+		const snapshot = async (scope: 'crm' | 'all' = 'all') =>
+			JSON.stringify(
+				await Promise.all(
+					(scope === 'crm'
+						? crmTables
+						: [...crmTables, 'proposals', 'audit_events', 'contacts', 'leads', 'deals']
+					).map(
+						async (table) =>
+							(
+								await t.run((db) =>
+									db.execute<{ n: number }>(
+										sql`SELECT count(*)::int AS n FROM ${sql.identifier(table)}`
+									)
+								)
+							).rows[0].n
+					)
+				)
+			);
+		const before = await snapshot();
+		const crmBefore = await snapshot('crm');
+		const { runId, token } = await t.startRun();
+		const reads: Array<[string, unknown]> = [
+			['list_crm_tasks', {}],
+			['list_conversations', {}],
+			['get_conversation', { conversationId }],
+			['get_timeline', { contactId }],
+			['get_timeline', { dealId }],
+			['get_contact', { contactId }],
+			['get_lead', { leadId }],
+			['get_business_summary', { days: 1 }],
+			['get_agent_context', {}]
+		];
+		for (const [name, body] of reads) expect((await t.tool(token, name, body)).ok).toBe(true);
+		expect(await snapshot()).toBe(before);
+
+		const send = await t.submit(
+			{ type: 'agent', id: runId },
+			'whatsapp.send',
+			{ toNumber: '+6281234567890', message: 'Halo dari agen' },
+			runId
+		);
+		expect(send.kind).toBe('pending');
+		expect(await snapshot('crm')).toBe(crmBefore);
+		const sent = await t.run((db) =>
+			db.execute<{ n: number }>(
+				sql`SELECT count(*)::int AS n FROM crm_messages WHERE source = 'kirim'`
+			)
+		);
+		expect(sent.rows[0].n).toBe(0);
+	});
 });
