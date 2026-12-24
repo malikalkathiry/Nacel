@@ -7,8 +7,15 @@ import {
 	parseUnitPrice
 } from '#lib/sales/import.js';
 import { handleUserForm } from '#lib/server/gateway/form.js';
-import { getSalesImportBatch, listSalesImportBatches } from '#lib/server/sales/read.js';
+import { listProducts } from '#lib/server/catalog/read.js';
+import {
+	getSalesImportBatch,
+	listChannelListings,
+	listSalesImportBatches
+} from '#lib/server/sales/read.js';
 import type { Actions, PageServerLoad } from './$types';
+
+const unknownProductReason = 'Produk/SKU tidak ditemukan';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const batches = await locals.withWorkspace(listSalesImportBatches);
@@ -17,7 +24,13 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const activeBatch = targetId
 		? await locals.withWorkspace((db) => getSalesImportBatch(db, targetId))
 		: null;
-	return { batches, activeBatch };
+	const needsProducts = activeBatch?.rows.some((row) => row.errorReason === unknownProductReason);
+	return {
+		batches,
+		activeBatch,
+		listings: await locals.withWorkspace(listChannelListings),
+		products: needsProducts ? await locals.withWorkspace(listProducts) : []
+	};
 };
 
 export const actions: Actions = {
@@ -58,16 +71,27 @@ export const actions: Actions = {
 			skuRaw: cell(row, 'colSku'),
 			productNameRaw: cell(row, 'colProductName'),
 			qty: cell(row, 'colQty'),
-			unitPriceIdr: parseUnitPrice(cell(row, 'colUnitPriceIdr') ?? undefined)
+			unitPriceIdr: parseUnitPrice(cell(row, 'colUnitPriceIdr') ?? undefined),
+			statusRaw: cell(row, 'colStatus')
 		}));
+		const skipStatuses = formData.getAll('skipStatus').map(String);
 
 		return handleUserForm(event, 'sales_import.create', ({ channel, fileName }) => ({
 			channel,
 			fileName,
 			fileSha256,
-			rows
+			rows,
+			skipStatuses
 		}));
 	},
+	reclassify: (event) =>
+		handleUserForm(event, 'sales_import.reclassify', ({ batchId }) => ({ batchId })),
+	mapListing: (event) =>
+		handleUserForm(event, 'channel_listing.map', ({ channel, channelSku, productId }) => ({
+			mappings: [{ channel, channelSku, productId }]
+		})),
+	unmapListing: (event) =>
+		handleUserForm(event, 'channel_listing.unmap', ({ listingId }) => ({ listingId })),
 	cancel: (event) =>
 		handleUserForm(event, 'sales_import.cancel', ({ batchId }) => ({
 			batchId
