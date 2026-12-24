@@ -24,6 +24,7 @@
 		posterStatusClasses,
 		posterStatusLabels
 	} from '#lib/format.js';
+	import { photoroomHowItWorks, photoroomNotConfiguredMessage } from '#lib/studio/photoroom.js';
 	import type { PageProps } from './$types';
 
 	type PosterCard = PageProps['data']['posters'][number];
@@ -114,7 +115,7 @@
 	description="Buat poster promosi dengan agen AI, kanvas Studio, Canva, atau Figma. Harga diambil dari katalog produk."
 	emptyTitle={onAssets ? 'Belum ada foto' : 'Belum ada poster'}
 	emptyDescription={onAssets
-		? 'Lampirkan foto lewat agen atau minta agen merapikan foto dengan PhotoRoom. Hasilnya muncul di sini.'
+		? `Lampirkan foto lewat agen atau minta agen merapikan foto dengan PhotoRoom. Hasilnya muncul di sini. ${data.composioApiConfigured ? photoroomHowItWorks : photoroomNotConfiguredMessage}`
 		: 'Buat poster pertama atau minta agen menyusun desain dengan Studio/Canva.'}
 	icon={ImagePlus}
 	hasData={onAssets ? data.uploads.length > 0 : data.posters.length > 0}
@@ -136,6 +137,9 @@
 	{/if}
 
 	{#if onAssets}
+		<p class="rounded-lg border bg-muted px-4 py-3 text-sm text-muted-foreground">
+			{data.composioApiConfigured ? photoroomHowItWorks : photoroomNotConfiguredMessage}
+		</p>
 		{#if form && 'message' in form && form.message}
 			<p
 				class="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive"

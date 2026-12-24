@@ -6,6 +6,7 @@ import { withWorkspace } from '../../src/lib/server/db/context.ts';
 import { sql } from 'drizzle-orm';
 import { posters } from '../../src/lib/server/db/schema.ts';
 import { submitProposal } from '../../src/lib/server/gateway/service.ts';
+import { photoroomNoAccountMessage } from '../../src/lib/studio/photoroom.ts';
 import { createSecretsKeyRing } from '../../src/lib/server/vault/crypto.ts';
 import { putSecret } from '../../src/lib/server/vault/index.ts';
 import { useDatabase } from '../support/database.ts';
@@ -222,9 +223,7 @@ describe('desain Canva dan Figma lewat Composio', () => {
 			prompt: 'karakter orisinal'
 		});
 		expect(result.kind).toBe('failed');
-		expect(result.kind === 'failed' ? result.proposal.error : null).toContain(
-			'belum punya akun tersambung di Composio'
-		);
+		expect(result.kind === 'failed' ? result.proposal.error : null).toBe(photoroomNoAccountMessage);
 	});
 
 	it.each([

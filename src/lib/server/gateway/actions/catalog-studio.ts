@@ -16,6 +16,10 @@ import {
 	type StudioScene
 } from '../../../studio/scene.js';
 import { convertLegacyPosterToScene } from '../../../studio/convert.js';
+import {
+	photoroomNoAccountMessage,
+	photoroomNotConfiguredMessage
+} from '../../../studio/photoroom.js';
 import { checkSceneLayout } from '../../../studio/layout-check.js';
 import {
 	findTemplate,
@@ -1116,7 +1120,11 @@ type FetchedImage = { bytes: Buffer; mime: string };
 function composioApiKey(service: DesignService) {
 	const apiKey = config.oauthEnv.COMPOSIO_API_KEY?.trim();
 	if (!apiKey) {
-		throw new ActionError(`${service} belum disiapkan di server Nacel. Hubungi pengelola Nacel.`);
+		throw new ActionError(
+			service === 'PhotoRoom'
+				? photoroomNotConfiguredMessage
+				: `${service} belum disiapkan di server Nacel. Hubungi pengelola Nacel.`
+		);
 	}
 	return apiKey;
 }
@@ -1138,6 +1146,7 @@ function serviceFailure(
 		return new ActionError(`Kuota ${service} sedang habis. Coba lagi nanti.`);
 	}
 	if (res.status === 404 && /no connected account/i.test(res.error ?? '')) {
+		if (service === 'PhotoRoom') return new ActionError(photoroomNoAccountMessage);
 		return new ActionError(
 			`${service} belum punya akun tersambung di Composio. Pengelola Nacel perlu menyiapkannya dulu.`
 		);

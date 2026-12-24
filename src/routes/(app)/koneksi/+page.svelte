@@ -34,6 +34,7 @@
 		workerStateLabels
 	} from '#lib/connections/connectors.js';
 	import { formatDateTime, formatElapsed } from '#lib/format.js';
+	import { photoroomHowItWorks, photoroomNotConfiguredMessage } from '#lib/studio/photoroom.js';
 	import {
 		socialChannelSettableStatuses,
 		socialChannelStatusClasses,
@@ -585,8 +586,7 @@
 						<div class="flex flex-col gap-0.5">
 							<span class="font-medium">PhotoRoom (Hapus latar &amp; foto produk AI)</span>
 							<span class="text-xs text-muted-foreground">
-								Lewat Composio dengan akun tersambung PhotoRoom yang disiapkan pengelola Nacel. Bila
-								Studio menolak, akun itu belum dibuat.
+								{data.composioApiConfigured ? photoroomHowItWorks : photoroomNotConfiguredMessage}
 							</span>
 						</div>
 						<span
@@ -594,7 +594,7 @@
 								? 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200'
 								: 'bg-muted text-muted-foreground'}"
 						>
-							{data.composioApiConfigured ? 'Composio siap' : 'Belum aktif'}
+							{data.composioApiConfigured ? 'Kunci Composio terpasang' : 'Belum aktif'}
 						</span>
 					</div>
 				</div>
