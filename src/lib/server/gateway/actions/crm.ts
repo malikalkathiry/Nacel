@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { dealStageLabels, dealStages } from '../../../crm/deals.js';
-import { leadStatusLabels, leadStatuses } from '../../../crm/leads.js';
+import { dealStageLabels, dealStages, type DealStage } from '../../../crm/deals.js';
+import { leadStatusLabels, leadStatuses, type LeadStatus } from '../../../crm/leads.js';
 import { resolveContactAddress, setPrimaryChannels, splitChannels } from '../../channels.js';
 import { config } from '../../config.js';
 import type { Database } from '../../db/context.js';
 import { contacts, deals, leads, organizations } from '../../db/schema.js';
 import { executeComposioTool } from '../../medsos/managed-oauth.js';
+import { addActivity, appendMessage } from '../../crm/write.js';
 import { hasSecret } from '../../vault/index.js';
 import { ActionError, type ActionDefinition } from '../types.js';
 import {
@@ -435,6 +436,15 @@ const leadSetStatus = define({
 				updatedAt: sql`now()`
 			})
 			.where(and(eq(leads.workspaceId, context.workspaceId), eq(leads.id, params.leadId)));
+		await addActivity(
+			db,
+			context,
+			{ leadId: params.leadId },
+			{
+				kind: 'status',
+				body: `Status lead: ${leadStatusLabels[lead.status as LeadStatus]} → ${leadStatusLabels[params.status]}`
+			}
+		);
 		return {
 			entityType: 'lead',
 			entityId: params.leadId,
@@ -532,6 +542,15 @@ const dealMoveStage = define({
 				updatedAt: sql`now()`
 			})
 			.where(and(eq(deals.workspaceId, context.workspaceId), eq(deals.id, params.dealId)));
+		await addActivity(
+			db,
+			context,
+			{ dealId: params.dealId },
+			{
+				kind: 'tahap',
+				body: `Tahap deal: ${dealStageLabels[before.stage as DealStage]} → ${dealStageLabels[params.stage]}${params.lostReason ? ` (${params.lostReason})` : ''}`
+			}
+		);
 		return {
 			entityType: 'deal',
 			entityId: params.dealId,
@@ -620,6 +639,15 @@ const leadConvert = define({
 				updatedAt: sql`now()`
 			})
 			.where(and(eq(leads.workspaceId, context.workspaceId), eq(leads.id, params.leadId)));
+		await addActivity(
+			db,
+			context,
+			{ contactId: contact.id },
+			{
+				kind: 'status',
+				body: `Dikonversi dari lead${deal ? ` dan deal "${params.dealTitle}" dibuat` : ''}`
+			}
+		);
 		return {
 			entityType: 'lead',
 			entityId: params.leadId,
@@ -703,6 +731,14 @@ const whatsappSend = define({
 		if (!res.ok) {
 			throw new ActionError(res.error ?? 'Gagal mengirim pesan WhatsApp');
 		}
+		await appendMessage(db, context, {
+			channel: 'whatsapp',
+			peer: destination,
+			peerName: contact?.name,
+			direction: 'keluar',
+			body: params.message,
+			source: 'kirim'
+		});
 		return {
 			entityType: 'whatsapp_message',
 			entityId: randomUUID(),
