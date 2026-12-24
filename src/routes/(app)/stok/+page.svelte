@@ -382,7 +382,7 @@
 		variant="outline"
 		size="sm"
 		title={`Opname ${product.name}`}
-		description="Isi hasil hitung fisik per lokasi dan batch. Hanya baris yang diisi dan berbeda dari stok sistem yang dicatat, lalu menunggu persetujuanmu."
+		description="Isi hasil hitung fisik per lokasi dan batch. Hanya baris yang diisi dan berbeda dari stok sistem yang dicatat sebagai selisih opname."
 		action="?/countStock"
 		submitLabel="Simpan hasil hitung"
 	>
