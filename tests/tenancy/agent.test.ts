@@ -5,7 +5,9 @@ import { cancelWorkspaceRuns, enqueueRun } from '../../src/lib/server/agent/enqu
 import {
 	attachmentNoteRoom,
 	maxToolStepsPerRun,
-	promptMaxLength
+	promptMaxLength,
+	runTimeoutMs,
+	runTokenTtlSeconds
 } from '../../src/lib/server/agent/limits.ts';
 import {
 	hashRunToken,
@@ -296,6 +298,24 @@ describe('worker', () => {
 		);
 		expect(second).toMatchObject({ status: 'gagal', errorCode: 'antre_kedaluwarsa' });
 		expect((await t.enqueue()).ok).toBe(true);
+	});
+
+	it('reaper memberi run yang masih berdetak waktu sampai batas run agen', async () => {
+		const t = await tenant('reaper-batas');
+		const { runId } = await t.start();
+		const age = async (seconds: number) => {
+			await database.admin.query(
+				`UPDATE agent_runs SET started_at = now() - make_interval(secs => $2), heartbeat_at = now() WHERE id = $1`,
+				[runId, seconds]
+			);
+			await database.worker.query('SELECT reap_stale_agent_runs()');
+			const [row] = await t.run((db) => db.select().from(agentRuns).where(eq(agentRuns.id, runId)));
+			return row.status;
+		};
+		expect(runTimeoutMs / 1000).toBeLessThan(270);
+		expect(runTokenTtlSeconds * 1000).toBeGreaterThan(runTimeoutMs);
+		expect(await age(runTimeoutMs / 1000 + 10)).toBe('berjalan');
+		expect(await age(300)).toBe('gagal');
 	});
 
 	it('riwayat percakapan hanya milik thread run dan berurutan', async () => {
