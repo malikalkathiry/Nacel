@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { hostname } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { PgBoss } from 'pg-boss';
 import pg from 'pg';
 import {
@@ -9,6 +10,7 @@ import {
 	syncDigestSchedules,
 	type DigestJob
 } from './automation.ts';
+import { createClaudeCodeClient } from './claude-code.ts';
 import { createHermesClient, type HermesClient } from './hermes.ts';
 import { executeRender } from './render.ts';
 import { defaultTiming, executeRun, type RunTiming } from './run.ts';
@@ -300,11 +302,20 @@ if (import.meta.main) {
 	};
 	const worker = await startWorker({
 		databaseUrl: required('WORKER_DATABASE_URL'),
-		hermes: createHermesClient({
-			url: required('HERMES_API_URL'),
-			apiKey: required('HERMES_API_KEY'),
-			portCookie: process.env.HERMES_PORT_COOKIE
-		}),
+		hermes:
+			process.env.AGENT_BACKEND === 'hermes'
+				? createHermesClient({
+						url: required('HERMES_API_URL'),
+						apiKey: required('HERMES_API_KEY'),
+						portCookie: process.env.HERMES_PORT_COOKIE
+					})
+				: createClaudeCodeClient({
+						claudeBin: process.env.CLAUDE_BIN ?? 'claude',
+						pluginDir: fileURLToPath(new URL('../claude-agent', import.meta.url)),
+						mcpScript: fileURLToPath(new URL('./nacel-mcp.ts', import.meta.url)),
+						webUrl: required('NACEL_WEB_URL').replace(/\/$/, ''),
+						toolKey: required('NACEL_TOOL_KEY')
+					}),
 		figcraftBin: process.env.FIGCRAFT_BIN,
 		enabled: () => process.env.AGENT_GLOBAL_ENABLED !== 'false',
 		healthPort: Number(process.env.WORKER_HEALTH_PORT ?? 8787)
