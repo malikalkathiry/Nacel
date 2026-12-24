@@ -31,6 +31,7 @@ import {
 	salesImportRows,
 	salesOrderLines,
 	salesOrders,
+	stockAvailable,
 	stockMovements
 } from '../../db/schema.js';
 import {
@@ -110,11 +111,36 @@ const salesOrderCreate = define({
 	describe: async (params, db) => {
 		const total = await orderTotal(db, params.lines);
 		const channel = salesChannelLabels[params.channel];
+		const stock = await db
+			.select({
+				productId: products.id,
+				name: products.name,
+				unit: products.unit,
+				committed: stockAvailable.quantityCommitted,
+				available: stockAvailable.quantityAvailable
+			})
+			.from(products)
+			.innerJoin(stockAvailable, eq(stockAvailable.productId, products.id))
+			.where(
+				inArray(
+					products.id,
+					params.lines.map((line) => line.productId)
+				)
+			);
+		const byProduct = new Map(stock.map((row) => [row.productId, row]));
+		const shortages = params.lines.flatMap((line) => {
+			const row = byProduct.get(line.productId);
+			if (!row || toMillis(row.available) >= toMillis(line.qty)) return [];
+			return [
+				`Peringatan: ${row.name} tersedia ${Number(row.available)} ${row.unit} (Dialokasikan ${Number(row.committed)}), pesanan ini meminta ${line.qty}. Pesanan tetap dibuat.`
+			];
+		});
 		return {
 			summary: `Buat pesanan ${channel}: ${params.lines.length} barang, ${rupiah(total)}`,
 			impacts: [
-				'Membuat satu pesanan berstatus Menunggu. Stok belum berubah.',
-				'Baris pesanan tidak dapat diubah setelah dibuat.'
+				'Membuat satu pesanan berstatus Menunggu. Stok belum berubah, tetapi jumlahnya langsung dihitung sebagai Dialokasikan.',
+				'Baris pesanan tidak dapat diubah. Untuk mengubah jumlah, batalkan pesanan lalu buat ulang dengan nomor kanal yang sama.',
+				...shortages.slice(0, 5)
 			]
 		};
 	},
@@ -207,7 +233,7 @@ const salesOrderCreate = define({
 				${prov.createdByProposalId}
 			)
 			ON CONFLICT (workspace_id, channel, lower(external_ref))
-			WHERE external_ref IS NOT NULL
+			WHERE external_ref IS NOT NULL AND status <> 'dibatalkan'
 			DO NOTHING
 			RETURNING id, number
 		`);
@@ -261,7 +287,10 @@ const salesOrderSetStatus = define({
 			summary: `Ubah status ${order?.number ?? 'pesanan'} ke ${nextLabel}`,
 			impacts:
 				params.status === 'dibatalkan'
-					? ['Membatalkan pesanan secara final. Tidak ada stok yang berubah.']
+					? [
+							'Membatalkan pesanan secara final. Tidak ada stok yang berubah dan alokasinya dilepas.',
+							'Nomor referensi kanal pesanan ini bisa dipakai lagi oleh pesanan pengganti.'
+						]
 					: params.status === 'selesai'
 						? ['Menandai pesanan selesai setelah semua barang dikirim.']
 						: [`Mengubah status pesanan menjadi ${nextLabel}.`]
@@ -283,7 +312,11 @@ const salesOrderSetStatus = define({
 		if (!order) throw new ActionError('Pesanan tidak ditemukan');
 
 		const lines = await db
-			.select({ qty: salesOrderLines.qty, shippedQty: salesOrderLines.shippedQty })
+			.select({
+				qty: salesOrderLines.qty,
+				shippedQty: salesOrderLines.shippedQty,
+				canceledQty: salesOrderLines.canceledQty
+			})
 			.from(salesOrderLines)
 			.where(
 				and(
@@ -293,7 +326,10 @@ const salesOrderSetStatus = define({
 			);
 		const totalShipped = lines.reduce((sum, line) => sum + toMillis(line.shippedQty), 0);
 		const allShipped =
-			lines.length > 0 && lines.every((line) => toMillis(line.shippedQty) >= toMillis(line.qty));
+			lines.length > 0 &&
+			lines.every(
+				(line) => toMillis(line.shippedQty) + toMillis(line.canceledQty) >= toMillis(line.qty)
+			);
 
 		if (
 			!canTransitionSalesStatus(order.status as SalesOrderStatus, params.status, {
@@ -361,10 +397,11 @@ const salesOrderShip = define({
 				productName: products.name,
 				sku: products.sku,
 				unit: products.unit,
-				onHand: sql<string>`COALESCE((SELECT sum(sm.qty_delta) FROM stock_movements sm WHERE sm.product_id = ${products.id}), 0)`
+				onHand: stockAvailable.quantitySellable
 			})
 			.from(salesOrderLines)
 			.innerJoin(products, eq(products.id, salesOrderLines.productId))
+			.innerJoin(stockAvailable, eq(stockAvailable.productId, products.id))
 			.where(inArray(salesOrderLines.id, lineIds));
 		const byLine = new Map(lineRows.map((r) => [r.lineId, r]));
 		const itemImpacts = params.lines.slice(0, 5).map((line) => {
@@ -422,7 +459,7 @@ const salesOrderShip = define({
 		for (const entry of params.lines) {
 			const line = byId.get(entry.lineId);
 			if (!line) throw new ActionError('Baris pesanan tidak ditemukan');
-			const remaining = toMillis(line.qty) - toMillis(line.shippedQty);
+			const remaining = toMillis(line.qty) - toMillis(line.shippedQty) - toMillis(line.canceledQty);
 			if (toMillis(entry.qty) > remaining)
 				throw new ActionError('Jumlah dikirim melebihi sisa pesanan');
 			productIdSet.add(line.productId);
@@ -451,7 +488,7 @@ const salesOrderShip = define({
 			const explicit = Boolean(entry.locationId || entry.batch || entry.expiresOn);
 
 			if (explicit) {
-				await requireLocation(db, context.workspaceId, entry.locationId);
+				await requireLocation(db, context.workspaceId, entry.locationId, { sellable: true });
 				const balance = await db.execute<{ bucket: string }>(sql`
 					SELECT COALESCE(SUM(qty_delta), 0)::text AS bucket
 					FROM stock_movements
@@ -504,7 +541,9 @@ const salesOrderShip = define({
 			);
 
 		const complete = lines.every(
-			(line) => toMillis(line.shippedQty) + (shippedDelta.get(line.id) ?? 0) >= toMillis(line.qty)
+			(line) =>
+				toMillis(line.shippedQty) + toMillis(line.canceledQty) + (shippedDelta.get(line.id) ?? 0) >=
+				toMillis(line.qty)
 		);
 		const nextStatus: SalesOrderStatus = complete ? 'dikirim' : 'diproses';
 		await db
@@ -527,6 +566,10 @@ const salesOrderShip = define({
 	}
 });
 
+const salesOrderReturnLine = salesOrderMovementLine
+	.extend({ condition: z.enum(['baik', 'rusak']).default('baik') })
+	.strict();
+
 const salesOrderReturn = define({
 	type: 'sales_order.return',
 	risk: 'R2',
@@ -534,7 +577,7 @@ const salesOrderReturn = define({
 		.object({
 			orderId: z.uuid(),
 			lines: z
-				.array(salesOrderMovementLine)
+				.array(salesOrderReturnLine)
 				.min(1)
 				.max(50)
 				.refine((lines) => new Set(lines.map((line) => line.lineId)).size === lines.length)
@@ -549,6 +592,7 @@ const salesOrderReturn = define({
 			summary: `Catat retur ${order?.number ?? 'pesanan'}: ${params.lines.length} baris`,
 			impacts: [
 				'Mengembalikan stok ke bucket pengiriman asal di buku stok.',
+				'Baris berkondisi Rusak dicatat masuk lalu langsung dicatat rusak, jadi stok jual tidak bertambah.',
 				'Status menjadi Diretur bila seluruh barang terkirim diretur; retur parsial mempertahankan status pesanan.'
 			]
 		};
@@ -610,6 +654,13 @@ const salesOrderReturn = define({
 			.for('update');
 
 		const returnedDelta = new Map<string, number>();
+		const restored: {
+			locationId: string | null;
+			batch: string | null;
+			expiresOn: string | null;
+			amount: number;
+			index: number;
+		}[] = [];
 
 		for (const entry of params.lines) {
 			const line = byId.get(entry.lineId)!;
@@ -660,6 +711,13 @@ const salesOrderReturn = define({
 					expiresOn: targetExpiry,
 					...provenance(context)
 				});
+				restored.push({
+					locationId: targetLocation,
+					batch: targetBatch,
+					expiresOn: targetExpiry,
+					amount: need,
+					index: 0
+				});
 			} else {
 				let remainingNeed = need;
 				const allocations: {
@@ -699,8 +757,28 @@ const salesOrderReturn = define({
 						expiresOn: alloc.expiresOn,
 						...provenance(context)
 					});
+					restored.push({ ...alloc, index });
 				}
 			}
+
+			if (entry.condition === 'rusak') {
+				for (const part of restored) {
+					await db.insert(stockMovements).values({
+						workspaceId: context.workspaceId,
+						productId: line.productId,
+						qtyDelta: `-${fromMillis(part.amount)}`,
+						reason: 'rusak',
+						sourceKey: `proposal:${context.proposalId}:${line.id}:r${part.index}`,
+						note: 'Retur dalam kondisi rusak',
+						soLineId: line.id,
+						locationId: part.locationId,
+						batch: part.batch,
+						expiresOn: part.expiresOn,
+						...provenance(context)
+					});
+				}
+			}
+			restored.length = 0;
 
 			await db
 				.update(salesOrderLines)
@@ -743,6 +821,120 @@ const salesOrderReturn = define({
 	}
 });
 
+const salesOrderCancelRemaining = define({
+	type: 'sales_order.cancel_remaining',
+	risk: 'R2',
+	schema: z.object({ orderId: z.uuid() }).strict(),
+	describe: async (params, db) => {
+		const [order] = await db
+			.select({ number: salesOrders.number, totalIdr: salesOrders.totalIdr })
+			.from(salesOrders)
+			.where(eq(salesOrders.id, params.orderId));
+		const lines = await db
+			.select({
+				productName: products.name,
+				unit: products.unit,
+				qty: salesOrderLines.qty,
+				shippedQty: salesOrderLines.shippedQty,
+				canceledQty: salesOrderLines.canceledQty,
+				unitPriceIdr: salesOrderLines.unitPriceIdr
+			})
+			.from(salesOrderLines)
+			.innerJoin(products, eq(products.id, salesOrderLines.productId))
+			.where(eq(salesOrderLines.orderId, params.orderId));
+		const open = lines.filter(
+			(line) => toMillis(line.qty) - toMillis(line.shippedQty) - toMillis(line.canceledQty) > 0
+		);
+		const newTotal = lines.reduce(
+			(sum, line) => sum + Math.round(Number(line.shippedQty) * line.unitPriceIdr),
+			0
+		);
+		return {
+			summary: `Batalkan sisa pesanan ${order?.number ?? ''}: ${open.length} baris`.trim(),
+			impacts: [
+				...open
+					.slice(0, 5)
+					.map(
+						(line) =>
+							`${line.productName}: sisa ${fromMillis(toMillis(line.qty) - toMillis(line.shippedQty) - toMillis(line.canceledQty))} ${line.unit} dibatalkan`
+					),
+				...(open.length > 5 ? [`+${open.length - 5} baris lainnya`] : []),
+				`Total pesanan ${rupiah(order?.totalIdr ?? 0)} menjadi ${rupiah(newTotal)}. Alokasi sisa dilepas dan tidak ada stok yang berubah.`,
+				'Status menjadi Dikirim, jadi pesanan bisa diselesaikan atau diretur.'
+			]
+		};
+	},
+	baseTargets: (params) => [{ table: 'sales_orders', id: params.orderId }],
+	execute: async (db, params, context) => {
+		const [order] = await db
+			.select({
+				id: salesOrders.id,
+				number: salesOrders.number,
+				status: salesOrders.status,
+				totalIdr: salesOrders.totalIdr
+			})
+			.from(salesOrders)
+			.where(
+				and(eq(salesOrders.workspaceId, context.workspaceId), eq(salesOrders.id, params.orderId))
+			)
+			.for('update');
+		if (!order) throw new ActionError('Pesanan tidak ditemukan');
+		if (order.status !== 'diproses' && order.status !== 'ditahan')
+			throw new ActionError(
+				'Sisa pesanan hanya bisa dibatalkan saat berstatus Diproses atau Ditahan'
+			);
+
+		const lines = await db
+			.select({ qty: salesOrderLines.qty, shippedQty: salesOrderLines.shippedQty })
+			.from(salesOrderLines)
+			.where(
+				and(
+					eq(salesOrderLines.workspaceId, context.workspaceId),
+					eq(salesOrderLines.orderId, params.orderId)
+				)
+			)
+			.for('update');
+		if (!lines.some((line) => toMillis(line.shippedQty) > 0))
+			throw new ActionError(
+				'Belum ada barang terkirim. Batalkan seluruh pesanan lewat ubah status.'
+			);
+
+		await db
+			.update(salesOrderLines)
+			.set({ canceledQty: sql`${salesOrderLines.qty} - ${salesOrderLines.shippedQty}` })
+			.where(
+				and(
+					eq(salesOrderLines.workspaceId, context.workspaceId),
+					eq(salesOrderLines.orderId, params.orderId)
+				)
+			);
+		const recomputed = await db.execute<{ total: string }>(sql`
+			SELECT COALESCE(SUM(ROUND((qty - canceled_qty) * unit_price_idr)), 0)::text AS total
+			FROM sales_order_lines
+			WHERE workspace_id = ${context.workspaceId} AND order_id = ${params.orderId}
+		`);
+		const totalIdr = Number(recomputed.rows[0].total);
+		await db
+			.update(salesOrders)
+			.set({
+				status: 'dikirim',
+				totalIdr,
+				version: sql`${salesOrders.version} + 1`,
+				updatedAt: sql`now()`
+			})
+			.where(
+				and(eq(salesOrders.workspaceId, context.workspaceId), eq(salesOrders.id, params.orderId))
+			);
+
+		return {
+			entityType: 'sales_order',
+			entityId: params.orderId,
+			before: { status: order.status, totalIdr: order.totalIdr },
+			after: { status: 'dikirim', totalIdr, number: order.number }
+		};
+	}
+});
+
 async function deductStockFefo(
 	db: Database,
 	context: ActionContext,
@@ -757,13 +949,15 @@ async function deductStockFefo(
 		expires_on: string | null;
 		qty: string;
 	}>(sql`
-		SELECT location_id, batch, expires_on::text AS expires_on, SUM(qty_delta)::text AS qty
-		FROM stock_movements
-		WHERE workspace_id = ${context.workspaceId}
-			AND product_id = ${productId}
-		GROUP BY location_id, batch, expires_on
-		HAVING SUM(qty_delta) > 0
-		ORDER BY expires_on ASC NULLS LAST, location_id ASC NULLS LAST, batch ASC NULLS LAST
+		SELECT m.location_id, m.batch, m.expires_on::text AS expires_on, SUM(m.qty_delta)::text AS qty
+		FROM stock_movements m
+		LEFT JOIN stock_locations l ON l.workspace_id = m.workspace_id AND l.id = m.location_id
+		WHERE m.workspace_id = ${context.workspaceId}
+			AND m.product_id = ${productId}
+			AND (m.location_id IS NULL OR l.sellable)
+		GROUP BY m.location_id, m.batch, m.expires_on
+		HAVING SUM(m.qty_delta) > 0
+		ORDER BY m.expires_on ASC NULLS LAST, m.location_id ASC NULLS LAST, m.batch ASC NULLS LAST
 	`);
 	let remainingNeed = needMillis;
 	const allocations: {
@@ -1247,7 +1441,7 @@ const salesImportCommit = define({
 					${prov.createdByProposalId}
 				)
 				ON CONFLICT (workspace_id, channel, lower(external_ref))
-				WHERE external_ref IS NOT NULL
+				WHERE external_ref IS NOT NULL AND status <> 'dibatalkan'
 				DO NOTHING
 				RETURNING id
 			`);
@@ -1505,6 +1699,7 @@ export const salesActions: ActionDefinition[] = [
 	salesOrderSetStatus,
 	salesOrderShip,
 	salesOrderReturn,
+	salesOrderCancelRemaining,
 	salesImportCreate,
 	salesImportCancel,
 	salesImportCommit,

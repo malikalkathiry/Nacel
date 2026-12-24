@@ -90,6 +90,13 @@ async function setupStock(label: string) {
 	return { t, kaos, celana, rakA, rakB };
 }
 
+const kaosOf = (rows: { name: string }[]) =>
+	rows.find((row) => row.name === 'Kaos Polos') as (typeof rows)[number] & {
+		quantityOnHand: string;
+		quantityAllocated: string;
+		quantityAvailable: string;
+	};
+
 describe('penjualan dan pesanan', () => {
 	it('membuat pesanan dengan total dihitung server, nomor urut, deteksi sensor, dan ref unik per kanal', async () => {
 		const { t, kaos, celana } = await setupStock('so-create');
@@ -469,5 +476,136 @@ describe('penjualan dan pesanan', () => {
 		);
 		expect(byChannel.totalCount).toBe(2);
 		expect(byChannel.orders.map((o) => o.externalRef)).toEqual(['SHP-GAMMA-3', 'SHP-ALPHA-1']);
+	});
+	it('menghitung alokasi turunan, memberi peringatan tanpa memblok, dan melepas alokasi saat batal', async () => {
+		const { t, kaos } = await setupStock('so-alloc');
+		await t.gateway('stock.adjust', { productId: kaos.id, qtyDelta: '10', reason: 'penyesuaian' });
+
+		const first = await t.gateway('sales_order.create', {
+			channel: 'toko',
+			buyerName: 'Andi',
+			lines: [{ productId: kaos.id, qty: '8', unitPriceIdr: 1000 }]
+		});
+		expect(first.kind).toBe('executed');
+		const afterFirst = kaosOf(await t.run(listProducts));
+		expect(afterFirst).toMatchObject({
+			quantityOnHand: '10.000',
+			quantityAllocated: '8.000',
+			quantityAvailable: '2.000'
+		});
+
+		const second = await t.gateway('sales_order.create', {
+			channel: 'toko',
+			buyerName: 'Budi',
+			lines: [{ productId: kaos.id, qty: '5', unitPriceIdr: 1000 }]
+		});
+		expect(second.kind).toBe('executed');
+		const warning = (second as Extract<typeof second, { kind: 'executed' }>).proposal.impacts.join(
+			' '
+		);
+		expect(warning).toContain('Peringatan: Kaos Polos tersedia 2');
+		const overbooked = kaosOf(await t.run(listProducts));
+		expect(overbooked.quantityAvailable).toBe('-3.000');
+
+		const firstId = (
+			(first as Extract<typeof first, { kind: 'executed' }>).proposal.result as {
+				entityId: string;
+			}
+		).entityId;
+		await t.gateway('sales_order.set_status', { orderId: firstId, status: 'dibatalkan' });
+		const released = kaosOf(await t.run(listProducts));
+		expect(released).toMatchObject({ quantityAllocated: '5.000', quantityAvailable: '5.000' });
+	});
+
+	it('membatalkan sisa pesanan kirim-sebagian, menghitung ulang total, lalu bisa selesai dan diretur', async () => {
+		const { t, kaos, celana } = await setupStock('so-cancel-rest');
+		await t.gateway('stock.adjust', { productId: kaos.id, qtyDelta: '10', reason: 'penyesuaian' });
+		await t.gateway('stock.adjust', {
+			productId: celana.id,
+			qtyDelta: '10',
+			reason: 'penyesuaian'
+		});
+		const created = await t.gateway('sales_order.create', {
+			channel: 'shopee',
+			externalRef: 'SHP-CR',
+			buyerName: 'Citra',
+			lines: [
+				{ productId: kaos.id, qty: '5', unitPriceIdr: 10000 },
+				{ productId: celana.id, qty: '2', unitPriceIdr: 30000 }
+			]
+		});
+		const orderId = (
+			(created as Extract<typeof created, { kind: 'executed' }>).proposal.result as {
+				entityId: string;
+			}
+		).entityId;
+		const detail = (await t.run((db) => getSalesOrder(db, orderId)))!;
+		const kaosLine = detail.lines.find((line) => line.productId === kaos.id)!;
+		const celanaLine = detail.lines.find((line) => line.productId === celana.id)!;
+
+		const noShipment = await t.gateway('sales_order.cancel_remaining', { orderId });
+		expect(noShipment.kind).toBe('failed');
+
+		await t.gateway('sales_order.ship', { orderId, lines: [{ lineId: kaosLine.id, qty: '2' }] });
+		expect((await t.run((db) => getSalesOrder(db, orderId)))!.status).toBe('diproses');
+		const blocked = await t.gateway('sales_order.set_status', { orderId, status: 'dibatalkan' });
+		expect(blocked.kind).toBe('failed');
+		const midway = kaosOf(await t.run(listProducts));
+		expect(midway.quantityAllocated).toBe('3.000');
+
+		const agentProposal = await t.gateway(
+			'sales_order.cancel_remaining',
+			{ orderId },
+			{ actor: 'agent' }
+		);
+		expect(agentProposal.kind).toBe('pending');
+
+		const canceled = await t.gateway('sales_order.cancel_remaining', { orderId });
+		expect(canceled.kind).toBe('executed');
+		const after = (await t.run((db) => getSalesOrder(db, orderId)))!;
+		expect(after.status).toBe('dikirim');
+		expect(after.totalIdr).toBe(20000);
+		expect(after.lines.find((line) => line.id === kaosLine.id)).toMatchObject({
+			shippedQty: '2.000',
+			canceledQty: '3.000'
+		});
+		expect(after.lines.find((line) => line.id === celanaLine.id)!.canceledQty).toBe('2.000');
+		const allocated = await t.run(listProducts);
+		expect(allocated.every((product) => Number(product.quantityAllocated) === 0)).toBe(true);
+		expect((await t.run(listSalesOrders))[0].totalQty).toBe('2.000');
+
+		const returned = await t.gateway('sales_order.return', {
+			orderId,
+			lines: [{ lineId: kaosLine.id, qty: '1' }]
+		});
+		expect(returned.kind).toBe('executed');
+		const completed = await t.gateway('sales_order.set_status', { orderId, status: 'selesai' });
+		expect(completed.kind).toBe('executed');
+	});
+
+	it('mengizinkan batal lalu buat ulang dengan nomor kanal sama dan tetap menolak duplikat aktif', async () => {
+		const { t, kaos } = await setupStock('so-recreate');
+		const build = (note: string) =>
+			t.gateway('sales_order.create', {
+				channel: 'tokopedia',
+				externalRef: 'TKP-77',
+				buyerName: 'Dewi',
+				note,
+				lines: [{ productId: kaos.id, qty: '1', unitPriceIdr: 5000 }]
+			});
+		const first = await build('pertama');
+		const orderId = (
+			(first as Extract<typeof first, { kind: 'executed' }>).proposal.result as { entityId: string }
+		).entityId;
+		expect((await build('bentrok')).kind).toBe('failed');
+
+		await t.gateway('sales_order.set_status', { orderId, status: 'dibatalkan' });
+		const recreated = await build('pengganti');
+		expect(recreated.kind).toBe('executed');
+		expect((await build('bentrok lagi')).kind).toBe('failed');
+		const numbers = (await t.run(listSalesOrders)).map(
+			(order) => `${order.number}:${order.status}`
+		);
+		expect(numbers).toEqual(['SO-0002:menunggu', 'SO-0001:dibatalkan']);
 	});
 });

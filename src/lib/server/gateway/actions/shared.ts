@@ -69,13 +69,20 @@ export function define<Params>(definition: {
 	} as ActionDefinition;
 }
 
-export async function requireLocation(db: Database, workspaceId: string, locationId?: string) {
+export async function requireLocation(
+	db: Database,
+	workspaceId: string,
+	locationId?: string | null,
+	options: { sellable?: boolean } = {}
+) {
 	if (!locationId) return;
 	const [location] = await db
-		.select({ id: stockLocations.id })
+		.select({ id: stockLocations.id, sellable: stockLocations.sellable })
 		.from(stockLocations)
 		.where(and(eq(stockLocations.workspaceId, workspaceId), eq(stockLocations.id, locationId)));
 	if (!location) throw new ActionError('Lokasi stok tidak ditemukan');
+	if (options.sellable && !location.sellable)
+		throw new ActionError('Lokasi ini tidak untuk dijual, jadi stoknya tidak bisa dikirim');
 }
 
 export async function orderTotal(db: Database, lines: { qty: string; unitPriceIdr: number }[]) {

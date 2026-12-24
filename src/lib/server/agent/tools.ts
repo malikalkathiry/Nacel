@@ -10,6 +10,7 @@ import {
 	products,
 	proposals,
 	purchaseOrders,
+	stockAvailable,
 	stockLevels,
 	stockMovements,
 	staffMembers,
@@ -409,12 +410,21 @@ async function listProducts(db: Database, input: z.infer<typeof schemas.list_pro
 			version: products.version,
 			minStock: products.minStock,
 			sellPriceIdr: products.sellPriceIdr,
-			quantityOnHand: stockLevels.quantityOnHand
+			quantityOnHand: stockLevels.quantityOnHand,
+			quantityAllocated: stockAvailable.quantityCommitted,
+			quantityAvailable: stockAvailable.quantityAvailable
 		})
 		.from(products)
 		.leftJoin(
 			stockLevels,
 			and(eq(stockLevels.workspaceId, products.workspaceId), eq(stockLevels.productId, products.id))
+		)
+		.leftJoin(
+			stockAvailable,
+			and(
+				eq(stockAvailable.workspaceId, products.workspaceId),
+				eq(stockAvailable.productId, products.id)
+			)
 		)
 		.where(
 			and(
@@ -429,7 +439,12 @@ async function listProducts(db: Database, input: z.infer<typeof schemas.list_pro
 		)
 		.orderBy(products.name)
 		.limit(input.limit);
-	return rows.map((row) => ({ ...row, quantityOnHand: row.quantityOnHand ?? '0' }));
+	return rows.map((row) => ({
+		...row,
+		quantityOnHand: row.quantityOnHand ?? '0',
+		quantityAllocated: row.quantityAllocated ?? '0',
+		quantityAvailable: row.quantityAvailable ?? '0'
+	}));
 }
 
 async function getStock(db: Database, input: z.infer<typeof schemas.get_stock>) {
@@ -447,6 +462,13 @@ async function getStock(db: Database, input: z.infer<typeof schemas.get_stock>) 
 		.select({ quantityOnHand: stockLevels.quantityOnHand })
 		.from(stockLevels)
 		.where(eq(stockLevels.productId, input.productId));
+	const [available] = await db
+		.select({
+			quantityAllocated: stockAvailable.quantityCommitted,
+			quantityAvailable: stockAvailable.quantityAvailable
+		})
+		.from(stockAvailable)
+		.where(eq(stockAvailable.productId, input.productId));
 	const recent = await db
 		.select({
 			qtyDelta: stockMovements.qtyDelta,
@@ -457,7 +479,13 @@ async function getStock(db: Database, input: z.infer<typeof schemas.get_stock>) 
 		.where(eq(stockMovements.productId, input.productId))
 		.orderBy(desc(stockMovements.createdAt))
 		.limit(5);
-	return { ...product, quantityOnHand: level?.quantityOnHand ?? '0', recentMovements: recent };
+	return {
+		...product,
+		quantityOnHand: level?.quantityOnHand ?? '0',
+		quantityAllocated: available?.quantityAllocated ?? '0',
+		quantityAvailable: available?.quantityAvailable ?? '0',
+		recentMovements: recent
+	};
 }
 
 async function bounded<I extends { limit: number }, T>(

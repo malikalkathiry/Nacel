@@ -32,13 +32,13 @@
 	let filter = $state<(typeof filters)[number][0]>('semua');
 
 	const isLow = (product: Product) =>
-		Number(product.minStock) > 0 && Number(product.quantityOnHand) <= Number(product.minStock);
+		Number(product.minStock) > 0 && Number(product.quantityAvailable) <= Number(product.minStock);
 	const bucketsOf = (productId: string) => data.buckets.filter((b) => b.productId === productId);
 	const matches = (product: Product) =>
 		filter === 'semua' ||
-		(filter === 'tersedia' && Number(product.quantityOnHand) > 0) ||
+		(filter === 'tersedia' && Number(product.quantityAvailable) > 0) ||
 		(filter === 'menipis' && isLow(product)) ||
-		(filter === 'habis' && Number(product.quantityOnHand) <= 0) ||
+		(filter === 'habis' && Number(product.quantityAvailable) <= 0) ||
 		(filter === 'kedaluwarsa' && bucketsOf(product.id).some((b) => b.expired));
 	const locationPaths = $derived(locationPathsOf(data.locations));
 	const visible = $derived(data.products.filter(matches));
@@ -147,7 +147,7 @@
 						<th class="px-4 py-3 font-medium">SKU</th>
 						<th class="px-4 py-3 font-medium">Harga jual</th>
 						<th class="px-4 py-3 font-medium">Lokasi &amp; batch</th>
-						<th class="px-4 py-3 text-right font-medium">Stok</th>
+						<th class="px-4 py-3 text-right font-medium">Stok fisik</th>
 						<th class="px-4 py-3 font-medium">Status</th>
 						<th class="px-4 py-3 text-right font-medium">Aksi</th>
 					</tr>
@@ -193,10 +193,16 @@
 								<td class="px-4 py-3 text-right font-medium whitespace-nowrap tabular-nums">
 									{formatQuantity(product.quantityOnHand)}
 									{product.unit}
+									<span class="block text-xs font-normal text-muted-foreground">
+										Dialokasikan {formatQuantity(product.quantityAllocated)} · Tersedia
+										{formatQuantity(product.quantityAvailable)}
+									</span>
 								</td>
 								<td class="px-4 py-3">
 									{#if Number(product.quantityOnHand) <= 0}
 										<span class="text-xs font-medium text-destructive">Habis</span>
+									{:else if Number(product.quantityAvailable) <= 0}
+										<span class="text-xs font-medium text-destructive">Teralokasi semua</span>
 									{:else if isLow(product)}
 										<span class="text-xs font-medium text-destructive">Menipis</span>
 									{:else}
@@ -258,8 +264,14 @@
 									{formatQuantity(product.quantityOnHand)}
 									{product.unit}
 								</span>
+								<span class="text-xs whitespace-nowrap text-muted-foreground">
+									Dialokasikan {formatQuantity(product.quantityAllocated)} · Tersedia
+									{formatQuantity(product.quantityAvailable)}
+								</span>
 								{#if Number(product.quantityOnHand) <= 0}
 									<span class="text-xs font-medium text-destructive">Habis</span>
+								{:else if Number(product.quantityAvailable) <= 0}
+									<span class="text-xs font-medium text-destructive">Teralokasi semua</span>
 								{:else if isLow(product)}
 									<span class="text-xs font-medium text-destructive">Menipis</span>
 								{/if}

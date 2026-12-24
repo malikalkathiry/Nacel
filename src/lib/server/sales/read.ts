@@ -77,7 +77,7 @@ export async function listSalesOrders(db: Database, filters: SalesOrderListFilte
 			orderedOn: salesOrders.orderedOn,
 			targetOn: salesOrders.targetOn,
 			createdAt: salesOrders.createdAt,
-			totalQty: sql<string>`coalesce(sum(${salesOrderLines.qty}), 0)::text`,
+			totalQty: sql<string>`coalesce(sum(${salesOrderLines.qty} - ${salesOrderLines.canceledQty}), 0)::text`,
 			totalShippedQty: sql<string>`coalesce(sum(${salesOrderLines.shippedQty}), 0)::text`
 		})
 		.from(salesOrders)
@@ -136,7 +136,8 @@ export async function getSalesOrder(db: Database, orderId: string) {
 			qty: salesOrderLines.qty,
 			unitPriceIdr: salesOrderLines.unitPriceIdr,
 			shippedQty: salesOrderLines.shippedQty,
-			returnedQty: salesOrderLines.returnedQty
+			returnedQty: salesOrderLines.returnedQty,
+			canceledQty: salesOrderLines.canceledQty
 		})
 		.from(salesOrderLines)
 		.innerJoin(products, eq(products.id, salesOrderLines.productId))

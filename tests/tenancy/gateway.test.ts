@@ -608,6 +608,7 @@ describe('paritas registri aksi', () => {
 			'sales_order.set_status',
 			'sales_order.ship',
 			'sales_order.return',
+			'sales_order.cancel_remaining',
 			'sales_import.create',
 			'sales_import.cancel',
 			'sales_import.commit',

@@ -11,6 +11,7 @@ import {
 	products,
 	purchaseOrderLines,
 	purchaseOrders,
+	stockAvailable,
 	stockBatches,
 	stockLevels,
 	stockLocations,
@@ -29,12 +30,21 @@ export async function listProducts(db: Database) {
 			minStock: products.minStock,
 			reorderQty: products.reorderQty,
 			sellPriceIdr: products.sellPriceIdr,
-			quantityOnHand: sql<string>`coalesce(${stockLevels.quantityOnHand}, 0)::text`
+			quantityOnHand: sql<string>`coalesce(${stockLevels.quantityOnHand}, 0)::text`,
+			quantityAllocated: sql<string>`coalesce(${stockAvailable.quantityCommitted}, 0)::text`,
+			quantityAvailable: sql<string>`coalesce(${stockAvailable.quantityAvailable}, 0)::text`
 		})
 		.from(products)
 		.leftJoin(
 			stockLevels,
 			and(eq(stockLevels.workspaceId, products.workspaceId), eq(stockLevels.productId, products.id))
+		)
+		.leftJoin(
+			stockAvailable,
+			and(
+				eq(stockAvailable.workspaceId, products.workspaceId),
+				eq(stockAvailable.productId, products.id)
+			)
 		)
 		.where(isNull(products.archivedAt))
 		.orderBy(asc(products.name));
@@ -192,7 +202,12 @@ export async function listDeals(db: Database) {
 
 export async function listLocations(db: Database) {
 	return db
-		.select({ id: stockLocations.id, name: stockLocations.name, parentId: stockLocations.parentId })
+		.select({
+			id: stockLocations.id,
+			name: stockLocations.name,
+			parentId: stockLocations.parentId,
+			sellable: stockLocations.sellable
+		})
 		.from(stockLocations)
 		.orderBy(asc(stockLocations.name));
 }
