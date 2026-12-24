@@ -15,6 +15,7 @@
 	import Upload from '@lucide/svelte/icons/upload';
 	import ModulePage from '#lib/components/shell/ModulePage.svelte';
 	import SubNavTabs from '#lib/components/shell/SubNavTabs.svelte';
+	import DesignServiceDialog from '#lib/components/studio/DesignServiceDialog.svelte';
 	import PosterDeleteDialog from '#lib/components/studio/PosterDeleteDialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import {
@@ -34,6 +35,8 @@
 	let deleteOpen = $state(false);
 	let deletedTitle = $state('');
 	let creatingFrom = $state<string | null>(null);
+	let canvaOpen = $state(false);
+	let figmaOpen = $state(false);
 
 	const studioPath = resolve('/(app)/studio');
 	const onAssets = $derived(page.url.searchParams.get('tab') === 'aset');
@@ -90,6 +93,16 @@
 	<Button variant="outline" href="{resolve('/(app)/studio/baru')}#unggah" class="h-11">
 		<Upload class="size-4" /> Unggah / Template
 	</Button>
+	{#if data.canvaConnected}
+		<Button variant="outline" class="h-11" onclick={() => (canvaOpen = true)}>
+			<DesignServiceIcon service="canva" class="size-4" /> Buat di Canva
+		</Button>
+	{/if}
+	{#if data.figmaConnected}
+		<Button variant="outline" class="h-11" onclick={() => (figmaOpen = true)}>
+			<DesignServiceIcon service="figma" class="h-4 w-3" /> Impor dari Figma
+		</Button>
+	{/if}
 	{@render designServicesLink()}
 {/snippet}
 
@@ -299,6 +312,13 @@
 		</ul>
 	{/if}
 </ModulePage>
+
+{#if data.canvaConnected}
+	<DesignServiceDialog service="canva" bind:open={canvaOpen} />
+{/if}
+{#if data.figmaConnected}
+	<DesignServiceDialog service="figma" bind:open={figmaOpen} />
+{/if}
 
 <PosterDeleteDialog
 	target={deleteTarget}
