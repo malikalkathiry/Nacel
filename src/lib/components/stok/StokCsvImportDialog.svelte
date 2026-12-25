@@ -276,7 +276,7 @@
 					rows={4}
 					value={csvText}
 					placeholder={mode === 'products'
-						? 'SKU,Nama Produk,Satuan,Harga Jual,Stok Awal\nKP-001,Kopi Susu,pcs,18000,10'
+						? 'SKU,Nama Produk,Satuan,Harga Jual,Stok Awal\nKPH-M,Kaos Polos Hitam M,pcs,65000,24'
 						: 'Nama Pemasok,Nomor WhatsApp,Email,Instagram\nPT Sumber Kopi,081234567890,order@sumber.id,sumberkopi'}
 					oninput={(e: Event & { currentTarget: HTMLTextAreaElement }) =>
 						applyCsvContent(fileName || 'tempel.csv', e.currentTarget.value)}

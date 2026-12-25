@@ -248,7 +248,7 @@
 	const examplePrompts = [
 		{
 			label: 'Tambah produk',
-			prompt: 'Tambah produk Kopi Susu, SKU KS-01, harga 25000, stok awal 10'
+			prompt: 'Tambah produk Kemeja Flanel Merah L, SKU KFM-L, harga 145000, stok awal 12'
 		},
 		{
 			label: 'Catat pesanan',
