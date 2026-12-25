@@ -10,11 +10,11 @@ export { formatRupiah as rupiah } from '../../../format.js';
 export const text = (max: number) => z.string().trim().min(1).max(max);
 export const optionalText = (max: number) => z.string().trim().min(1).max(max).optional();
 export const nullableText = (max: number) => text(max).nullable().optional();
-export const quantity = z.string().regex(/^\d{1,11}(\.\d{1,3})?$/);
+const numberAsText = (value: unknown) => (typeof value === 'number' ? String(value) : value);
+export const quantity = z.preprocess(numberAsText, z.string().regex(/^\d{1,11}(\.\d{1,3})?$/));
 export const priceIdr = z.number().int().min(0).max(1_000_000_000_000);
 export const signedQuantity = z
-	.string()
-	.regex(/^-?\d{1,11}(\.\d{1,3})?$/)
+	.preprocess(numberAsText, z.string().regex(/^-?\d{1,11}(\.\d{1,3})?$/))
 	.refine((value) => Number(value) !== 0);
 export const phoneE164 = z.string().regex(/^\+[1-9]\d{6,14}$/);
 export const socialHandle = z
