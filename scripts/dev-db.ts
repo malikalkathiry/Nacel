@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import EmbeddedPostgres from 'embedded-postgres';
 import pg from 'pg';
+import { createFirstOwner, defaultOwner } from './lib/account.ts';
 import { createDemoAccount, issueDemoToken } from './lib/demo.ts';
 import { applyMigrations, bootstrapRoles } from './lib/migrations.ts';
 
@@ -59,6 +60,11 @@ const migrator = await connect(roleUrl('nacel_migrator', state.migrator));
 await applyMigrations(migrator);
 
 if (!state.demoLink) {
+	const adminPool = new pg.Pool({ connectionString: adminUrl(database), max: 1 });
+	const appPool = new pg.Pool({ connectionString: roleUrl('nacel_app', state.app), max: 1 });
+	await createFirstOwner(adminPool, appPool, {});
+	await Promise.all([adminPool.end(), appPool.end()]);
+
 	const account = await createDemoAccount(migrator, {
 		email: 'demo@nacel.example',
 		name: 'Demo Nacel',
@@ -88,6 +94,9 @@ await writeFile(
 	].join('\n') + '\n'
 );
 console.log(`Database dev siap di port ${port}`);
+console.log(
+	`Akun pemilik lokal: ${defaultOwner.email} / ${defaultOwner.password} (wajib ganti kata sandi saat masuk pertama)`
+);
 console.log(`Tautan demo: ${state.demoLink}`);
 
 function stop() {

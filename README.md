@@ -55,12 +55,13 @@ npm run db:dev
 npm run dev
 ```
 
-`npm run db:dev` menjalankan Postgres bawaan di port `54329`, membuat peran, menerapkan migrasi, membuat akun demo (`demo@nacel.example`), menulis `.env.local`, dan mencetak tautan masuk demo (`http://localhost:5199/demo/enter#...`). Pastikan `npm run db:dev` sudah siap sebelum menjalankan `npm run dev` agar `.env.local` terbaca dan login tidak gagal (500).
+`npm run db:dev` menjalankan Postgres bawaan di port `54329`, membuat peran, menerapkan migrasi, membuat akun pemilik lokal (`admin@nacel.local` dengan kata sandi bawaan `nacel-admin`, sama seperti Docker), membuat akun demo (`demo@nacel.example`), menulis `.env.local`, dan mencetak tautan masuk demo (`http://localhost:5199/demo/enter#...`). Pastikan `npm run db:dev` sudah siap sebelum menjalankan `npm run dev` agar `.env.local` terbaca dan login tidak gagal (500).
 
 Untuk masuk di lokal:
 
-- **Pakai tautan demo (tanpa password):** kata sandi `demo@nacel.example` dibuat acak dan langsung di-hash (tidak disimpan atau dicetak di mana pun, sehingga tidak bisa dicek). Masuk dengan menyalin tautan demo dari Terminal 1 lalu menyesuaikan port-nya ke port `npm run dev` (bawaan Vite `5173`, misalnya `http://localhost:5173/demo/enter#...`).
-- **Pakai email & kata sandi sendiri:** saat `npm run db:dev` berjalan, buat akun lokal dengan kata sandi pilihanmu lewat:
+- **Pakai akun pemilik lokal (sama seperti Docker):** buka `/masuk` lalu login dengan email `admin@nacel.local` dan kata sandi `nacel-admin`. Setelah masuk pertama kali, kamu akan otomatis diarahkan ke Profil untuk mengganti kata sandi. *(Jika sebelumnya sudah pernah menjalankan `npm run db:dev`, hapus folder `.embedded-postgres` sekali lalu jalankan ulang agar akun ini dibuat.)*
+- **Pakai tautan demo (tanpa password):** salin tautan demo dari Terminal 1 lalu sesuaikan port-nya ke port `npm run dev` (bawaan Vite `5173`, misalnya `http://localhost:5173/demo/enter#...`).
+- **Pakai email & kata sandi lain:** saat `npm run db:dev` berjalan, buat akun lokal tambahan lewat:
 
   ```sh
   ADMIN_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:54329/nacel_dev \
