@@ -42,13 +42,34 @@ Fungsi lengkap tiap variabel (OAuth media sosial, Composio, Zernio, marketplace,
 
 ## Memulai
 
+### Tanpa Docker (pengembangan lokal)
+
+Jalankan di **dua terminal terpisah** (tidak perlu membuat `.env` secara manual):
+
 ```sh
+# Terminal 1 — biarkan tetap terbuka sampai muncul "Database dev siap di port 54329"
 npm install
 npm run db:dev
+
+# Terminal 2 — jalankan setelah Terminal 1 siap
 npm run dev
 ```
 
-`npm run db:dev` menjalankan Postgres bawaan di port 54329, membuat peran, menerapkan migrasi, membuat satu akun demo, menulis `.env.local`, dan mencetak tautan masuk demo. Untuk agen lokal, jalankan worker dengan `node --env-file=.env.local worker/index.ts`. Agen bawaan memakai CLI `claude`; tanpa itu, isi `AGENT_BACKEND=hermes` lalu jalankan `npx jiti scripts/fake-hermes.ts` sebagai pengganti Hermes.
+`npm run db:dev` menjalankan Postgres bawaan di port `54329`, membuat peran, menerapkan migrasi, membuat akun demo (`demo@nacel.example`), menulis `.env.local`, dan mencetak tautan masuk demo (`http://localhost:5199/demo/enter#...`). Pastikan `npm run db:dev` sudah siap sebelum menjalankan `npm run dev` agar `.env.local` terbaca dan login tidak gagal (500).
+
+Untuk masuk di lokal:
+
+- **Pakai tautan demo (tanpa password):** kata sandi `demo@nacel.example` dibuat acak dan langsung di-hash (tidak disimpan atau dicetak di mana pun, sehingga tidak bisa dicek). Masuk dengan menyalin tautan demo dari Terminal 1 lalu menyesuaikan port-nya ke port `npm run dev` (bawaan Vite `5173`, misalnya `http://localhost:5173/demo/enter#...`).
+- **Pakai email & kata sandi sendiri:** saat `npm run db:dev` berjalan, buat akun lokal dengan kata sandi pilihanmu lewat:
+
+  ```sh
+  ADMIN_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:54329/nacel_dev \
+  DATABASE_URL=$(grep '^DATABASE_URL=' .env.local | cut -d= -f2-) \
+  NACEL_NEW_PASSWORD="passwordkamu" \
+  node scripts/create-account.ts email@kamu.local "Nama" "Nama Toko"
+  ```
+
+Untuk agen lokal, jalankan worker di terminal ketiga dengan `node --env-file=.env.local worker/index.ts`. Agen bawaan memakai CLI `claude`; tanpa itu, isi `AGENT_BACKEND=hermes` di `.env.local` lalu jalankan `npx jiti scripts/fake-hermes.ts` sebagai pengganti Hermes.
 
 Perintah lain:
 
