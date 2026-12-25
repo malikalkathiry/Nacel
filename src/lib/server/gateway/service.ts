@@ -33,7 +33,8 @@ import { escalateAgentRisk } from './agent-risk.js';
 import { appendAudit } from './audit.js';
 import { lockWorkspace } from './lock.js';
 import { payloadHash, policyVersion, requestHash } from './canonical.js';
-import { findAction, forbiddenActions } from './registry.js';
+import { findAction, forbiddenActions, registeredActionTypes } from './registry.js';
+import { suggestActionTypes } from './suggest.js';
 import {
 	ActionError,
 	type Actor,
@@ -223,7 +224,21 @@ export async function submitProposal(
 	}
 	if (!definition) {
 		await logAttempt(db, context, input.actionType, 'unknown_action');
-		return reject('unknown_action', 'Aksi tidak dikenal.');
+		const allowed = registeredActionTypes().filter((type) => {
+			const candidate = findAction(type);
+			return (
+				actor.type === 'user' ||
+				!candidate?.userOnly ||
+				(candidate.allowSystem && actor.type === 'system')
+			);
+		});
+		const suggestions = suggestActionTypes(input.actionType, allowed);
+		return reject(
+			'unknown_action',
+			suggestions.length
+				? `Aksi tidak dikenal. Mungkin maksudmu: ${suggestions.join(', ')}.`
+				: 'Aksi tidak dikenal.'
+		);
 	}
 	if (
 		definition.userOnly &&

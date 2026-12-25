@@ -155,6 +155,29 @@ describe('aksi R3 dan tak dikenal', () => {
 		]);
 		expect(await t.run((db) => db.select().from(proposals))).toHaveLength(0);
 	});
+
+	it('menyarankan nama aksi terdaftar yang paling mirip, sesuai hak pengirim', async () => {
+		const t = await tenant('saran');
+		const guess = await t.submit(t.agent, { actionType: 'purchase_order.create', params: {} });
+		const typo = await t.submit(t.agent, { actionType: 'cash.category.create', params: {} });
+		const unknown = await t.submit(t.agent, { actionType: 'aksi.ngarang', params: {} });
+		const agentImport = await t.submit(t.agent, { actionType: 'cash.import.create', params: {} });
+		const userImport = await t.submit(t.user, { actionType: 'cash.import.create', params: {} });
+		expect(guess).toMatchObject({ kind: 'rejected', code: 'unknown_action' });
+		expect(guess.kind === 'rejected' && guess.message).toContain(
+			'Mungkin maksudmu: po.create_draft'
+		);
+		expect(typo.kind === 'rejected' && typo.message).toBe(
+			'Aksi tidak dikenal. Mungkin maksudmu: cash_category.create.'
+		);
+		expect(unknown.kind === 'rejected' && unknown.message).toBe('Aksi tidak dikenal.');
+		expect(findAction('cash_import.create')?.userOnly).toBe(true);
+		expect(agentImport.kind === 'rejected' && agentImport.message).not.toContain(
+			'cash_import.create'
+		);
+		expect(userImport.kind === 'rejected' && userImport.message).toContain('cash_import.create');
+		expect(await t.run((db) => db.select().from(proposals))).toHaveLength(0);
+	});
 });
 
 describe('aksi R2 dan persetujuan', () => {
