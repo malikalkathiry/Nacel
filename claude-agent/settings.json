@@ -1,6 +1,6 @@
 {
-	"model": "claude-haiku-5-5",
-	"effortLevel": "high",
+	"model": "claude-sonnet-5-5",
+	"effortLevel": "medium",
 	"permissions": {
 		"allow": ["Skill", "mcp__nacel__*"],
 		"deny": [

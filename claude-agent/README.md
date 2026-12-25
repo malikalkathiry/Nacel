@@ -1,6 +1,6 @@
 # Plugin agen Claude untuk Nacel
 
-Skill dan setelan untuk Claude Code yang berjalan di box (Haiku 5.5, effort high).
+Skill dan setelan untuk Claude Code yang berjalan di box (Sonnet 5.5, effort medium).
 
 ## Perintah peluncuran
 

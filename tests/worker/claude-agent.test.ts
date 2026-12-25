@@ -6,15 +6,15 @@ const root = join(import.meta.dirname, '../../claude-agent');
 const skillNames = readdirSync(join(root, 'skills'));
 
 describe('plugin agen Claude', () => {
-	it('memakai Haiku 5.5 dengan effort high dan menutup alat bawaan', () => {
+	it('memakai Sonnet 5.5 dengan effort medium dan menutup alat bawaan', () => {
 		const settings = JSON.parse(readFileSync(join(root, 'settings.json'), 'utf8')) as {
 			model: string;
 			effortLevel: string;
 			env: Record<string, string>;
 			permissions: { allow: string[]; deny: string[] };
 		};
-		expect(settings.model).toBe('claude-haiku-5-5');
-		expect(settings.effortLevel).toBe('high');
+		expect(settings.model).toBe('claude-sonnet-5-5');
+		expect(settings.effortLevel).toBe('medium');
 		expect(settings.permissions.allow).toEqual(['Skill', 'mcp__nacel__*']);
 		expect(settings.env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
 		expect(settings.permissions.deny).toEqual(expect.arrayContaining(['Bash', 'Read', 'Write']));
