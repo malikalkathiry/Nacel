@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/context.js';
 import {
@@ -14,6 +14,7 @@ import {
 	stockLevels,
 	stockMovements,
 	staffMembers,
+	supplierPrices,
 	suppliers
 } from '../db/schema.js';
 import { cashCategoryKinds, cashTransactionStatuses } from '../../cash/ledger.js';
@@ -359,7 +360,7 @@ async function getBusinessSummary(
 }
 
 async function listSuppliers(db: Database, input: z.infer<typeof schemas.list_suppliers>) {
-	return db
+	const rows = await db
 		.select({ id: suppliers.id, name: suppliers.name, leadTimeDays: suppliers.leadTimeDays })
 		.from(suppliers)
 		.where(
@@ -370,6 +371,37 @@ async function listSuppliers(db: Database, input: z.infer<typeof schemas.list_su
 		)
 		.orderBy(suppliers.name)
 		.limit(input.limit);
+	if (rows.length === 0) return [];
+	const prices = await db
+		.select({
+			supplierId: supplierPrices.supplierId,
+			productId: supplierPrices.productId,
+			productName: products.name,
+			unitPriceIdr: supplierPrices.unitPriceIdr,
+			minQty: sql<string>`${supplierPrices.minQty}::text`
+		})
+		.from(supplierPrices)
+		.innerJoin(
+			products,
+			and(
+				eq(products.workspaceId, supplierPrices.workspaceId),
+				eq(products.id, supplierPrices.productId)
+			)
+		)
+		.where(
+			and(
+				inArray(
+					supplierPrices.supplierId,
+					rows.map((row) => row.id)
+				),
+				isNull(products.archivedAt)
+			)
+		)
+		.orderBy(products.name);
+	return rows.map((row) => ({
+		...row,
+		prices: prices.filter((price) => price.supplierId === row.id)
+	}));
 }
 
 async function listPurchaseOrders(

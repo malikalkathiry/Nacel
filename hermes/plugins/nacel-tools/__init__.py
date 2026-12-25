@@ -88,7 +88,7 @@ _TOOLS = [
      {**_SEARCH, "properties": {**_SEARCH["properties"], "archived": {"type": "boolean"}}}),
     ("get_stock", "Stok satu produk beserta lima pergerakan terakhir. Hanya baca.",
      {"type": "object", "properties": {"productId": {"type": "string", "format": "uuid", "description": "UUID produk dari list_products, bukan SKU"}}, "required": ["productId"], "additionalProperties": False}),
-    ("list_suppliers", "Daftar pemasok aktif. Hanya baca.", _SEARCH),
+    ("list_suppliers", "Daftar pemasok aktif beserta harga beli acuan per produk (prices: productId, productName, unitPriceIdr, minQty). Pakai unitPriceIdr ini untuk baris po.create_draft; tanya harga ke pemilik hanya bila produknya tidak ada di prices pemasok mana pun. Hanya baca.", _SEARCH),
     ("list_purchase_orders", "Daftar PO terbaru dengan status dan total. Hanya baca.",
      {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 25}}, "additionalProperties": False}),
     ("list_posters", "Daftar poster terbaru dengan status dan versi. Hanya baca.",

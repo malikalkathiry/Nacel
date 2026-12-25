@@ -71,7 +71,7 @@
 	},
 	{
 		"name": "list_suppliers",
-		"description": "Daftar pemasok aktif. Hanya baca.",
+		"description": "Daftar pemasok aktif beserta harga beli acuan per produk (prices: productId, productName, unitPriceIdr, minQty). Pakai unitPriceIdr ini untuk baris po.create_draft; tanya harga ke pemilik hanya bila produknya tidak ada di prices pemasok mana pun. Hanya baca.",
 		"inputSchema": {
 			"type": "object",
 			"properties": {

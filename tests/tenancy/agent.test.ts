@@ -36,7 +36,9 @@ import {
 	salesOrders,
 	shiftAssignments,
 	shiftTypes,
-	staffMembers
+	staffMembers,
+	supplierPrices,
+	suppliers
 } from '../../src/lib/server/db/schema.ts';
 import { setAgentPaused, submitProposal } from '../../src/lib/server/gateway/service.ts';
 import { createSecretsKeyRing } from '../../src/lib/server/vault/crypto.ts';
@@ -745,8 +747,17 @@ describe('Tool API', () => {
 
 	it('agen membuat pemasok dan draf PO otomatis, tetapi memesan PO menunggu persetujuan', async () => {
 		const t = await tenant('agen-po');
+		const other = await tenant('agen-po-lain');
 		const { token } = await t.start();
-		type Row = { id: string; name: string; number: string; status: string; totalIdr: number };
+		type Price = { productId: string; productName: string; unitPriceIdr: number; minQty: string };
+		type Row = {
+			id: string;
+			name: string;
+			number: string;
+			status: string;
+			totalIdr: number;
+			prices: Price[];
+		};
 		const call = async <T = Row[]>(tool: string, input: Record<string, unknown>) =>
 			(await t.tool(token, tool, input)).body as { ok: boolean; data: T };
 		const supplier = await call<{ status: string }>('submit_proposal', {
@@ -761,13 +772,72 @@ describe('Tool API', () => {
 		const [listedSupplier] = (await call('list_suppliers', {})).data;
 		const [listedProduct] = (await call('list_products', {})).data;
 		expect(listedSupplier.name).toBe('CV Benang');
+		expect(listedSupplier.prices).toEqual([]);
 		expect(product.ok).toBe(true);
+
+		const priced = await call<{ status: string }>('submit_proposal', {
+			actionType: 'supplier_price.set',
+			params: {
+				supplierId: listedSupplier.id,
+				productId: listedProduct.id,
+				unitPriceIdr: 1500,
+				minQty: '5'
+			}
+		});
+		expect(priced.data.status).toBe('berhasil');
+		await t.run(async (db) => {
+			await db.insert(suppliers).values({ workspaceId: t.workspaceId, name: 'UD Kain' });
+			const [lama] = await db
+				.insert(products)
+				.values({ workspaceId: t.workspaceId, name: 'Benang Lama', archivedAt: sql`now()` })
+				.returning();
+			await db.insert(supplierPrices).values({
+				workspaceId: t.workspaceId,
+				supplierId: listedSupplier.id,
+				productId: lama.id,
+				unitPriceIdr: 900
+			});
+		});
+		await other.run(async (db) => {
+			const [s] = await db
+				.insert(suppliers)
+				.values({ workspaceId: other.workspaceId, name: 'CV Benang' })
+				.returning();
+			const [p] = await db
+				.insert(products)
+				.values({ workspaceId: other.workspaceId, name: 'Benang Rahasia' })
+				.returning();
+			await db.insert(supplierPrices).values({
+				workspaceId: other.workspaceId,
+				supplierId: s.id,
+				productId: p.id,
+				unitPriceIdr: 777
+			});
+		});
+		const listed = (await call('list_suppliers', {})).data;
+		expect(listed.map((row) => [row.name, row.prices])).toEqual([
+			[
+				'CV Benang',
+				[
+					{
+						supplierId: listedSupplier.id,
+						productId: listedProduct.id,
+						productName: 'Benang Wol',
+						unitPriceIdr: 1500,
+						minQty: '5.000'
+					}
+				]
+			],
+			['UD Kain', []]
+		]);
+		expect(JSON.stringify(listed)).not.toContain('Benang Rahasia');
+		const [price] = listed[0].prices;
 
 		const draft = await call<{ status: string }>('submit_proposal', {
 			actionType: 'po.create_draft',
 			params: {
-				supplierId: listedSupplier.id,
-				lines: [{ productId: listedProduct.id, qty: '10', unitPriceIdr: 1500 }]
+				supplierId: listed[0].id,
+				lines: [{ productId: price.productId, qty: '10', unitPriceIdr: price.unitPriceIdr }]
 			}
 		});
 		expect(draft.data.status).toBe('berhasil');
