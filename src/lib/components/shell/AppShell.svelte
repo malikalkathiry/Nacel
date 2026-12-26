@@ -105,10 +105,7 @@
 			</Button>
 		</header>
 
-		<main
-			class="flex-1 pb-24 md:min-h-0 md:overflow-y-auto md:pb-0"
-			style="view-transition-name: main-content;"
-		>
+		<main class="flex-1 pb-24 md:min-h-0 md:overflow-y-auto md:pb-0">
 			{@render children()}
 		</main>
 	</div>
