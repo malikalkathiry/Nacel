@@ -169,7 +169,7 @@
 							{label}
 						</span>
 						{#if !open}
-							{#if label === 'Sistem' && pendingApprovals > 0}
+							{#if label === 'Lainnya' && pendingApprovals > 0}
 								{@render countBadge(pendingApprovals, `${pendingApprovals} menunggu`)}
 							{:else if label === 'Tim & pelanggan'}
 								{#if crm.newLeads + crm.replies > 0}

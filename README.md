@@ -59,7 +59,7 @@ npm run dev
 
 Untuk masuk di lokal:
 
-- **Pakai akun pemilik lokal (sama seperti Docker):** buka `/masuk` lalu login dengan email `admin@nacel.local` dan kata sandi `nacel-admin`. Setelah masuk pertama kali, kamu akan otomatis diarahkan ke Profil untuk mengganti kata sandi. *(Jika sebelumnya sudah pernah menjalankan `npm run db:dev`, hapus folder `.embedded-postgres` sekali lalu jalankan ulang agar akun ini dibuat.)*
+- **Pakai akun pemilik lokal (sama seperti Docker):** buka `/masuk` lalu login dengan email `admin@nacel.local` dan kata sandi `nacel-admin`. Setelah masuk pertama kali, kamu akan otomatis diarahkan ke Profil untuk mengganti kata sandi. _(Jika sebelumnya sudah pernah menjalankan `npm run db:dev`, hapus folder `.embedded-postgres` sekali lalu jalankan ulang agar akun ini dibuat.)_
 - **Pakai tautan demo (tanpa password):** salin tautan demo dari Terminal 1 lalu sesuaikan port-nya ke port `npm run dev` (bawaan Vite `5173`, misalnya `http://localhost:5173/demo/enter#...`).
 - **Pakai email & kata sandi lain:** saat `npm run db:dev` berjalan, buat akun lokal tambahan lewat:
 
