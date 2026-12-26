@@ -73,10 +73,8 @@ import {
 } from '../sales/read.js';
 import { listRosterStaff, listShiftsInMonth, listShiftTypes } from '../shift/read.js';
 import { canonicalJson } from '../gateway/canonical.js';
-import { findAction } from '../gateway/registry.js';
 import { submitProposal } from '../gateway/service.js';
 import { marketplaceOverview } from '../marketplace/read.js';
-import { maxR1WritesPerRun } from './limits.js';
 
 export type ToolContext = {
 	workspaceId: string;
@@ -1196,7 +1194,6 @@ async function submit(
 	context: ToolContext,
 	input: z.infer<typeof schemas.submit_proposal>
 ) {
-	const definition = findAction(input.actionType);
 	if (input.actionType === 'studio.create_design') {
 		const [created] = await db
 			.select({ result: proposals.result })
@@ -1215,18 +1212,6 @@ async function submit(
 			return {
 				ok: false,
 				error: `Desain sudah dibuat di percakapan ini${posterId ? ` (posterId ${posterId})` : ''}. Ubah desain itu dengan studio_apply_ops, jangan membuat desain baru.`
-			} as const;
-		}
-	}
-	if (definition?.risk === 'R1') {
-		const [{ count }] = await db
-			.select({ count: sql<number>`count(*)::int` })
-			.from(proposals)
-			.where(and(eq(proposals.runId, context.runId), eq(proposals.riskClass, 'R1')));
-		if (count >= maxR1WritesPerRun) {
-			return {
-				ok: false,
-				error: 'Batas aksi otomatis per percakapan tercapai. Ajukan lagi di pesan berikutnya.'
 			} as const;
 		}
 	}

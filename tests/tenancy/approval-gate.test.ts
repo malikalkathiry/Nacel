@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { enqueueRun } from '../../src/lib/server/agent/enqueue.ts';
+import { maxR1WritesPerRun } from '../../src/lib/server/agent/limits.ts';
 import { hashRunToken, newRunToken } from '../../src/lib/server/agent/run-token.ts';
 import { callTool } from '../../src/lib/server/agent/tool-call.ts';
 import { withWorkspace } from '../../src/lib/server/db/context.ts';
@@ -28,12 +29,12 @@ async function tenant(label: string) {
 		withWorkspace(database.app, created, work);
 	const context = (actor: Actor) => ({ workspaceId: created.workspaceId, actor });
 
-	const startRun = async () => {
+	const startRun = async (threadId: string | null = null) => {
 		const queued = await run((db) =>
 			enqueueRun(db, {
 				workspaceId: created.workspaceId,
 				userId: created.userId,
-				threadId: null,
+				threadId,
 				prompt: 'Tolong rapikan data',
 				...limits
 			})
@@ -45,7 +46,7 @@ async function tenant(label: string) {
 			'w1',
 			hashRunToken(token)
 		]);
-		return { runId: queued.runId, token };
+		return { runId: queued.runId, threadId: queued.threadId, token };
 	};
 	const finishRun = (runId: string) =>
 		database.worker.query('SELECT finish_agent_run($1, $2, $3, NULL, $4, 1, 1)', [
@@ -247,7 +248,7 @@ describe('A5: run yang membaca konten luar', () => {
 		).toBe('executed');
 	});
 
-	it('lampiran CSV atau teks menandai run; foto tidak', async () => {
+	it('lampiran CSV, teks, atau foto menandai run', async () => {
 		const t = await tenant('taint-file');
 		const withCsv = await t.run(async (db) => {
 			const queued = await enqueueRun(db, {
@@ -286,9 +287,55 @@ describe('A5: run yang membaca konten luar', () => {
 			return queued.runId;
 		});
 		const contactB = await t.makeContact('Hadi');
+		expectPending(
+			await t.asAgent(withPhoto, 'contact.archive', { contactId: contactB, version: 1 })
+		);
+	});
+
+	it('run baru di percakapan yang sama tetap tercemar, percakapan baru bersih', async () => {
+		const t = await tenant('taint-thread');
+		const first = await t.startRun();
+		await t.tool(first.token, 'list_emails');
+		await t.finishRun(first.runId);
+
+		const sameThread = await t.startRun(first.threadId);
+		const contactA = await t.makeContact('Ira');
+		expectPending(
+			await t.asAgent(sameThread.runId, 'contact.archive', { contactId: contactA, version: 1 })
+		);
+		await t.finishRun(sameThread.runId);
+
+		const freshThread = await t.startRun();
+		const contactB = await t.makeContact('Joko');
 		expect(
-			(await t.asAgent(withPhoto, 'contact.archive', { contactId: contactB, version: 1 })).kind
+			(await t.asAgent(freshThread.runId, 'contact.archive', { contactId: contactB, version: 1 }))
+				.kind
 		).toBe('executed');
+	});
+
+	it('batas aksi otomatis per run dihitung di gerbang; ulangan kunci yang sama tidak dihitung', async () => {
+		const t = await tenant('r1-cap');
+		const { runId } = await t.startRun();
+		const send = (name: string, idempotencyKey: string) =>
+			t.run((db) =>
+				submitProposal(db, t.context({ type: 'agent', id: runId }), {
+					actionType: 'contact.create',
+					params: { name },
+					idempotencyKey,
+					runId
+				})
+			);
+		for (let index = 0; index < maxR1WritesPerRun; index++) {
+			expect((await send(`Kontak ${index}`, `cap-key-${index}`)).kind).toBe('executed');
+		}
+		const refused = await send('Kontak berlebih', 'cap-key-extra');
+		expect(refused).toMatchObject({ kind: 'rejected', code: 'forbidden' });
+		expect((refused as { message: string }).message).toMatch(/Batas aksi otomatis/);
+		const replay = await send(
+			`Kontak ${maxR1WritesPerRun - 1}`,
+			`cap-key-${maxR1WritesPerRun - 1}`
+		);
+		expect(replay.kind).toBe('executed');
 	});
 
 	it('daftar aksi yang terkena aturan kata kerja tidak bergeser diam-diam', () => {

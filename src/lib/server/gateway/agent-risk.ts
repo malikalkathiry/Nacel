@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Database } from '../db/context.js';
+import { maxR1WritesPerRun } from '../agent/limits.js';
 import type { RiskClass } from './types.js';
 
 export const maxAutoBulkRows = 10;
@@ -24,15 +25,29 @@ export const automationBlockedActions = new Set([
 
 async function readRun(db: Database, runId: string) {
 	const result = await db.execute<{ tainted: boolean; automation: boolean }>(sql`
-		SELECT (
-			r.tainted_at IS NOT NULL OR EXISTS (
-				SELECT 1 FROM agent_attachments a
-				WHERE a.workspace_id = r.workspace_id AND a.run_id = r.id AND a.mime LIKE 'text/%'
-			)
+		SELECT EXISTS (
+			SELECT 1 FROM agent_runs p
+			WHERE p.workspace_id = r.workspace_id
+				AND (p.id = r.id OR p.thread_id = r.thread_id)
+				AND (
+					p.tainted_at IS NOT NULL OR EXISTS (
+						SELECT 1 FROM agent_attachments a
+						WHERE a.workspace_id = p.workspace_id AND a.run_id = p.id
+							AND (a.mime LIKE 'text/%' OR a.mime LIKE 'image/%')
+					)
+				)
 		) AS tainted, r.automation
 		FROM agent_runs r WHERE r.id = ${runId}::uuid
 	`);
 	return result.rows[0] ?? { tainted: true, automation: true };
+}
+
+async function countR1Writes(db: Database, runId: string, idempotencyKey: string) {
+	const result = await db.execute<{ count: number }>(sql`
+		SELECT count(*)::int AS count FROM proposals
+		WHERE run_id = ${runId}::uuid AND risk_class = 'R1' AND idempotency_key <> ${idempotencyKey}
+	`);
+	return result.rows[0]?.count ?? 0;
 }
 
 export async function escalateAgentRisk(input: {
@@ -40,9 +55,10 @@ export async function escalateAgentRisk(input: {
 	risk: RiskClass;
 	params: unknown;
 	runId: string | undefined;
+	idempotencyKey: string;
 	db: Database;
 }): Promise<{ risk: RiskClass; reason: string | null; refusal?: string }> {
-	const { type, risk, params, runId, db } = input;
+	const { type, risk, params, runId, idempotencyKey, db } = input;
 	const run = runId ? await readRun(db, runId) : null;
 	if (run?.automation) {
 		if (automationBlockedActions.has(type)) {
@@ -74,6 +90,13 @@ export async function escalateAgentRisk(input: {
 			risk: 'R2',
 			reason:
 				'Agen baru membaca email atau lampiran berkas di percakapan ini, jadi aksi ini menunggu persetujuanmu.'
+		};
+	}
+	if (runId && (await countR1Writes(db, runId, idempotencyKey)) >= maxR1WritesPerRun) {
+		return {
+			risk,
+			reason: null,
+			refusal: 'Batas aksi otomatis per percakapan tercapai. Ajukan lagi di pesan berikutnya.'
 		};
 	}
 	return { risk, reason: null };
