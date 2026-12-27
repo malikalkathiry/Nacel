@@ -52,21 +52,19 @@
 	}
 </script>
 
-<div class="flex min-h-dvh flex-col bg-background md:h-dvh md:flex-row md:gap-2 md:p-2">
+<div class="flex min-h-dvh flex-col bg-background md:flex-row md:gap-2 md:p-2">
 	{#if showSidebar}
 		<aside
-			class="hidden w-64 shrink-0 overflow-hidden rounded-2xl border bg-sidebar md:block"
+			class="hidden w-64 rounded-2xl border bg-sidebar md:sticky md:top-2 md:block md:h-[calc(100dvh-1rem)] md:shrink-0 md:overflow-y-auto"
 			aria-label="Navigasi"
 		>
 			<SidebarNav {account} {pendingApprovals} {crm} onCollapse={() => setSidebar(false)} />
 		</aside>
 	{/if}
 
-	<div
-		class="flex min-w-0 flex-1 flex-col bg-card md:min-h-0 md:overflow-hidden md:rounded-2xl md:border"
-	>
+	<div class="flex min-w-0 flex-1 flex-col bg-card md:rounded-2xl md:border">
 		<header
-			class="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-card px-4 pt-[env(safe-area-inset-top)] md:static"
+			class="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-card px-4 pt-[env(safe-area-inset-top)] md:static md:rounded-t-2xl"
 		>
 			{#if !showSidebar}
 				<Button
@@ -105,7 +103,7 @@
 			</Button>
 		</header>
 
-		<main class="flex-1 pb-24 md:min-h-0 md:overflow-y-auto md:pb-0">
+		<main class="min-w-0 flex-1 pb-24 md:pb-0">
 			{@render children()}
 		</main>
 	</div>
