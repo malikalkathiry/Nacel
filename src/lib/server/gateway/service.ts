@@ -282,6 +282,7 @@ export async function submitProposal(
 					risk: baseRisk,
 					params: parsed.data,
 					runId: input.runId,
+					idempotencyKey: input.idempotencyKey,
 					db
 				});
 	if (refusal) {

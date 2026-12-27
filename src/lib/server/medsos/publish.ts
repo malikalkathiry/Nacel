@@ -13,6 +13,7 @@ import { withWorkspaceAsSystem, type Database } from '../db/context.js';
 import { posters, socialChannels, socialPosts, socialPostTargets } from '../db/schema.js';
 import { ActionError } from '../gateway/types.js';
 import type { SecretsKeyRing } from '../vault/crypto.js';
+import { jpegVariantUrl } from './jpeg.js';
 import { executeComposioTool } from './managed-oauth.js';
 
 const uuidSchema = z.uuid();
@@ -157,7 +158,11 @@ async function publishToInstagram(plan: PublishPlan, context: PublishContext) {
 	const container = await executeComposioTool(context.composioKey!, {
 		slug: 'INSTAGRAM_POST_IG_USER_MEDIA',
 		userId: context.workspaceId,
-		arguments: { ig_user_id: igUserId, image_url: context.imageUrl, caption: context.caption }
+		arguments: {
+			ig_user_id: igUserId,
+			image_url: context.imageUrl && jpegVariantUrl(context.imageUrl),
+			caption: context.caption
+		}
 	});
 	const creationId = findId(payload(container.data), ['id', 'creation_id']);
 	if (!container.ok || !creationId) {
